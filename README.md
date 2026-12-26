@@ -10,18 +10,26 @@ cache. The Language cache owner enforces its byte, entry, and idle-age limits;
 see `mncs-language/docs/native-application-cache.md`. Cache contents are not
 durable test evidence and may be regenerated.
 
-## Gen 9 self-check
+## Gen 9 declaration runner
 
-Run `bin/mncs-test-gen9` after bootstrapping the sibling Gen 9 compiler.
-It requires Bash, Python 3, jq, the release VM and the standard library.
-Override their checkout or executable paths with `MNCS_COMPILER_CHECKOUT`,
-`MNCS_VM` and `MNCS_STDLIB_ROOT`. The command emits the build and VM
-records together and checks that the executed artifact matches the build.
+Run `bin/mncs-test gen9` for the self-suite, or supply one or more test
+files. For example, run `bin/mncs-test gen9 tests/self_suite.mncs tests/provider_cross_module.mncs`.
+Use repeated `--dependency FILE` arguments in dependency order for extra
+modules. The compiler processes each suite root separately. The runner
+includes the standard application and task modules and the Test core.
 
-The seven checks in `native/mncs/test/self_checks.mncs` also back the
-declarations in `tests/self_suite.mncs`. MNCS computes the suite verdict.
-A healthy run has six passes and one intentional skip. Use the existing
-test entrypoint for general test discovery and manifest execution.
+Bootstrap Gen 9 in the sibling compiler checkout first. Set
+`MNCS_COMPILER_CHECKOUT`, `MNCS_STDLIB_ROOT` or `MNCS_VM` for a different
+layout. The first run builds the discovery executable with GCC. Python
+transports snapshots, build records and VM values. MNCS selects test
+declarations and folds the results in batches of 16. Each case retains
+its original source and declaration digests, byte offsets, callable,
+build and execution record. Exit 0 means success, 1 a failed check and 3
+an unsupported or incomplete run. A source without tests is an error.
+
+This entry supports pure, zero-argument tests returning the native TestResult.
+The original CLI remains available for manifest, effect and profile support.
+The Gen 9 declaration digests are local to this evidence format.
 
 <!-- MNCS:generated:begin -->
 ## Project entry
