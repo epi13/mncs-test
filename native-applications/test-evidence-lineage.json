@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.evidence-lineage",
+  "source": "../native/mncs/test/evidence_lineage.mncs",
+  "module": "mncs.test.evidence_lineage",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "07bef026487e907af88aeb4b407e60a2f5404b51922231cb470f2b510509bd6e",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

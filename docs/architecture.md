@@ -890,14 +890,25 @@ core + lineage + producer; the head is the lineage-chain tip, with a
 deterministic smallest-id rule for concurrent forks. Receipt files
 are projections repaired Store→file when divergent; unreadable
 authority fails closed (fresh execution, never silent reuse); only
-`--no-store` accepts file authority, explicitly degraded. When the
-head is stale, the host walks the head-anchored chain and filters by
-producer provenance. The native selection application resolves the
+`--no-store` accepts file authority, explicitly degraded.
+
+The verifier sends up to eight independent snapshots to
+`bin/mncs-test-evidence-lineage REQUEST.json RESULT.json`. Each contains
+at most 64 links. MNCS resolves the head, the immediate parent used for
+projection repair, and the producer-eligible chain for recall. The application
+returns one-based positions in each input snapshot. Zero means no reference.
+A gap or repeated link ends the walk while preserving the eligible prefix.
+A nonempty history without a tip and a snapshot with duplicate identities
+both fail closed. Ineligible producers are skipped without losing access to
+older eligible receipts.
+
+The native selection application resolves the
 current requirement and admits only historical receipts with exact
 coverage. A separate native recall application batches semantic
 comparisons through the v2 `closure_admits` predicate, including its
 trusted, non-empty closure checks. Candidates arrive in newest-first order.
-MNCS returns the first admitted index and keeps the full match vector.
+The verifier passes the selection mask alongside the original bounds.
+MNCS returns the first eligible index in that same order.
 The sentinel 64 lies beyond every valid index. The verifier checks the
 index against the live candidate count and projects the chosen receipt.
 Native coherence policy then verifies
@@ -936,14 +947,12 @@ Run cost model (measured 2026-10-03 on this repo, 4 obligations):
   and opens the writer once for admission.
 - coherence is one native batch per pass (initial plus, when selected
   recall candidates exist, one recall pass). Semantic recall batches
-  at most 256 candidate comparisons per process and splits larger
+  at most four scans (256 candidate comparisons) per process and splits larger
   workloads into bounded calls; one malformed obligation cannot
   contaminate the other coherence rows.
-- selection admission is a native bounded pass for current heads and
-  stale histories. It batches at most 32 scans and 256 head-plus-candidate
-  comparisons per process, with a 128 KiB identity-work budget and a 1 MiB
-  request ceiling; large history
-  records are split or fail closed from recall.
+- selection admission handles up to three scans per process and 64
+  candidates per scan, with a 131072-unit comparison budget per candidate
+  and a 1 MiB request ceiling. See Verification comparison-work admission.
 - the remaining warm floor is owned elsewhere: Store session init
   (pressure MNCS-TEST-P-017) and `mncs` process startup per
   inventory, coherence, and recall call. No test-owned resident daemon exists:

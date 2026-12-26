@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.evidence-recall",
+  "source": "../native/mncs/test/evidence_recall.mncs",
+  "module": "mncs.test.evidence_recall",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "8d2299430a487acbd3f4d87cec014b0ab58cee410919d33e20ca323189efd30e",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

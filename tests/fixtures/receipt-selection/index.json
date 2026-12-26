@@ -40,6 +40,61 @@
       "path": "tests/fixtures/receipt-selection/missing.json",
       "binding": "native-applications/test-receipt-selection.json",
       "digest": "43df7cae3e6fa10d4387b70ed108f5735c74627df434fa9219583ddaab90544f"
+    },
+    {
+      "path": "tests/fixtures/evidence-lineage/base.json",
+      "binding": "native-applications/test-evidence-lineage.json",
+      "digest": "3bcdb8b27d2c007c78f09e0fbe3055b66bb1b07d236a007955e5a45bacff558e"
+    },
+    {
+      "path": "tests/fixtures/evidence-lineage/order.json",
+      "binding": "native-applications/test-evidence-lineage.json",
+      "digest": "b9fca1f1cb1490c231923f68861a8e3d9a631fac15d4570198e6b5a0cd15fb9d"
+    },
+    {
+      "path": "tests/fixtures/evidence-lineage/fork.json",
+      "binding": "native-applications/test-evidence-lineage.json",
+      "digest": "d1a88545e582350f2c50344737b8fad617c887b504167bee6c16ef1aa2efd15b"
+    },
+    {
+      "path": "tests/fixtures/evidence-lineage/gaps.json",
+      "binding": "native-applications/test-evidence-lineage.json",
+      "digest": "cd99eefaf56a7cbb97a7fc03f09b0c4a03434af604fff0cd531e1335c9f5fdbb"
+    },
+    {
+      "path": "tests/fixtures/evidence-lineage/cycles.json",
+      "binding": "native-applications/test-evidence-lineage.json",
+      "digest": "65eaa653e433a49439fd681a8e4a30989d89710a06a8a8aa0acda8fe32dd4293"
+    },
+    {
+      "path": "tests/fixtures/evidence-lineage/provenance.json",
+      "binding": "native-applications/test-evidence-lineage.json",
+      "digest": "b2778031bf45ca3b47a47cc7e1b80ccc706d27625b86735ad6f2afb848b9246f"
+    },
+    {
+      "path": "tests/fixtures/evidence-lineage/invalid-id.json",
+      "binding": "native-applications/test-evidence-lineage.json",
+      "digest": "9aba4597f9482d71cc78a6f5c809e0e2f54282f21bdd3171896bc8648f83205c"
+    },
+    {
+      "path": "tests/fixtures/evidence-lineage/capacity.json",
+      "binding": "native-applications/test-evidence-lineage.json",
+      "digest": "d2f5853cd82689e2ad83feea86c147e72251526a35429e08ab4ceb4a5523e070"
+    },
+    {
+      "path": "tests/fixtures/evidence-recall/selection.json",
+      "binding": "native-applications/test-evidence-recall.json",
+      "digest": "b6c4158c5a61c24d9ae9a2d89e1ed9f34a21380de68d035d7929d955efb2dcb9"
+    },
+    {
+      "path": "tests/fixtures/evidence-recall/types.json",
+      "binding": "native-applications/test-evidence-recall.json",
+      "digest": "c66cb020c9bedb53a81b75057fe7b80b075004fbd2cb00e9397575bfabfe73fa"
+    },
+    {
+      "path": "tests/fixtures/evidence-recall/capacity.json",
+      "binding": "native-applications/test-evidence-recall.json",
+      "digest": "9b604a419ccac67f4719ec712b20d05f09ecf860b987dda9bfc9d7084ceed4be"
     }
   ]
 }

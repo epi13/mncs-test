@@ -1,0 +1,111 @@
+mncs 0.19;
+module mncs.test.evidence_lineage;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+
+// References are one-based positions in the original Store snapshot.
+// Zero denotes a missing reference, never an entry in the snapshot.
+record Field { kind: [byte; up_to 16], text: [byte; up_to 64], overflow: bool }
+record Link { evidence_id: [byte; up_to 64], previous_evidence_id: Field, producer: Field }
+record History { links: [Link; up_to 64] }
+record Request { producer: [byte; up_to 64], histories: [History; up_to 8] }
+record Resolution {
+    valid: bool, tips: u64, head: u64, parent: u64, candidates: [u64; up_to 64]
+}
+record Response { schema_version: [byte; up_to 64], histories: [Resolution; up_to 8] }
+record Edges { incoming: [bool; 64], parents: [u64; 64] }
+record Tips { count: u64, head: u64, smallest: [byte; up_to 64] }
+record Walk { current: u64, seen: [bool; 64], count: u64, order: [u64; 64] }
+
+fn equal(field: Field, expected: [byte; up_to 64]) -> (result: bool) {
+    return !field.overflow && seq.equals_byte_view(field.kind, [115,116,114,105,110,103])
+        && seq.equals_byte_view(field.text, expected);
+}
+
+fn connect(edges: Edges, i: u64, parent: u64) -> (result: Edges) {
+    if parent == 0 { return edges; }
+    return Edges {
+        incoming: replace(edges.incoming, parent - 1, true),
+        parents: replace(edges.parents, i, parent)
+    };
+}
+
+fn consider(tips: Tips, i: u64, incoming: bool, id: [byte; up_to 64]) -> (result: Tips) {
+    if incoming { return tips; }
+    if tips.head == 0 || id < tips.smallest {
+        return Tips { count: tips.count + 1, head: i + 1, smallest: id };
+    }
+    return Tips { ..tips, count: tips.count + 1 };
+}
+
+fn visit(walk: Walk, history: History, edges: Edges, producer: [byte; up_to 64]) -> (result: Walk) {
+    if walk.current == 0 { return walk; }
+    let pos: u64 = walk.current - 1;
+    if walk.seen[pos] { return Walk { ..walk, current: 0 }; }
+    let advanced: Walk = Walk {
+        ..walk, current: edges.parents[pos], seen: replace(walk.seen, pos, true)
+    };
+    if !equal(history.links[pos].producer, producer) { return advanced; }
+    return Walk {
+        ..advanced, count: walk.count + 1,
+        order: replace(walk.order, walk.count, walk.current)
+    };
+}
+
+fn resolve(history: History, producer: [byte; up_to 64]) -> (result: Resolution) {
+    let invalid: Resolution = Resolution { valid: false, tips: 0, head: 0, parent: 0, candidates: [] };
+    let empty: Edges = Edges { incoming: [false; 64], parents: [0; 64] };
+    iterate i over history.links carrying edges: Edges = empty {
+        let link: Link = history.links[i];
+        if link.evidence_id.len == 0 { return invalid; }
+        iterate j over history.links carrying parent: u64 = 0 {
+            let id: [byte; up_to 64] = history.links[j].evidence_id;
+            if j < i && seq.equals_byte_view(link.evidence_id, id) { return invalid; }
+            next parent = select(equal(link.previous_evidence_id, id), j + 1, parent);
+        }
+        next edges = connect(edges, i, parent);
+    }
+
+    // Commit generations are shared by a projection. Break forks by identity.
+    let seed: Tips = Tips { count: 0, head: 0, smallest: [] };
+    iterate i over history.links carrying tips: Tips = seed {
+        let id: [byte; up_to 64] = history.links[i].evidence_id;
+        next tips = consider(tips, i, edges.incoming[i], id);
+    }
+    if tips.head == 0 { return Resolution { ..invalid, valid: history.links.len == 0 }; }
+
+    // Keep the known prefix before a gap or repeated reference. An ineligible
+    // producer cannot supply a candidate but its parent may still qualify.
+    let start: u64 = tips.head - 1;
+    let unseen: [bool; 64] = [false; 64];
+    let first: Walk = Walk {
+        current: edges.parents[start], seen: replace(unseen, start, true),
+        count: 0, order: [0; 64]
+    };
+    iterate i over history.links carrying walk: Walk = first {
+        next walk = visit(walk, history, edges, producer);
+    }
+    return Resolution {
+        valid: true, tips: tips.count, head: tips.head, parent: edges.parents[start],
+        candidates: walk.order[0..walk.count]
+    };
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    // {"histories.*.links.*.previous_evidence_id":{"inspect":"value","text_limit":64},"histories.*.links.*.producer":{"inspect":"value","text_limit":64}}
+    let input: Request = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,101,118,105,100,101,110,99,101,45,108,105,110,101,97,103,101,47,49], [123,34,104,105,115,116,111,114,105,101,115,46,42,46,108,105,110,107,115,46,42,46,112,114,101,118,105,111,117,115,95,101,118,105,100,101,110,99,101,95,105,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,54,52,125,44,34,104,105,115,116,111,114,105,101,115,46,42,46,108,105,110,107,115,46,42,46,112,114,111,100,117,99,101,114,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,54,52,125,125]);
+    let empty: Resolution = Resolution { valid: false, tips: 0, head: 0, parent: 0, candidates: [] };
+    iterate i over input.histories carrying results: [Resolution; 8] = [empty; 8] {
+        next results = replace(results, i, resolve(input.histories[i], input.producer));
+    }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,101,118,105,100,101,110,99,101,45,114,101,115,111,108,117,116,105,111,110,47,49];
+    let output: Response = Response { schema_version: schema, histories: results[0..input.histories.len] };
+    let published: u64 = structured_write(context.argv[1], schema, output);
+    if published == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,101,118,105,100,101,110,99,101,32,114,101,115,111,108,117,116,105,111,110], 3); }
+    return app.success([]);
+}

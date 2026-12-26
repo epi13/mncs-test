@@ -64,9 +64,9 @@ COHERENCE_REQUEST_SCHEMA = "mncs.test-verification-coherence-request/1"
 COHERENCE_RESULT_SCHEMA = "mncs.test-verification-coherence/1"
 COHERENCE_DESCRIPTOR_V2 = "test-verification-coherence-v2.json"
 COHERENCE_REQUEST_SCHEMA_V2 = "mncs.test-verification-coherence-request/2"
-RECALL_DESCRIPTOR = "test-verification-recall.json"
-RECALL_REQUEST_SCHEMA = "mncs.test-verification-recall-request/1"
-RECALL_RESULT_SCHEMA = "mncs.test-verification-recall/1"
+RECALL_DESCRIPTOR = "test-evidence-recall.json"
+RECALL_REQUEST_SCHEMA = "mncs.test.evidence-recall/1"
+RECALL_RESULT_SCHEMA = "mncs.test.recall-indices/1"
 SELECTION_DESCRIPTOR = "test-receipt-selection.json"
 SELECTION_REQUEST_SCHEMA = "mncs.test.receipt-selection/1"
 SELECTION_RESULT_SCHEMA = "mncs.test.receipt-decisions/1"
@@ -75,7 +75,7 @@ REPORT_SCHEMA = "mncs.test-verify-report/1"
 STORE_RECEIPT_SCHEMA = b"mncs.test-receipt/1"
 EVIDENCE_ENVELOPE_SCHEMA = "mncs.test-evidence/1"
 MAX_HISTORY_SCAN = 64
-MAX_RECALL_BATCH_CANDIDATES = 256
+MAX_RECALL_BATCH_SCANS = 4
 MAX_SELECTION_BATCH_SCANS = 3
 
 MAX_OBLIGATIONS = 32
@@ -253,15 +253,16 @@ def verifier_key() -> str:
         "native/mncs/test/verification_coherence.mncs",
         "native/mncs/test/verification_coherence_v2.mncs",
         "native/mncs/test/verification_recall_v1.mncs",
+        "native/mncs/test/evidence_recall.mncs",
         "native/mncs/test/verification_selection_v1.mncs",
         "native/mncs/test/receipt_selection.mncs",
-        "native/mncs/test/selection_pages.mncs",
+        "native/mncs/test/evidence_lineage.mncs",
         "native-applications/test-digest.json",
         "native-applications/test-verification-coherence.json",
         "native-applications/test-verification-coherence-v2.json",
-        "native-applications/test-verification-recall.json",
+        "native-applications/test-evidence-recall.json",
         "native-applications/test-receipt-selection.json",
-        "native-applications/test-selection-batches.json",
+        "native-applications/test-evidence-lineage.json",
     ]
     digest = hashlib.sha256(VERIFY_VERSION.encode())
     for member in members:
@@ -1103,26 +1104,8 @@ def admit_receipt_to_store(
                 pass
 
 
-def resolve_obligation_evidence(
-    store_dir: Path, identity: str, *, stores: RunStores | None = None
-) -> dict:
-    """Resolve authoritative evidence for one obligation from the Store.
-
-    Returns {"status", "detail", "head", "history", "generation"} where
-    status is one of:
-    - "ok": head (maybe None) and bounded history are authoritative;
-    - "empty": no vault exists yet, so no evidence was ever admitted;
-    - "unavailable": authority cannot be read (fail closed, never reuse);
-    - "overflow": history exceeds the scan bound (fail closed on reuse).
-
-    The head is the newest generation among the obligation's immutable
-    evidence publications. Local receipt files are projections of this
-    authority, never the authority itself.
-
-    Pass the run's ``RunStores`` holder to reuse one read-only handle
-    across obligations; without it each call opens and closes its own
-    handle (the legacy direct-call behavior).
-    """
+def _read_evidence(store_dir: Path, identity: str, stores: RunStores | None) -> dict:
+    """Read a bounded, identity-checked snapshot. Only native resolution selects a head."""
     resolved: dict = {
         "status": "unavailable",
         "detail": None,
@@ -1182,35 +1165,7 @@ def resolve_obligation_evidence(
                 resolved["detail"] = "vault holds malformed evidence"
                 return resolved
             history.append(parsed)
-        # Head is the lineage-chain tip: the evidence no other admitted
-        # evidence points to. (Store projections stamp every object with
-        # the projection generation, so per-object commit order is not
-        # available cheaply; the previous_evidence_id chain is the
-        # ordering the test layer owns.) Concurrent divergent evidence
-        # forks the chain; the deterministic smallest-id tip wins and
-        # the fork is reported, so independent verifiers converge.
-        pointed = {item.get("previous_evidence_id") for item in history}
-        tips = sorted(
-            (item for item in history if item["evidence_id"] not in pointed),
-            key=lambda item: item["evidence_id"],
-        )
-        if not tips and history:
-            resolved["detail"] = "evidence lineage is cyclic; refusing authority"
-            return resolved
-        head = tips[0] if tips else None
-        resolved["status"] = "ok"
-        if not history:
-            resolved["detail"] = "no evidence admitted yet"
-        elif len(tips) > 1:
-            resolved["detail"] = (
-                f"history fork: {len(tips)} chain tips; "
-                f"using {head['evidence_id'][:12]} deterministically"
-            )
-        else:
-            resolved["detail"] = "authority resolved"
-        resolved["head"] = head
-        resolved["history"] = history
-        resolved["generation"] = generation
+        resolved.update(status="pending", history=history, generation=generation)
         return resolved
     finally:
         if owned:
@@ -1218,6 +1173,67 @@ def resolve_obligation_evidence(
                 store.close()
             except Exception:
                 pass
+
+
+def _resolve_lineages(snapshots, *, mncs, cwd, environment, stats):
+    pending = [s for s in snapshots if s["status"] == "pending"]
+    for start in range(0, len(pending), 8):
+        batch = pending[start:start + 8]
+        histories = [{"links": [
+            {key: item.get(key) for key in ("evidence_id", "previous_evidence_id", "producer")}
+            for item in snapshot["history"]
+        ]} for snapshot in batch]
+        stats["subprocesses"] += 1
+        stats["lineage_runs"] += 1
+        try:
+            result = run_native_app(
+                "test-evidence-lineage.json",
+                {"schema_version": "mncs.test.evidence-lineage/1",
+                 "producer": VERIFY_VERSION, "histories": histories},
+                request_schema="mncs.test.evidence-lineage/1",
+                result_schema="mncs.test.evidence-resolution/1",
+                mncs=mncs, cwd=cwd, environment=environment, step_budget=128_000_000,
+            )
+        except NativeTransportError as error:
+            raise VerifyError(f"native evidence resolution failed: {error}") from error
+        rows = result.get("histories")
+        if not isinstance(rows, list) or len(rows) != len(batch):
+            raise VerifyError("malformed native history batch")
+        for snapshot, row in zip(batch, rows, strict=True):
+            history = snapshot["history"]
+            if not isinstance(row, dict) or type(row.get("valid")) is not bool:
+                raise VerifyError("malformed native history resolution")
+            if not row["valid"]:
+                snapshot.update(status="unavailable", detail="cyclic or invalid evidence lineage",
+                                history=[], generation=None)
+                continue
+            head, parent, tips = (row.get(k) for k in ("head", "parent", "tips"))
+            candidates = row.get("candidates")
+            if (
+                not isinstance(candidates, list) or len(candidates) > len(history)
+                or any(type(i) is not int or not 0 <= i <= len(history)
+                       for i in (head, parent, tips, *candidates))
+                or bool(head) != bool(history) or bool(tips) != bool(history)
+                or 0 in candidates or head in candidates or len(set(candidates)) != len(candidates)
+            ):
+                raise VerifyError("invalid native history references")
+            chosen = history[head - 1] if head else None
+            detail = "authority resolved" if chosen else "no evidence admitted yet"
+            if tips > 1:
+                detail = f"history fork: {tips} chain tips; using {chosen['evidence_id'][:12]} deterministically"
+            snapshot.update(status="ok", detail=detail, head=chosen,
+                            parent=history[parent - 1] if parent else None,
+                            candidates=[history[i - 1] for i in candidates])
+
+
+def resolve_obligation_evidence(store_dir: Path, identity: str, *, stores: RunStores | None = None) -> dict:
+    """Resolve one Store snapshot using the same application as batched verification."""
+    snapshot = _read_evidence(store_dir, identity, stores)
+    if snapshot["status"] == "pending":
+        root = Path(__file__).resolve().parents[1]
+        _resolve_lineages([snapshot], mncs=find_mncs(None, root), cwd=store_dir.parent,
+                          environment=dict(os.environ), stats={"subprocesses": 0, "lineage_runs": 0})
+    return snapshot
 
 
 # ---------------------------------------------------------------------------
@@ -1354,125 +1370,6 @@ def evaluate_coherence(
         raise VerifyError(str(error)) from error
 
 
-RECALL_BOUND_FIELDS = (
-    "definition_identity",
-    "subject_identity",
-    "subject_fingerprint",
-    "executor_identity",
-    "invalidation_identity",
-    "toolchain_identity",
-    "inventory_identity",
-    "closure_identity",
-    "closure_trusted",
-    "closure_fileset",
-)
-
-
-def _recall_bound_record(bound: dict, label: str) -> dict:
-    if not isinstance(bound, dict):
-        raise VerifyError(f"{label} semantic bound must be an object")
-    record: dict = {}
-    for field in RECALL_BOUND_FIELDS:
-        value = bound.get(field)
-        if field == "closure_trusted":
-            if type(value) is not bool:
-                raise VerifyError(f"{label} closure trust must be a boolean")
-            record[field] = value
-            continue
-        if not isinstance(value, str):
-            raise VerifyError(f"{label} {field} must be text")
-        limit = MAX_IDENTITY_BYTES if field == "subject_identity" else MAX_FINGERPRINT_BYTES
-        if len(value.encode("utf-8")) > limit:
-            raise VerifyError(f"{label} {field} exceeds the native recall bound")
-        record[field] = value
-    return record
-
-
-def evaluate_semantic_recall(
-    searches: list[tuple[dict, list[dict]]],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-    stats: dict | None = None,
-) -> list[int | None]:
-    """Project each native newest-admitted history index, or None."""
-    if not searches or len(searches) > MAX_OBLIGATIONS:
-        raise VerifyError("semantic recall scan batch is outside its bound")
-    normalized: list[dict] = []
-    for scan_index, (current, candidates) in enumerate(searches):
-        if not candidates or len(candidates) > MAX_HISTORY_SCAN:
-            raise VerifyError("semantic recall candidate scan is outside its bound")
-        normalized.append({
-            "current": _recall_bound_record(current, f"scan {scan_index} current"),
-            "candidates": [
-                _recall_bound_record(candidate, f"scan {scan_index} candidate {index}")
-                for index, candidate in enumerate(candidates)
-            ],
-        })
-
-    batches: list[list[dict]] = []
-    batch: list[dict] = []
-    batch_candidates = 0
-    for scan in normalized:
-        count = len(scan["candidates"])
-        if batch and batch_candidates + count > MAX_RECALL_BATCH_CANDIDATES:
-            batches.append(batch)
-            batch = []
-            batch_candidates = 0
-        batch.append(scan)
-        batch_candidates += count
-    if batch:
-        batches.append(batch)
-
-    decisions: list[int | None] = []
-    for batch in batches:
-        request = {"schema_version": RECALL_REQUEST_SCHEMA, "scans": batch}
-        if stats is not None:
-            stats["subprocesses"] += 1
-            stats["recall_runs"] += 1
-        try:
-            result = run_native_app(
-                RECALL_DESCRIPTOR,
-                request,
-                request_schema=RECALL_REQUEST_SCHEMA,
-                result_schema=RECALL_RESULT_SCHEMA,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-            )
-        except NativeTransportError as error:
-            raise VerifyError(f"native semantic recall failed: {error}") from error
-        scans = result.get("scans")
-        scan_count = result.get("scan_count")
-        if (
-            type(scan_count) is not int
-            or scan_count != len(batch)
-            or not isinstance(scans, list)
-            or len(scans) != MAX_OBLIGATIONS
-        ):
-            raise VerifyError("native semantic recall returned a malformed scan list")
-        for response, scan in zip(scans[:scan_count], batch, strict=True):
-            matches = response.get("matches") if isinstance(response, dict) else None
-            candidate_count = (
-                response.get("candidate_count") if isinstance(response, dict) else None
-            )
-            newest = response.get("newest") if isinstance(response, dict) else None
-            expected_count = len(scan["candidates"])
-            if (
-                type(candidate_count) is not int
-                or candidate_count != expected_count
-                or not isinstance(matches, list)
-                or len(matches) != MAX_HISTORY_SCAN
-                or any(type(match) is not bool for match in matches)
-                or type(newest) is not int
-                or (newest != MAX_HISTORY_SCAN and not (0 <= newest < expected_count and matches[newest]))
-            ):
-                raise VerifyError("native semantic recall returned malformed decisions")
-            decisions.append(None if newest == MAX_HISTORY_SCAN else newest)
-    return decisions
-
-
 def _receipt_identities(receipt):
     return receipt.get("selected_test_identities") if isinstance(receipt, dict) else None
 
@@ -1499,7 +1396,7 @@ def evaluate_selection_admissions(
     admissions = []
     pending = []
     for index, world in enumerate(worlds):
-        candidates = recall_candidates(world) if include_candidates[index] else []
+        candidates = world["authority"].get("candidates", []) if include_candidates[index] else []
         if len(candidates) > MAX_HISTORY_SCAN:
             raise VerifyError("native selection history exceeds its bound")
         admissions.append({
@@ -1608,45 +1505,42 @@ def find_recall_candidates(
     environment: dict[str, str],
     stats: dict | None = None,
 ) -> list[dict | None]:
-    """Select newest candidates admitted by native selection and closure policy."""
-    if len(worlds) > MAX_OBLIGATIONS:
-        raise VerifyError("semantic recall world batch is outside its bound")
-    result: list[dict | None] = [None] * len(worlds)
-    candidates_by_index: dict[int, list[dict]] = {}
+    """Transport coverage and closure evidence without reordering the lineage."""
+    result = [None] * len(worlds)
+    pending = []
     for index, world in enumerate(worlds):
         admission = world.get("selection_admission", {})
-        candidates = admission.get("candidate_records") if isinstance(admission, dict) else None
-        matches = admission.get("candidate_matches") if isinstance(admission, dict) else None
-        if (
-            not isinstance(candidates, list)
-            or not isinstance(matches, list)
-            or len(candidates) != len(matches)
-            or any(type(item) is not bool for item in matches)
-        ):
-            continue
-        candidates_by_index[index] = [
-            candidate for candidate, matched in zip(candidates, matches, strict=True) if matched
-        ]
-    active = [index for index, candidates in candidates_by_index.items() if candidates]
-    if not active:
-        return result
-    searches = [
-        (
-            worlds[index]["bound"],
-            [candidate["bound"] for candidate in candidates_by_index[index]],
-        )
-        for index in active
-    ]
-    decisions = evaluate_semantic_recall(
-        searches,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-        stats=stats,
-    )
-    for index, newest in zip(active, decisions, strict=True):
-        if newest is not None:
-            result[index] = candidates_by_index[index][newest]
+        candidates = admission.get("candidate_records", [])
+        if candidates:
+            pending.append((index, candidates, {
+                "bounds": [world["bound"], *(item["bound"] for item in candidates)],
+                "selected": admission["candidate_matches"],
+            }))
+
+    for start in range(0, len(pending), MAX_RECALL_BATCH_SCANS):
+        batch = pending[start:start + MAX_RECALL_BATCH_SCANS]
+        if stats is not None:
+            stats["subprocesses"] += 1
+            stats["recall_runs"] += 1
+        try:
+            reply = run_native_app(
+                RECALL_DESCRIPTOR,
+                {"schema_version": RECALL_REQUEST_SCHEMA, "scans": [scan for _, _, scan in batch]},
+                request_schema=RECALL_REQUEST_SCHEMA, result_schema=RECALL_RESULT_SCHEMA,
+                mncs=mncs, cwd=cwd, environment=environment, step_budget=128_000_000,
+            )
+        except NativeTransportError as error:
+            raise VerifyError(f"native semantic recall failed: {error}") from error
+        newest = reply.get("newest")
+        if not isinstance(newest, list) or len(newest) != len(batch):
+            raise VerifyError("malformed native recall batch")
+        for (index, candidates, scan), pos in zip(batch, newest, strict=True):
+            if type(pos) is not int or (pos != MAX_HISTORY_SCAN and not (
+                0 <= pos < len(candidates) and scan["selected"][pos]
+            )):
+                raise VerifyError("invalid native recall position")
+            if pos != MAX_HISTORY_SCAN:
+                result[index] = candidates[pos]
     return result
 
 
@@ -1817,6 +1711,7 @@ def _verify_repository_inner(
         "suite_runs": 0,
         "coherence_runs": 0,
         "recall_runs": 0,
+        "lineage_runs": 0,
         "selection_runs": 0,
         "digest_runs": 0,
         "closure_files": 0,
@@ -1914,6 +1809,12 @@ def _verify_repository_inner(
                 "action": "unresolved",
                 "verdict": None,
             }
+
+    if admit_store:
+        _resolve_lineages([world["authority"] for world in measured.values()],
+                          mncs=mncs, cwd=repo, environment=base_environment, stats=stats)
+        for world in measured.values():
+            world["receipt"] = world["presented"] = world["authority"]["head"]
 
     rows: list[dict] = []
     row_order: list[str] = []
@@ -2232,13 +2133,13 @@ def measure_obligation(
         "inventory_identities": inventory_identities,
         "inventory_truncated": inventory_truncated,
         "test_count": test_count,
-        **resolve_world_evidence(
+        **_read_world_evidence(
             identity, receipts_dir, store_dir, admit_store, stats, stores
         ),
     }
 
 
-def resolve_world_evidence(
+def _read_world_evidence(
     identity: str,
     receipts_dir: Path,
     store_dir: Path,
@@ -2246,7 +2147,7 @@ def resolve_world_evidence(
     stats: dict,
     stores: RunStores | None = None,
 ) -> dict:
-    """Resolve the evidence a coherence decision may use.
+    """Read the snapshot for subsequent batched resolution.
 
     With Store admission enabled, evidence comes only from the
     authoritative vault head: the local receipt file is a projection
@@ -2269,47 +2170,11 @@ def resolve_world_evidence(
             },
         }
     stats["store_reads"] = stats.get("store_reads", 0) + 1
-    authority = resolve_obligation_evidence(store_dir, identity, stores=stores)
     return {
-        "receipt": authority["head"],
-        "presented": authority["head"],
-        "recall": None,
         "file_receipt": file_receipt,
-        "history": authority["history"],
-        "authority": {
-            "status": authority["status"],
-            "detail": authority["detail"],
-            "generation": authority["generation"],
-        },
+        "recall": None,
+        "authority": _read_evidence(store_dir, identity, stores),
     }
-
-
-def recall_candidates(world: dict) -> list[dict]:
-    """Return bounded, head-anchored records with eligible host provenance."""
-    head = world.get("receipt")
-    history = world.get("history", [])
-    if head is None or not isinstance(history, list) or not history:
-        return []
-    by_id = {item["evidence_id"]: item for item in history}
-    seen = {head["evidence_id"]}
-    current = head.get("previous_evidence_id")
-    steps = 0
-    candidates: list[dict] = []
-    while current and current not in seen and steps < MAX_HISTORY_SCAN:
-        seen.add(current)
-        steps += 1
-        candidate = by_id.get(current)
-        if candidate is None:
-            # Candidates earlier in the lineage were checked before the
-            # former host walker reached this gap. Preserve that prefix so
-            # native admission can still select an earlier match.
-            return candidates
-        if candidate.get("producer") == VERIFY_VERSION:
-            candidates.append(candidate)
-            if len(candidates) >= MAX_HISTORY_SCAN:
-                return candidates
-        current = candidate.get("previous_evidence_id")
-    return candidates
 
 
 def bound_diff(world: dict) -> list[str]:
@@ -2364,11 +2229,7 @@ def repair_projection(receipts_dir: Path, world: dict) -> str | None:
     filed = world.get("file_receipt")
     if filed is not None and filed.get("evidence_id") == head.get("evidence_id"):
         return None
-    history = world.get("history", [])
-    parent_id = head.get("previous_evidence_id")
-    parent = next(
-        (item for item in history if item["evidence_id"] == parent_id), None
-    )
+    parent = world["authority"].get("parent")
     previous_verdict = parent.get("verdict") if parent else None
     authority_generation = world.get("authority", {}).get("generation")
     projected = {
@@ -2935,7 +2796,7 @@ def render_report_text(report: dict) -> str:
         f"  cost: {stats.get('subprocesses', 0)} subprocesses "
         f"({stats.get('inventory_runs', 0)} inventory, {stats.get('suite_runs', 0)} suite, "
         f"{stats.get('coherence_runs', 0)} coherence, {stats.get('selection_runs', 0)} selection, "
-        f"{stats.get('recall_runs', 0)} recall, "
+        f"{stats.get('lineage_runs', 0)} lineage, {stats.get('recall_runs', 0)} recall, "
         f"{stats.get('digest_runs', 0)} digest; {store_opens} store opens)"
     )
     return "\n".join(lines) + "\n"

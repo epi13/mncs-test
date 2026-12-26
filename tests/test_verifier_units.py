@@ -36,7 +36,6 @@ from mncs_test_verify import (  # noqa: E402
     receipt_core,
     resolve_obligation_evidence,
     run_stamp,
-    recall_candidates,
     stdlib_bundle_digest,
     toolchain_identity,
 )
@@ -574,50 +573,6 @@ def _history_evidence(evidence_id: str, bound: dict, previous: str | None) -> di
     }
 
 
-def _recall_world(head: dict, history: list[dict], bound: dict) -> dict:
-    return {
-        "obligation": _obligation(),
-        "bound": bound,
-        "inventory_identities": ["t1"],
-        "receipt": head,
-        "history": history,
-    }
-
-
-def test_recall_candidates_walk_chain_newest_first_before_native_admission() -> None:
-    world_bound = _bound()
-    old = _history_evidence("old", _bound(), None)
-    mid = _history_evidence("mid", _bound(closure_identity="other"), "old")
-    head = _history_evidence("head", _bound(closure_identity="another"), "mid")
-    world = _recall_world(head, [head, mid, old], world_bound)
-    assert [item["evidence_id"] for item in recall_candidates(world)] == ["mid", "old"]
-
-
-def test_recall_candidates_reject_gaps_and_ineligible_provenance() -> None:
-    world_bound = _bound()
-    head = _history_evidence("head", _bound(closure_identity="another"), "mid")
-    # A missing link invalidates the entire lineage, including prior entries.
-    world = _recall_world(head, [head], world_bound)
-    assert recall_candidates(world) == []
-    # The known prefix remains eligible before the old walker reaches a gap.
-    orphan = _history_evidence("orphan", _bound(), "missing-parent")
-    linked_head = _history_evidence("linked-head", _bound(closure_identity="x"), "orphan")
-    world = _recall_world(linked_head, [linked_head, orphan], world_bound)
-    assert [item["evidence_id"] for item in recall_candidates(world)] == ["orphan"]
-    # Producer remains a host-owned provenance filter; selection admission
-    # is applied by the native selection application after lineage traversal.
-    stale = _history_evidence("stale", _bound(), None)
-    stale["producer"] = "mncs-test-verify/0.0.0"
-    head2 = _history_evidence("head2", _bound(closure_identity="x"), "stale")
-    world = _recall_world(head2, [head2, stale], world_bound)
-    assert recall_candidates(world) == []
-    wrong_selection = _history_evidence("wrong", _bound(), None)
-    wrong_selection["selected_test_identities"] = ["other"]
-    head3 = _history_evidence("head3", _bound(closure_identity="x"), "wrong")
-    world = _recall_world(head3, [head3, wrong_selection], world_bound)
-    assert [item["evidence_id"] for item in recall_candidates(world)] == ["wrong"]
-
-
 def test_native_selection_batches_with_open_stdin(tmp_path: Path) -> None:
     import mncs_test_verify as verify_module
 
@@ -640,7 +595,7 @@ def test_native_selection_batches_with_open_stdin(tmp_path: Path) -> None:
             "inventory_truncated": False,
             "receipt": head,
             "presented": head,
-            "history": [head, *history],
+            "authority": {"candidates": history},
         })
 
     stats = {"subprocesses": 0, "selection_runs": 0}
@@ -666,50 +621,14 @@ def test_native_selection_batches_with_open_stdin(tmp_path: Path) -> None:
     assert all(item["head_matches"] and all(item["candidate_matches"]) for item in decisions)
     assert stats == {"subprocesses": 2, "selection_runs": 2}
 
-
-def test_semantic_recall_chunks_candidate_comparisons(
-    tmp_path: Path, monkeypatch
-) -> None:
-    import mncs_test_verify as verify_module
-
-    batch_sizes: list[int] = []
-
-    def fake_native_app(_descriptor, request, **_kwargs):
-        scans = request["scans"]
-        batch_sizes.append(sum(len(scan["candidates"]) for scan in scans))
-        responses = [
-            {
-                "candidate_count": len(scan["candidates"]),
-                "newest": verify_module.MAX_HISTORY_SCAN,
-                "matches": [False] * verify_module.MAX_HISTORY_SCAN,
-            }
-            for scan in scans
-        ]
-        responses.extend(
-            {
-                "candidate_count": 0,
-                "newest": verify_module.MAX_HISTORY_SCAN,
-                "matches": [False] * verify_module.MAX_HISTORY_SCAN,
-            }
-            for _ in range(verify_module.MAX_OBLIGATIONS - len(responses))
-        )
-        return {
-            "schema_version": verify_module.RECALL_RESULT_SCHEMA,
-            "scan_count": len(scans),
-            "scans": responses,
-        }
-
-    monkeypatch.setattr(verify_module, "run_native_app", fake_native_app)
-    bound = _bound()
-    searches = [(bound, [bound] * verify_module.MAX_HISTORY_SCAN) for _ in range(5)]
-    stats = {"subprocesses": 0, "recall_runs": 0}
-    decisions = verify_module.evaluate_semantic_recall(
-        searches, mncs="unused", cwd=tmp_path, environment={}, stats=stats
+    for world, decision in zip(worlds, decisions, strict=True):
+        world["selection_admission"] = decision
+    stats["recall_runs"] = 0
+    recalled = verify_module.find_recall_candidates(
+        worlds, mncs=mncs, cwd=tmp_path, environment=dict(os.environ), stats=stats,
     )
-
-    assert decisions == [None] * 5
-    assert batch_sizes == [256, 64]
-    assert stats == {"subprocesses": 2, "recall_runs": 2}
+    assert recalled == [world["authority"]["candidates"][0] for world in worlds]
+    assert stats["recall_runs"] == 2
 
 
 class _FakeStore:
