@@ -1,0 +1,41 @@
+{
+  "schema_version": "mncs.test.plan-selection/1",
+  "summary_only": true,
+  "obligations": [
+    {
+      "identity": "雪",
+      "status": "current",
+      "test_case_identities": []
+    },
+    {
+      "identity": "z",
+      "status": "stale",
+      "test_case_identities": [
+        "c"
+      ]
+    },
+    {
+      "identity": "a",
+      "status": "contradictory",
+      "test_case_identities": []
+    },
+    {
+      "identity": "β",
+      "status": "current",
+      "test_case_identities": []
+    },
+    {
+      "identity": "zz",
+      "status": "escalation_required",
+      "test_case_identities": []
+    }
+  ],
+  "repository_order": [
+    "雪",
+    "z",
+    "a",
+    "β",
+    "zz"
+  ],
+  "inventory": []
+}

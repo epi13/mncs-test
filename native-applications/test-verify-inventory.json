@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.verify-inventory",
+  "source": "../native/mncs/test/plan_selection.mncs",
+  "module": "mncs.test.plan_selection",
+  "entry_function": "check",
+  "profile": "0.19",
+  "interface_identity": "9ba259618c401aa9c43ca458e9b068ea631525ed9155f05515b18b8cf1649638",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

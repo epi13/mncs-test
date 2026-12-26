@@ -1,0 +1,46 @@
+{
+  "schema_version": "mncs.test.plan-selection/1",
+  "summary_only": false,
+  "obligations": [
+    {
+      "identity": "a",
+      "status": "required",
+      "test_case_identities": [
+        "a"
+      ]
+    },
+    {
+      "identity": "b",
+      "status": "not_selected",
+      "test_case_identities": [
+        "b"
+      ]
+    },
+    {
+      "identity": "c",
+      "status": "selection_unresolved",
+      "test_case_identities": []
+    },
+    {
+      "identity": "d",
+      "status": "escalation_required",
+      "test_case_identities": [
+        "d"
+      ]
+    },
+    {
+      "identity": "e",
+      "status": "contradictory",
+      "test_case_identities": [
+        "e"
+      ]
+    }
+  ],
+  "repository_order": [],
+  "inventory": [
+    "a",
+    "b",
+    "d",
+    "e"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.test.plan-selection/1",
+  "summary_only": false,
+  "obligations": [
+    {
+      "identity": "o",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "c"
+      ]
+    }
+  ],
+  "repository_order": [],
+  "inventory": [
+    "c"
+  ]
+}

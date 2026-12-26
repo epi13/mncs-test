@@ -1,0 +1,48 @@
+mncs 0.19;
+module tests.plan_selection_integration;
+use mncs.std.application.v1 as app;
+use mncs.test.plan_selection as selection;
+
+record Case { path: [byte; up_to 1024], digest: [byte; up_to 64] }
+record Index { cases: [Case; up_to 32] }
+
+fn verification_cases() -> (result: bool) {
+    let criteria: selection.Criteria = selection.Criteria {
+        selected_test_identities: [[99],[97]], available_test_count: 3
+    };
+    let request: selection.Verification = selection.Verification {
+        selection: criteria, inventory: [[97],[98],[99]]
+    };
+    let good: selection.Review = selection.verify(request);
+    if good.error.len != 0 || good.indices.len != 2 || good.indices[0] != 0 || good.indices[1] != 2 { return false; }
+    let duplicate: selection.Review = selection.verify(selection.Verification { ..request, inventory: [[99],[97],[99]] });
+    let stale: selection.Review = selection.verify(selection.Verification { ..request, inventory: [[99],[97]] });
+    let missing: selection.Review = selection.verify(selection.Verification { ..request, inventory: [[98],[100],[122]] });
+    if duplicate.error.len == 0 || stale.error.len == 0 || missing.error.len == 0 { return false; }
+    if duplicate.indices.len != 0 || stale.indices.len != 0 || missing.indices.len != 0 { return false; }
+    if missing.missing_test_identities.len != 2 { return false; }
+    let a: [byte; up_to 1024] = [97];
+    let c: [byte; up_to 1024] = [99];
+    if missing.missing_test_identities[0] != a || missing.missing_test_identities[1] != c { return false; }
+    let none: selection.Criteria = selection.Criteria { ..criteria, selected_test_identities: [] };
+    let empty: selection.Review = selection.verify(selection.Verification { ..request, selection: none });
+    return empty.error.len > 0 && empty.indices.len == 0;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_digest authorized_by test_artifact
+{
+    let index: Index = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,112,108,97,110,45,115,101,108,101,99,116,105,111,110,47,105,110,100,101,120,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,112,108,97,110,45,115,101,108,101,99,116,105,111,110,45,99,97,115,101,115,47,49]);
+    if index.cases.len != 10 { return app.failure([109,105,115,115,105,110,103,32,112,108,97,110,32,99,97,115,101,115], 1); }
+    iterate i over index.cases carrying checked: u64 = 0 {
+        let item: Case = index.cases[i];
+        let report: selection.Result = selection.read_plan(item.path);
+        let digest: [byte; up_to 64] = structured_digest(report);
+        if digest != item.digest { return app.failure(item.path, 1); }
+        next checked = checked + 1;
+    }
+    if !verification_cases() { return app.failure([118,101,114,105,102,105,99,97,116,105,111,110,32,105,110,118,101,110,116,111,114,121,32,109,105,115,109,97,116,99,104], 1); }
+    return app.success([49,48,32,111,98,108,105,103,97,116,105,111,110,32,97,110,100,32,53,32,118,101,114,105,102,105,99,97,116,105,111,110,32,112,108,97,110,115,32,112,97,115,115,101,100]);
+}

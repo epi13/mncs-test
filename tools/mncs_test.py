@@ -27,7 +27,6 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from family_contract import (
-    validate_inventory,
     validate_obligation_inventory,
     validate_obligation_plan,
     validate_plan,
@@ -87,10 +86,8 @@ RUNNER_VERSION = "0.2.18"
 SHA256_HEX = re.compile(r"^[a-f0-9]{64}$")
 FAMILY_CHECK_MAX_SELECTOR_LENGTH = 4096
 FAMILY_CHECK_MAX_TEST_IDENTITY_LENGTH = 512
-NATIVE_OBLIGATION_SELECTION_MAX_ITEMS = 16
-NATIVE_OBLIGATION_SELECTION_MAX_IDENTITY_LENGTH = 1024
-OBLIGATION_SELECTION_REQUEST_SCHEMA = "mncs.test-obligation-selection-request/1"
-OBLIGATION_SELECTION_RESULT_SCHEMA = "mncs.test-obligation-selection/1"
+OBLIGATION_SELECTION_REQUEST_SCHEMA = "mncs.test.plan-selection/1"
+OBLIGATION_SELECTION_RESULT_SCHEMA = "mncs.test.plan-selection-result/1"
 COMPILE_VERDICT_REQUEST_SCHEMA = "mncs.test.compile-codes-request/1"
 COMPILE_VERDICT_RESULT_SCHEMA = "mncs.test.compile-codes/1"
 COMPILE_DIAGNOSTIC_VERDICT_REQUEST_SCHEMA = "mncs.test-compile-diagnostic-verdict-request/1"
@@ -3401,11 +3398,9 @@ def load_verification_plan(
     except (RuntimeError, ValueError) as error:
         raise ManifestError(str(error)) from error
     current_sha256 = sha256_file(source_path)
-    selected = value["selection"]["selected_test_identities"]
     reasons = value["selection"]["escalation_reasons"]
     value["_source_path"] = str(source_path.resolve())
     value["_source_sha256"] = current_sha256
-    value["_selected_test_identities"] = sorted(set(selected))
     value["_escalation_reasons"] = sorted(set(reasons))
     return value
 
@@ -4288,6 +4283,9 @@ def execute_repository_native_obligations(
 def load_obligation_plan(
     path: Path,
     *,
+    mncs: str,
+    cwd: Path,
+    environment: dict[str, str],
     source_path: Path,
     verification_plan: dict[str, Any] | None,
 ) -> dict[str, Any]:
@@ -4313,58 +4311,79 @@ def load_obligation_plan(
     if value.get("source", {}).get("sha256") != sha256_file(plan_source):
         raise ManifestError("obligation plan source identity is stale")
     value["_source_path"] = str(plan_source)
-    value["_selected_obligation_identities"] = sorted(
-        item.get("identity")
-        for item in value.get("obligations", [])
-        if isinstance(item, dict) and isinstance(item.get("identity"), str)
-    )
-    value["_reused_obligation_identities"] = sorted(
-        item.get("identity")
-        for item in value.get("obligations", [])
-        if isinstance(item, dict) and item.get("status") == "current"
-    )
-    value["_new_execution_obligation_identities"] = sorted(
-        item.get("identity")
-        for item in value.get("obligations", [])
-        if isinstance(item, dict)
-        and item.get("status") in {"new_execution_required", "stale", "selection_unresolved", "escalation_required", "contradictory"}
-    )
+    summary = _plan_selection(value, None, mncs, cwd, environment, 180)
+    for field in ("selected_obligation_identities", "reused_obligation_identities", "new_execution_obligation_identities"):
+        value["_" + field] = summary[field]
     return value
 
 
+def _inventory_rows(tests: list[dict[str, Any]], result: dict[str, Any]) -> list[dict[str, Any]]:
+    indices = result.get("indices")
+    if not isinstance(indices, list) or any(
+        type(i) is not int or not 0 <= i < len(tests) or (n and i <= indices[n - 1])
+        for n, i in enumerate(indices)
+    ):
+        raise ManifestError("native selection returned invalid inventory positions")
+    return [tests[i] for i in indices]
+
+
 def apply_verification_plan(
-    tests: list[dict[str, Any]], plan: dict[str, Any]
+    tests: list[dict[str, Any]], plan: dict[str, Any], *,
+    mncs: str, cwd: Path, environment: dict[str, str],
 ) -> list[dict[str, Any]]:
-    """Select exact compiler identities named by a validated plan."""
-
+    """Bind an already validated verification plan to the current inventory."""
+    request = {
+        "schema_version": "mncs.test.verify-inventory/1",
+        "selection": plan["selection"],
+        "inventory": [test["id"] for test in tests],
+    }
     try:
-        validate_inventory(plan, [str(test.get("id")) for test in tests if test.get("id")])
-    except (RuntimeError, ValueError) as error:
-        raise ManifestError(str(error)) from error
-    requested = set(plan.get("_selected_test_identities", []))
-    by_id = {str(test.get("id")): test for test in tests}
-    missing = sorted(requested - set(by_id))
-    if missing:
-        raise ManifestError(
-            "verification plan names tests absent from the current compiler inventory: "
-            + ", ".join(missing)
+        result = run_native_app(
+            "test-verify-inventory.json", request, request_schema=request["schema_version"],
+            result_schema="mncs.test.verify-inventory-result/1", mncs=mncs,
+            cwd=cwd, environment=environment, step_budget=128_000_000,
         )
-    selected = [test for test in tests if test.get("id") in requested]
-    available = len(tests)
-    if not selected:
-        raise ManifestError("verification plan selected no current test identities; no behavioral proof can be established")
-    expected_count = plan.get("selection", {}).get("available_test_count")
-    if isinstance(expected_count, int) and expected_count != available:
-        raise ManifestError(
-            "verification plan is stale: compiler inventory test count changed"
-        )
-    return selected
+    except NativeTransportError as error:
+        raise ManifestError(f"native verification selection failed: {error}") from error
+    if result["error"]:
+        raise ManifestError(result["error"] + ", ".join(result["missing_test_identities"]))
+    return _inventory_rows(tests, result)
 
 
-def _native_selection_identities(value: Any, label: str) -> list[str]:
-    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
-        raise ManifestError(f"native obligation selection returned malformed {label}")
-    return list(value)
+def _plan_selection(
+    plan: dict[str, Any], inventory: list[str] | None, mncs: str, cwd: Path,
+    environment: dict[str, str], timeout_seconds: int,
+) -> dict[str, Any]:
+    """Transport validated obligations intact, including non-test executors."""
+    request = {
+        "schema_version": OBLIGATION_SELECTION_REQUEST_SCHEMA,
+        "summary_only": inventory is None,
+        "obligations": plan["obligations"],
+        "repository_order": (plan.get("repository") or {}).get("selected_obligation_identities", []),
+        "inventory": [] if inventory is None else inventory,
+    }
+    try:
+        result = run_native_app(
+            "test-plan-selection.json", request,
+            request_schema=OBLIGATION_SELECTION_REQUEST_SCHEMA,
+            result_schema=OBLIGATION_SELECTION_RESULT_SCHEMA,
+            mncs=mncs, cwd=cwd.resolve(), environment=environment,
+            timeout_seconds=timeout_seconds, step_budget=128_000_000,
+        )
+    except NativeTransportError as error:
+        raise ManifestError(f"native obligation selection failed: {error}") from error
+    if not isinstance(result, dict) or result.get("schema_version") != OBLIGATION_SELECTION_RESULT_SCHEMA or result.get("overflow") is not False:
+        raise ManifestError("native obligation selection returned an invalid response")
+    for key in ("selected_obligation_identities", "reused_obligation_identities",
+                "new_execution_obligation_identities", "selection_unresolved", "missing_test_identities"):
+        if not isinstance(result.get(key), list) or not all(isinstance(v, str) and v for v in result[key]):
+            raise ManifestError(f"native obligation selection returned malformed {key}")
+    if result["missing_test_identities"]:
+        raise ManifestError(
+            "obligation plan names tests absent from the current compiler inventory: "
+            + ", ".join(result["missing_test_identities"])
+        )
+    return result
 
 
 def apply_obligation_plan(
@@ -4381,130 +4400,14 @@ def apply_obligation_plan(
     if not mncs or cwd is None or environment is None:
         raise ManifestError("native obligation selection requires mncs, cwd, and environment")
 
-    all_obligations = [
-        item for item in obligation_plan.get("obligations", []) if isinstance(item, dict)
-    ]
-    native_obligations = [
-        item for item in all_obligations
-        if item.get("executor", {}).get("kind") == "native_first_class_test"
-        or not isinstance(item.get("executor"), dict)
-    ]
-    required_test_ids = sorted({
-        identity
-        for item in native_obligations
-        for identity in item.get("test_case_identities", [])
-        if isinstance(identity, str)
-    })
-    available_test_ids = {
-        str(test["id"])
-        for test in tests
-        if isinstance(test, dict) and isinstance(test.get("id"), str) and test["id"]
-    }
-    request = {
-        "schema_version": OBLIGATION_SELECTION_REQUEST_SCHEMA,
-        "plan_identity": str(obligation_plan.get("obligation_plan_id", "")),
-        "obligations": [
-            {
-                "identity": str(item.get("identity", "")),
-                "status": str(item.get("status", "")),
-                "requires_native_test": (
-                    item.get("executor", {}).get("kind") == "native_first_class_test"
-                    if isinstance(item.get("executor"), dict)
-                    else not bool(item.get("test_case_identities"))
-                ),
-                "test_case_identities": [
-                    str(identity)
-                    for identity in item.get("test_case_identities", [])
-                    if isinstance(identity, str)
-                ],
-            }
-            for item in native_obligations
-        ],
-        "available_test_identities": [
-            identity for identity in required_test_ids if identity in available_test_ids
-        ],
-    }
-    if len(request["obligations"]) > NATIVE_OBLIGATION_SELECTION_MAX_ITEMS:
-        raise ManifestError(
-            "native obligation selection bound exceeded: at most "
-            f"{NATIVE_OBLIGATION_SELECTION_MAX_ITEMS} selected obligations"
-        )
-    if len(request["available_test_identities"]) > NATIVE_OBLIGATION_SELECTION_MAX_ITEMS:
-        raise ManifestError(
-            "native obligation selection bound exceeded: at most "
-            f"{NATIVE_OBLIGATION_SELECTION_MAX_ITEMS} compiler test identities"
-        )
-    identity_values = [
-        item["identity"]
-        for item in request["obligations"]
-    ] + request["available_test_identities"] + [
-        identity
-        for item in request["obligations"]
-        for identity in item["test_case_identities"]
-    ]
-    if any(len(identity.encode("utf-8")) > NATIVE_OBLIGATION_SELECTION_MAX_IDENTITY_LENGTH for identity in identity_values):
-        raise ManifestError(
-            "native obligation selection identity bound exceeded: at most "
-            f"{NATIVE_OBLIGATION_SELECTION_MAX_IDENTITY_LENGTH} UTF-8 bytes"
-        )
-    cwd = cwd.resolve()
-    try:
-        result = run_native_app(
-            "obligation-selection.json",
-            request,
-            request_schema=OBLIGATION_SELECTION_REQUEST_SCHEMA,
-            result_schema=OBLIGATION_SELECTION_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            timeout_seconds=timeout_seconds,
-        )
-    except NativeTransportError as error:
-        raise ManifestError(f"native obligation selection failed: {error}") from error
-
-    if not isinstance(result, dict) or result.get("schema_version") != OBLIGATION_SELECTION_RESULT_SCHEMA:
-        raise ManifestError("native obligation selection returned an invalid result schema")
-    missing = _native_selection_identities(result.get("missing_test_identities"), "missing test identities")
-    if missing:
-        raise ManifestError(
-            "obligation plan names tests absent from the current compiler inventory: "
-            + ", ".join(sorted(missing))
-        )
-    by_id = {str(test.get("id")): test for test in tests if test.get("id")}
-    selected_ids = _native_selection_identities(result.get("selected_test_identities"), "selected test identities")
-    selected = [test for test in tests if str(test.get("id")) in set(selected_ids)]
-    if any(identity not in by_id for identity in selected_ids):
-        raise ManifestError("native obligation selection returned a test absent from the current inventory")
-    repository = obligation_plan.get("repository", {})
-    plan_selected = (
-        repository.get("selected_obligation_identities", [])
-        if isinstance(repository, dict)
-        else obligation_plan.get("_selected_obligation_identities", [])
+    result = _plan_selection(
+        obligation_plan, [test["id"] for test in tests], mncs, cwd, environment, timeout_seconds,
     )
-    selected_obligations = [
-        item.get("identity") for item in all_obligations if isinstance(item.get("identity"), str)
-    ]
-    selected_all = list(plan_selected) if isinstance(plan_selected, list) and plan_selected else selected_obligations
-    reused_all = [item["identity"] for item in all_obligations if item.get("status") == "current"]
-    needs_execution = {
-        "new_execution_required", "stale", "selection_unresolved", "escalation_required", "contradictory"
-    }
-    new_all = [item["identity"] for item in all_obligations if item.get("status") in needs_execution]
-    native_unresolved = _native_selection_identities(
-        result.get("selection_unresolved"), "unresolved obligations"
-    )
-    selected_native_obligations = _native_selection_identities(
-        result.get("selected_obligation_identities"), "selected obligation identities"
-    )
-    if set(selected_native_obligations) != {
-        str(item.get("identity")) for item in native_obligations if isinstance(item.get("identity"), str)
-    }:
-        raise ManifestError("native test selector returned a different selected first-class obligation set")
-    return selected, {
-        "selected_obligation_identities": selected_all,
-        "reused_obligation_identities": reused_all,
-        "new_execution_obligation_identities": new_all,
-        "selection_unresolved": native_unresolved,
+    return _inventory_rows(tests, result), {
+        "selected_obligation_identities": result["selected_obligation_identities"],
+        "reused_obligation_identities": result["reused_obligation_identities"],
+        "new_execution_obligation_identities": result["new_execution_obligation_identities"],
+        "selection_unresolved": result["selection_unresolved"],
         "evidence": list(obligation_plan.get("evidence", [])),
         "sufficient_to_stop": bool(obligation_plan.get("stop", {}).get("sufficient_to_stop")),
         "obligation_plan_id": obligation_plan.get("obligation_plan_id"),
@@ -6051,6 +5954,7 @@ def run_manifest(args: argparse.Namespace) -> int:
             obligation_plan_path = resolve_path(args.obligation_plan, cwd, must_exist=True)
             obligation_plan = load_obligation_plan(
                 obligation_plan_path,
+                mncs=mncs, cwd=cwd, environment=environment,
                 source_path=Path(manifest["source_path"]),
                 verification_plan=verification_plan,
             )
@@ -6177,7 +6081,9 @@ def run_manifest(args: argparse.Namespace) -> int:
                 if verification_plan is not None and not repository_plan:
                     if verification_plan.get("source", {}).get("subject_identity") not in (None, test_inventory.get("subject_identity")):
                         raise ManifestError("verification plan subject identity does not match the current compiler inventory")
-                    configured_tests = apply_verification_plan(configured_tests, verification_plan)
+                    configured_tests = apply_verification_plan(
+                        configured_tests, verification_plan, mncs=mncs, cwd=cwd, environment=environment,
+                    )
                 if obligation_plan is not None:
                     configured_tests, obligation_selection = apply_obligation_plan(
                         configured_tests,
@@ -6242,7 +6148,9 @@ def run_manifest(args: argparse.Namespace) -> int:
                     }
         else:
             if verification_plan is not None:
-                configured_tests = apply_verification_plan(configured_tests, verification_plan)
+                configured_tests = apply_verification_plan(
+                    configured_tests, verification_plan, mncs=mncs, cwd=cwd, environment=environment,
+                )
             if obligation_plan is not None:
                 configured_tests, obligation_selection = apply_obligation_plan(
                     configured_tests,

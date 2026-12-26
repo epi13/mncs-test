@@ -1,0 +1,247 @@
+mncs 0.19;
+module mncs.test.plan_selection;
+use mncs.std.application.v1 as app;
+use mncs.test.inventory_search as search;
+use mncs.test.obligation_selection as policy;
+use mncs.commons.family.obligations.v1 as contracts;
+use mncs.core.sequences.v1 as seq;
+
+// The family contract supplies validated, distinct obligation identities.
+// Keep the original executor and compiler inventory until selection.
+record Kind { kind: [byte; up_to 16], text: [byte; up_to 128] }
+record Executor { kind: Kind }
+record Obligation {
+    identity: [byte; up_to 1024], status: contracts.ObligationStatus,
+    executor: Executor, test_case_identities: [[byte; up_to 1024]; up_to 1024]
+}
+record Request {
+    summary_only: bool, obligations: [Obligation; up_to 1024],
+    repository_order: [[byte; up_to 1024]; up_to 1024],
+    inventory: [[byte; up_to 1024]; up_to 4096]
+}
+record Result {
+    schema_version: [byte; up_to 64], indices: [u64; up_to 4096],
+    selected_obligation_identities: [[byte; up_to 1024]; up_to 1024],
+    reused_obligation_identities: [[byte; up_to 1024]; up_to 1024],
+    new_execution_obligation_identities: [[byte; up_to 1024]; up_to 1024],
+    selection_unresolved: [[byte; up_to 1024]; up_to 1024],
+    missing_test_identities: [[byte; up_to 1024]; up_to 1024],
+    overflow: bool
+}
+record List { items: [[byte; up_to 1024]; 1024], count: u64, overflow: bool }
+record Range { low: u64, high: u64 }
+record Indices { count: u64, values: [u64; 4096] }
+record Selection { chosen: [bool; 4096], missing: List }
+record Summary { all: List, reused: List, fresh: List, unresolved: List }
+fn schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,112,108,97,110,45,115,101,108,101,99,116,105,111,110,45,114,101,115,117,108,116,47,49]; }
+fn empty() -> (result: List) {
+    return List { items: [[0; 0]; 1024], count: 0, overflow: false };
+}
+fn finish(list: List) -> (result: [[byte; up_to 1024]; up_to 1024]) {
+    return list.items[0..list.count];
+}
+fn before(a: [byte; up_to 1024], b: [byte; up_to 1024]) -> (result: bool) {
+    iterate i over a carrying same: bool = true {
+        if i >= b.len { return false; }
+        if a[i] != b[i] { return a[i] < b[i]; }
+        next same = true;
+    }
+    return a.len < b.len;
+}
+// A missing identity may appear in several obligations. Keep a sorted set
+// for diagnostics. Ordinary summary lists are already in the required order.
+fn insert(list: List, value: [byte; up_to 1024], ordered: bool) -> (result: List) {
+    let values: [[byte; up_to 1024]; up_to 1024] = finish(list);
+    if ordered {
+        iterate i over values carrying rank: u64 = 0 {
+            if values[i] == value { return list; }
+            next rank = rank + select(before(values[i], value), 1, 0);
+        }
+        if list.count == 1024 { return List { ..list, overflow: true }; }
+        iterate j over values carrying shifted: [[byte; up_to 1024]; 1024] = list.items {
+            next shifted = replace(shifted, j + 1, select(j >= rank, values[j], shifted[j + 1]));
+        }
+        return List { ..list, items: replace(shifted, rank, value), count: list.count + 1 };
+    }
+    if list.count == 1024 { return List { ..list, overflow: true }; }
+    return List { ..list, items: replace(list.items, list.count, value), count: list.count + 1 };
+}
+fn native_row(row: Obligation) -> (result: bool) {
+    let kind: Kind = row.executor.kind;
+    return seq.equals_byte_view(kind.kind, [109,105,115,115,105,110,103]) || seq.equals_byte_view(kind.text, [110,97,116,105,118,101,95,102,105,114,115,116,95,99,108,97,115,115,95,116,101,115,116]);
+}
+fn summary_order(names: [[byte; up_to 1024]; up_to 4096], canonical: bool) -> (result: [u64; 4096]) {
+    if canonical { return order_by_id(names); }
+    iterate i over names carrying order: [u64; 4096] = [0; 4096] {
+        next order = replace(order, i, i);
+    }
+    return order;
+}
+fn summarize(request: Request) -> (result: Summary) {
+    let seed: Summary = Summary { all: empty(), reused: empty(), fresh: empty(), unresolved: empty() };
+    let blank: [byte; up_to 1024] = [];
+    iterate k over request.obligations carrying names: [[byte; up_to 1024]; 1024] = [blank; 1024] {
+        next names = replace(names, k, request.obligations[k].identity);
+    }
+    let identities: [[byte; up_to 1024]; up_to 4096] = names[0..request.obligations.len];
+    let order: [u64; 4096] = summary_order(identities, request.summary_only);
+    iterate i over request.obligations carrying acc: Summary = seed {
+        let row: Obligation = request.obligations[order[i]];
+        let current: bool = policy.is_current(row.status);
+        let unresolved: bool = !current && native_row(row) && row.test_case_identities.len == 0;
+        next acc = Summary {
+            all: insert(acc.all, row.identity, false),
+            reused: select(current, insert(acc.reused, row.identity, false), acc.reused),
+            fresh: select(policy.needs_execution(row.status), insert(acc.fresh, row.identity, false), acc.fresh),
+            unresolved: select(unresolved, insert(acc.unresolved, row.identity, false), acc.unresolved)
+        };
+    }
+    return acc;
+}
+// Sort offsets once using the inventory kernel. Keep duplicates contiguous
+// so obligation mode can preserve every matching compiler row.
+fn order_by_id(inventory: [[byte; up_to 1024]; up_to 4096]) -> (result: [u64; 4096]) {
+    let blank: search.Text = search.Text { text: [] };
+    iterate i over inventory carrying rows: [search.Text; 4096] = [blank; 4096] {
+        let page: [byte; up_to 4096] = inventory[i];
+        let item: search.Text = search.Text { text: [page] };
+        next rows = replace(rows, i, item);
+    }
+    return search.sorted_rows(search.Request {
+        exact: true, base: 0, rows: rows[0..inventory.len], choices: [], previous: []
+    });
+}
+fn lower_bound(inventory: [[byte; up_to 1024]; up_to 4096], order: [u64; 4096],
+    identity: [byte; up_to 1024]) -> (result: u64) {
+    iterate i up_to 13 carrying bounds: Range = Range { low: 0, high: inventory.len } {
+        if bounds.low == bounds.high { return bounds.low; }
+        let mid: u64 = (bounds.low + bounds.high) / 2;
+        let earlier: bool = before(inventory[order[mid]], identity);
+        next bounds = Range { low: select(earlier, mid + 1, bounds.low), high: select(earlier, bounds.high, mid) };
+    }
+    return bounds.low;
+}
+fn locate(state: Selection, inventory: [[byte; up_to 1024]; up_to 4096],
+    order: [u64; 4096], identity: [byte; up_to 1024]) -> (result: Selection) {
+    let start: u64 = lower_bound(inventory, order, identity);
+    if start == inventory.len {
+        return Selection { ..state, missing: insert(state.missing, identity, true) };
+    }
+    if inventory[order[start]] != identity {
+        return Selection { ..state, missing: insert(state.missing, identity, true) };
+    }
+    let tail: [u64; up_to 4096] = order[start..inventory.len];
+    iterate i over tail carrying flags: [bool; 4096] = state.chosen {
+        if inventory[tail[i]] != identity { return Selection { ..state, chosen: flags }; }
+        next flags = replace(flags, tail[i], true);
+    }
+    return Selection { ..state, chosen: flags };
+}
+fn resolve(request: Request) -> (result: Selection) {
+    let seed: Selection = Selection { chosen: [false; 4096], missing: empty() };
+    if request.summary_only { return seed; }
+    let order: [u64; 4096] = order_by_id(request.inventory);
+    iterate i over request.obligations carrying state: Selection = seed {
+        let row: Obligation = request.obligations[i];
+        let active: bool = !policy.is_current(row.status) && native_row(row);
+        let ids: [[byte; up_to 1024]; up_to 1024] = select(active, row.test_case_identities, []);
+        iterate j over ids carrying pending: Selection = state {
+            next pending = locate(pending, request.inventory, order, ids[j]);
+        }
+        next state = pending;
+    }
+    return state;
+}
+fn positions(inventory: [[byte; up_to 1024]; up_to 4096], matches: Selection) -> (result: [u64; up_to 4096]) {
+    iterate i over inventory carrying indices: Indices = Indices { count: 0, values: [0; 4096] } {
+        next indices = Indices { count: indices.count + select(matches.chosen[i], 1, 0), values: replace(indices.values, indices.count, i) };
+    }
+    return indices.values[0..indices.count];
+}
+fn decide(request: Request) -> (result: Result) {
+    let summary: Summary = summarize(request);
+    let matches: Selection = resolve(request);
+    return Result {
+        schema_version: schema(), indices: positions(request.inventory, matches),
+        selected_obligation_identities: select(!request.summary_only && request.repository_order.len > 0,
+            request.repository_order, finish(summary.all)),
+        reused_obligation_identities: finish(summary.reused),
+        new_execution_obligation_identities: finish(summary.fresh),
+        selection_unresolved: finish(summary.unresolved),
+        missing_test_identities: finish(matches.missing), overflow: matches.missing.overflow
+    };
+}
+fn read_plan(path: [byte; up_to 1024]) -> (result: Result)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"obligations.*.executor":{},"obligations.*.executor.kind":{"scalar":true}}
+    let request: Request = structured_project(path, [109,110,99,115,46,116,101,115,116,46,112,108,97,110,45,115,101,108,101,99,116,105,111,110,47,49], [123,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,34,58,123,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,107,105,110,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,125]);
+    return decide(request);
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    let report: Result = read_plan(context.argv[0]);
+    if report.overflow { return app.failure([109,111,114,101,32,116,104,97,110,32,49,48,50,52,32,109,105,115,115,105,110,103,32,116,101,115,116,32,105,100,101,110,116,105,116,105,101,115], 2); }
+    let size: u64 = structured_write(context.argv[1], schema(), report);
+    if size == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,115,101,108,101,99,116,105,111,110], 3); }
+    return app.success([]);
+}
+
+record Criteria { selected_test_identities: [[byte; up_to 1024]; up_to 4096], available_test_count: u64 }
+record Verification { selection: Criteria, inventory: [[byte; up_to 1024]; up_to 4096] }
+record Review {
+    schema_version: [byte; up_to 64], indices: [u64; up_to 4096],
+    error: [byte; up_to 256], missing_test_identities: [[byte; up_to 1024]; up_to 1024]
+}
+fn review_schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,121,45,105,110,118,101,110,116,111,114,121,45,114,101,115,117,108,116,47,49]; }
+fn reject(message: [byte; up_to 256]) -> (result: Review) {
+    return Review { schema_version: review_schema(), indices: [], error: message, missing_test_identities: [] };
+}
+fn distinct(inventory: [[byte; up_to 1024]; up_to 4096], order: [u64; 4096]) -> (result: bool) {
+    iterate i over inventory carrying valid: bool = true {
+        if inventory[i].len == 0 { return false; }
+        if i > 0 {
+            if inventory[order[i]] == inventory[order[i - 1]] { return false; }
+        }
+        next valid = true;
+    }
+    return valid;
+}
+fn verify(request: Verification) -> (result: Review) {
+    let order: [u64; 4096] = order_by_id(request.inventory);
+    let criteria: Criteria = request.selection;
+    let seed: Selection = Selection { chosen: [false; 4096], missing: empty() };
+    iterate i over criteria.selected_test_identities carrying matches: Selection = seed {
+        next matches = locate(matches, request.inventory, order, criteria.selected_test_identities[i]);
+    }
+    if matches.missing.overflow { return reject([109,111,114,101,32,116,104,97,110,32,49,48,50,52,32,109,105,115,115,105,110,103,32,116,101,115,116,32,105,100,101,110,116,105,116,105,101,115]); }
+    if matches.missing.count != 0 {
+        let mismatch: Review = reject([73,78,86,69,78,84,79,82,89,95,77,73,83,77,65,84,67,72,32,97,116,32,115,101,108,101,99,116,105,111,110,46,115,101,108,101,99,116,101,100,95,116,101,115,116,95,105,100,101,110,116,105,116,105,101,115,58,32]);
+        return Review { ..mismatch, missing_test_identities: finish(matches.missing) };
+    }
+    if criteria.available_test_count != request.inventory.len || !distinct(request.inventory, order) {
+        return reject([73,78,86,69,78,84,79,82,89,95,77,73,83,77,65,84,67,72,32,97,116,32,115,101,108,101,99,116,105,111,110,46,97,118,97,105,108,97,98,108,101,95,116,101,115,116,95,99,111,117,110,116,58,32,100,111,101,115,32,110,111,116,32,109,97,116,99,104,32,116,104,101,32,99,117,114,114,101,110,116,32,105,110,118,101,110,116,111,114,121]);
+    }
+    if criteria.selected_test_identities.len == 0 {
+        return reject([118,101,114,105,102,105,99,97,116,105,111,110,32,112,108,97,110,32,115,101,108,101,99,116,101,100,32,110,111,32,99,117,114,114,101,110,116,32,116,101,115,116,32,105,100,101,110,116,105,116,105,101,115,59,32,110,111,32,98,101,104,97,118,105,111,114,97,108,32,112,114,111,111,102,32,99,97,110,32,98,101,32,101,115,116,97,98,108,105,115,104,101,100]);
+    }
+    let chosen: [u64; up_to 4096] = positions(request.inventory, matches);
+    if chosen.len != criteria.selected_test_identities.len { return reject([100,117,112,108,105,99,97,116,101,32,118,101,114,105,102,105,99,97,116,105,111,110,32,105,100,101,110,116,105,116,105,101,115]); }
+    return Review { schema_version: review_schema(), indices: chosen, error: [], missing_test_identities: [] };
+}
+fn check(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    let request: Verification = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,121,45,105,110,118,101,110,116,111,114,121,47,49]);
+    let size: u64 = structured_write(context.argv[1], review_schema(), verify(request));
+    if size == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,105,110,118,101,110,116,111,114,121,32,114,101,118,105,101,119], 3); }
+    return app.success([]);
+}

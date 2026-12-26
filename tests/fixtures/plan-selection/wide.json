@@ -1,0 +1,289 @@
+{
+  "schema_version": "mncs.test.plan-selection/1",
+  "summary_only": false,
+  "obligations": [
+    {
+      "identity": "id-0",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-0"
+      ]
+    },
+    {
+      "identity": "id-1",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-1"
+      ]
+    },
+    {
+      "identity": "id-2",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-2"
+      ]
+    },
+    {
+      "identity": "id-3",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-3"
+      ]
+    },
+    {
+      "identity": "id-4",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-4"
+      ]
+    },
+    {
+      "identity": "id-5",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-5"
+      ]
+    },
+    {
+      "identity": "id-6",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-6"
+      ]
+    },
+    {
+      "identity": "id-7",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-7"
+      ]
+    },
+    {
+      "identity": "id-8",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-8"
+      ]
+    },
+    {
+      "identity": "id-9",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-9"
+      ]
+    },
+    {
+      "identity": "id-10",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-10"
+      ]
+    },
+    {
+      "identity": "id-11",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-11"
+      ]
+    },
+    {
+      "identity": "id-12",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-12"
+      ]
+    },
+    {
+      "identity": "id-13",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-13"
+      ]
+    },
+    {
+      "identity": "id-14",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-14"
+      ]
+    },
+    {
+      "identity": "id-15",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-15"
+      ]
+    },
+    {
+      "identity": "id-16",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-16"
+      ]
+    },
+    {
+      "identity": "id-17",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-17"
+      ]
+    },
+    {
+      "identity": "id-18",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-18"
+      ]
+    },
+    {
+      "identity": "id-19",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-19"
+      ]
+    },
+    {
+      "identity": "id-20",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-20"
+      ]
+    },
+    {
+      "identity": "id-21",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-21"
+      ]
+    },
+    {
+      "identity": "id-22",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-22"
+      ]
+    },
+    {
+      "identity": "id-23",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-23"
+      ]
+    },
+    {
+      "identity": "id-24",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-24"
+      ]
+    },
+    {
+      "identity": "id-25",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-25"
+      ]
+    },
+    {
+      "identity": "id-26",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-26"
+      ]
+    },
+    {
+      "identity": "id-27",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-27"
+      ]
+    },
+    {
+      "identity": "id-28",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-28"
+      ]
+    },
+    {
+      "identity": "id-29",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-29"
+      ]
+    },
+    {
+      "identity": "id-30",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-30"
+      ]
+    },
+    {
+      "identity": "id-31",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-31"
+      ]
+    },
+    {
+      "identity": "id-32",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-32"
+      ]
+    },
+    {
+      "identity": "id-33",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-33"
+      ]
+    },
+    {
+      "identity": "id-34",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "id-34"
+      ]
+    }
+  ],
+  "repository_order": [],
+  "inventory": [
+    "id-34",
+    "id-33",
+    "id-32",
+    "id-31",
+    "id-30",
+    "id-29",
+    "id-28",
+    "id-27",
+    "id-26",
+    "id-25",
+    "id-24",
+    "id-23",
+    "id-22",
+    "id-21",
+    "id-20",
+    "id-19",
+    "id-18",
+    "id-17",
+    "id-16",
+    "id-15",
+    "id-14",
+    "id-13",
+    "id-12",
+    "id-11",
+    "id-10",
+    "id-9",
+    "id-8",
+    "id-7",
+    "id-6",
+    "id-5",
+    "id-4",
+    "id-3",
+    "id-2",
+    "id-1",
+    "id-0"
+  ]
+}

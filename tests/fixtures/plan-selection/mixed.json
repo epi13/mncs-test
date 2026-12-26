@@ -1,0 +1,311 @@
+{
+  "schema_version": "mncs.test.plan-selection/1",
+  "summary_only": false,
+  "obligations": [
+    {
+      "identity": "target-0",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-1",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-2",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-3",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-4",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-5",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-6",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-7",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-8",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-9",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-10",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-11",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-12",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-13",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-14",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-15",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-16",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-17",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-18",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-19",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-20",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-21",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-22",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "target-23",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "not-in-inventory"
+      ],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    },
+    {
+      "identity": "native",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "case"
+      ],
+      "executor": {
+        "kind": "native_first_class_test",
+        "entrypoint": "target"
+      }
+    }
+  ],
+  "repository_order": [
+    "native",
+    "target-0",
+    "target-1",
+    "target-2",
+    "target-3",
+    "target-4",
+    "target-5",
+    "target-6",
+    "target-7",
+    "target-8",
+    "target-9",
+    "target-10",
+    "target-11",
+    "target-12",
+    "target-13",
+    "target-14",
+    "target-15",
+    "target-16",
+    "target-17",
+    "target-18",
+    "target-19",
+    "target-20",
+    "target-21",
+    "target-22",
+    "target-23"
+  ],
+  "inventory": [
+    "case"
+  ]
+}

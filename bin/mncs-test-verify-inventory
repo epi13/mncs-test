@@ -1,0 +1,13 @@
+#!/usr/bin/env -S -- "${MNCS}" run-structured
+{
+  "schema_version": "mncs.structured-entry/1",
+  "descriptor": "../native-applications/test-verify-inventory.json",
+  "arguments": [
+    "REQUEST.json",
+    "RESULT.json"
+  ],
+  "structured_grants": [
+    "test_artifact"
+  ],
+  "step_budget": 128000000
+}

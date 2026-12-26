@@ -330,7 +330,6 @@ def validate_plan(
     *,
     source_path: Path | None = None,
     plan_path: Path | None = None,
-    inventory_test_identities: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     vocab = _plan_vocab()
     plan = _object(value, "<root>")
@@ -448,19 +447,7 @@ def validate_plan(
         except OSError as error:
             raise FamilyContractError("SOURCE_UNAVAILABLE", "source.path", str(error)) from error
 
-    if inventory_test_identities is not None:
-        inventory = set(inventory_test_identities)
-        missing = sorted(set(selected) - inventory)
-        if missing:
-            raise FamilyContractError("INVENTORY_MISMATCH", "selection.selected_test_identities", ", ".join(missing))
-        if available != len(inventory):
-            raise FamilyContractError("INVENTORY_MISMATCH", "selection.available_test_count", "does not match the current inventory")
-
     return deepcopy(dict(plan))
-
-
-def validate_inventory(value: Any, identities: Sequence[str]) -> dict[str, Any]:
-    return validate_plan(value, inventory_test_identities=identities)
 
 
 def _validate_executor(value: Any, path: str) -> dict[str, Any]:

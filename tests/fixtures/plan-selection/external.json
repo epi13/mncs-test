@@ -1,0 +1,19 @@
+{
+  "schema_version": "mncs.test.plan-selection/1",
+  "summary_only": false,
+  "obligations": [
+    {
+      "identity": "package",
+      "status": "new_execution_required",
+      "test_case_identities": [],
+      "executor": {
+        "kind": "external_integration",
+        "entrypoint": "target"
+      }
+    }
+  ],
+  "repository_order": [],
+  "inventory": [
+    "a"
+  ]
+}

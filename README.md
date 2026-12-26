@@ -74,6 +74,32 @@ cache with `MNCS_NATIVE_APPLICATION_CACHE_DIR`. The compiler separates builds
 using its embedded build receipt. Structured entries otherwise use the
 descriptor cache. The compatibility adapter selects the compiler's shared workspace cache.
 
+## Plan selection
+
+These Gen 10 commands bind validated plans to compiler inventory positions.
+Use the original inventory order in the request. The response contains
+zero-based indices into that inventory.
+
+```bash
+bin/mncs-test-plan-selection tests/fixtures/plan-selection/mixed.json .mncs/selected.json
+bin/mncs-test-verify-inventory tests/fixtures/plan-selection/verify.json .mncs/verified.json
+../mncs-language/target/release/mncs run-app native-applications/test-plan-selection-integration.json --grant-structured test_artifact --step-budget 128000000
+```
+
+For obligation plans, `summary_only` requests sorted evidence lists before
+discovery. During execution, repository order governs the obligation list
+and compiler order governs the tests. Current obligations reuse evidence.
+External executors contribute to the summary only. Reject a result with
+any missing test identities. The original `mncs-test-selection` interface
+remains available for preclassified 16-row requests.
+
+For verification plans, require an empty `error` before consuming indices.
+Stale counts, duplicate inventory entries, missing identities and empty
+selections fail closed. Both commands accept up to 4,096 inventory entries
+of up to 1,024 UTF-8 bytes each. Obligation requests support 1,024 rows and
+1,024 test references per row. The compiler's document and step limits
+also apply.
+
 ## Family checks
 
 Run the native readers directly with `MNCS` pointing to the release compiler.

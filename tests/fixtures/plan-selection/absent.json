@@ -1,0 +1,38 @@
+{
+  "schema_version": "mncs.test.plan-selection/1",
+  "summary_only": false,
+  "obligations": [
+    {
+      "identity": "one",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "z",
+        "a",
+        "c",
+        "z"
+      ]
+    },
+    {
+      "identity": "two",
+      "status": "new_execution_required",
+      "test_case_identities": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "identity": "unresolved",
+      "status": "new_execution_required",
+      "test_case_identities": []
+    },
+    {
+      "identity": "reused",
+      "status": "current",
+      "test_case_identities": []
+    }
+  ],
+  "repository_order": [],
+  "inventory": [
+    "c"
+  ]
+}

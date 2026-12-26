@@ -1,0 +1,15 @@
+{
+  "schema_version": "mncs.test.verify-inventory/1",
+  "selection": {
+    "selected_test_identities": [
+      "c",
+      "a"
+    ],
+    "available_test_count": 3
+  },
+  "inventory": [
+    "a",
+    "b",
+    "c"
+  ]
+}

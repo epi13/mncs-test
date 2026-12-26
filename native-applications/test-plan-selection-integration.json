@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.plan-selection-integration",
+  "source": "../tests/plan_selection_integration.mncs",
+  "module": "tests.plan_selection_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "4611bfeed8b33236bd4cd10ffad96f5c5071f95cb3ee86c09210815ca822fcf3",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

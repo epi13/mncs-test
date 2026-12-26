@@ -16,7 +16,6 @@ from mncs_test import (
     ArtifactStore,
     _apply_host_grants,
     _cargo_test_target_declarations,
-    apply_obligation_plan,
     canonical_execution_request,
     embed_execution_request,
     execute_batch,
@@ -56,41 +55,6 @@ def compiler_environment() -> dict[str, str]:
         ]
     )
     return environment
-
-
-def test_native_selection_keeps_external_repository_obligations_out_of_its_small_bound() -> None:
-    external = [
-        {
-            "identity": f"repo.cargo-target-{index}",
-            "status": "new_execution_required",
-            "test_case_identities": [],
-            "executor": {"kind": "external_integration", "entrypoint": f"cargo-target-{index}"},
-        }
-        for index in range(24)
-    ]
-    native = {
-        "identity": "repo.native-process-test",
-        "status": "new_execution_required",
-        "test_case_identities": ["case-native"],
-        "executor": {"kind": "native_first_class_test"},
-    }
-    plan = {
-        "obligation_plan_id": "mixed-repository-plan",
-        "repository": {"selected_obligation_identities": [item["identity"] for item in [*external, native]]},
-        "obligations": [*external, native],
-        "evidence": [],
-        "stop": {"sufficient_to_stop": False},
-    }
-    selected, summary = apply_obligation_plan(
-        [{"id": "case-native", "entry": "native_test"}],
-        plan,
-        mncs=str(MNCS),
-        cwd=ROOT,
-        environment=compiler_environment(),
-    )
-    assert [test["id"] for test in selected] == ["case-native"]
-    assert summary["selected_obligation_identities"] == [item["identity"] for item in [*external, native]]
-    assert len(summary["new_execution_obligation_identities"]) == 25
 
 
 def test_repository_manifest_grant_is_exactly_selected_and_transported(
@@ -196,35 +160,6 @@ def test_cargo_test_target_expansion_emits_stable_exact_commands() -> None:
         ["--lib"],
         ["--test", "parser"],
     ]
-
-
-def test_external_obligation_is_not_reported_as_missing_native_test() -> None:
-    plan = {
-        "obligation_plan_id": "external-plan",
-        "_selected_obligation_identities": ["repo.package-test"],
-        "_reused_obligation_identities": [],
-        "_new_execution_obligation_identities": ["repo.package-test"],
-        "obligations": [
-            {
-                "identity": "repo.package-test",
-                "status": "new_execution_required",
-                "test_case_identities": [],
-                "executor": {"kind": "external_integration", "entrypoint": "cargo test -p package"},
-            }
-        ],
-        "evidence": [],
-        "stop": {"sufficient_to_stop": False},
-    }
-    selected, summary = apply_obligation_plan(
-        [{"id": "case-a"}],
-        plan,
-        mncs=str(MNCS),
-        cwd=ROOT,
-        environment=compiler_environment(),
-    )
-    assert selected == []
-    assert summary["selection_unresolved"] == []
-    assert summary["new_execution_obligation_identities"] == ["repo.package-test"]
 
 
 def test_repository_host_environment_isolated_from_native_library_paths(
