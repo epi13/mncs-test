@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.inventory-page",
+  "source": "../native/mncs/test/inventory_filter_v2.mncs",
+  "module": "mncs.test.inventory_filter_v2",
+  "entry_function": "inventory_page_app",
+  "profile": "0.19",
+  "interface_identity": "32fdf0ee013064776f9fb4680494e1bdf75e14a4e2ded920bc5d601bd0b09e8e",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

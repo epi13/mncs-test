@@ -392,15 +392,9 @@ PROCESS_TRANSPORT_DECISIONS = {
 
 INVENTORY_FILTER_REQUEST_SCHEMA = "mncs.test-inventory-filter-request/2"
 INVENTORY_FILTER_RESULT_SCHEMA = "mncs.test-inventory-filter/2"
-INVENTORY_FILTER_BATCH_SIZE = 16
-INVENTORY_FILTER_FILTER_MAX_BYTES = 1024
-INVENTORY_FILTER_SEARCH_TEXT_MAX_BYTES = 65_536
-INVENTORY_FILTER_SEARCH_TEXT_PART_MAX_BYTES = 4096
-INVENTORY_FILTER_STEP_BUDGET = 2_097_152
-# Keep the planner ceiling equal to this application's bounded VM budget.
-INVENTORY_FILTER_ESTIMATED_WORK_MAX = INVENTORY_FILTER_STEP_BUDGET
-INVENTORY_FILTER_FIRST_BYTE_HIT_WORK = 128
-INVENTORY_FILTER_MAX_NATIVE_CALLS = 64
+INVENTORY_FILTER_STEP_BUDGET = 8_000_000
+
+
 def _bounded_adjudication_text(value: object, field: str) -> str:
     if not isinstance(value, str):
         raise NativeTransportError(f"execution adjudication {field} must be text")
@@ -555,216 +549,131 @@ def run_test_inventory_filter(
             "filter_count": len(filters),
             "selected_count": 0,
         }
-    candidate_batch_count = (
-        len(search_texts) + INVENTORY_FILTER_BATCH_SIZE - 1
-    ) // INVENTORY_FILTER_BATCH_SIZE
-    filter_batch_count = max(
-        1,
-        (len(filters) + INVENTORY_FILTER_BATCH_SIZE - 1)
-        // INVENTORY_FILTER_BATCH_SIZE,
-    )
-    if candidate_batch_count * filter_batch_count > INVENTORY_FILTER_MAX_NATIVE_CALLS:
-        raise NativeInputBoundError(
-            "Test inventory selection would exceed its bounded native call count",
-            reason="native_batch_call_limit_exceeded",
-        )
 
-    def checked_text_size(value: object, field: str) -> tuple[str, int]:
+    def encode(value: str) -> bytes:
         if not isinstance(value, str):
-            raise NativeTransportError(f"Test inventory {field} must be text")
+            raise NativeTransportError("Test inventory values must be text")
         try:
-            size = sum(
-                len(value[offset:offset + 4096].encode("utf-8"))
-                for offset in range(0, len(value), 4096)
-            )
+            return value.encode("utf-8")
         except UnicodeEncodeError as error:
-            raise NativeTransportError(
-                f"Test inventory {field} must be valid UTF-8"
-            ) from error
-        return value, size
+            raise NativeTransportError("Test inventory values must be valid UTF-8") from error
 
-    candidate_sources = [
-        checked_text_size(value, "search text") for value in search_texts
-    ]
-    for _, size in candidate_sources:
-        if size > INVENTORY_FILTER_SEARCH_TEXT_MAX_BYTES:
-            raise NativeInputBoundError(
-                "Test inventory search text exceeds the native 65536-byte bound",
-                reason="input_exceeds_native_65536_byte_bound",
-            )
-    normalized_filters: list[str] = []
-    encoded_filters: list[bytes] = []
-    for value in filters:
-        text, size = checked_text_size(value, "filter")
-        if size > INVENTORY_FILTER_FILTER_MAX_BYTES:
-            raise NativeInputBoundError(
-                "Test inventory filter exceeds the native 1024-byte bound",
-                reason="input_exceeds_native_1024_byte_bound",
-            )
-        normalized_filters.append(text)
-        encoded_filters.append(text.encode("utf-8"))
-    filter_entries = list(zip(normalized_filters, encoded_filters, strict=True))
-    filter_batches = [
-        filter_entries[offset:offset + INVENTORY_FILTER_BATCH_SIZE]
-        for offset in range(0, len(filter_entries), INVENTORY_FILTER_BATCH_SIZE)
-    ] or [[]]
-
-    encoded_texts = [text.encode("utf-8") for text, _ in candidate_sources]
-
-    def segmented_search_text(encoded_text: bytes) -> dict[str, object]:
-        parts: list[dict[str, str]] = []
-        offset = 0
-        while offset < len(encoded_text):
-            end = min(
-                offset + INVENTORY_FILTER_SEARCH_TEXT_PART_MAX_BYTES,
-                len(encoded_text),
-            )
-            if end < len(encoded_text):
-                while end > offset and encoded_text[end] & 0xC0 == 0x80:
-                    end -= 1
-            if end <= offset:
-                raise NativeTransportError(
-                    "Test inventory search text could not be split at a UTF-8 boundary"
-                )
-            parts.append({"bytes": encoded_text[offset:end].decode("utf-8")})
-            offset = end
-        return {
-            "byte_count": len(encoded_text),
-            "part_count": len(parts),
-            "parts": parts,
-        }
-
-    native_search_texts = [segmented_search_text(text) for text in encoded_texts]
+    texts = [encode(value) for value in search_texts]
+    terms = [encode(value) for value in filters]
+    calls = 0
     selected_indices: set[int] = set()
-    planned_calls: list[
-        tuple[list[tuple[int, dict[str, object], bytes, int]], list[tuple[str, bytes]]]
-    ] = []
-    estimated_pair_work: dict[tuple[bytes, bytes, int], int] = {}
+    transport = dict(mncs=mncs, cwd=cwd, environment=environment,
+                     timeout_seconds=timeout_seconds, step_budget=INVENTORY_FILTER_STEP_BUDGET)
 
-    def estimate_pair_work(haystack: bytes, needle: bytes, part_count: int) -> int:
-        cache_key = (haystack, needle, part_count)
-        cached = estimated_pair_work.get(cache_key)
-        if cached is not None:
-            return cached
-        if not needle or len(needle) > len(haystack):
-            work = 1
-        else:
-            starts = len(haystack) - len(needle) + 1
-            first_byte_hits = 0
-            endpoint_hits = 0
-            last_index = len(needle) - 1
-            for start in range(starts):
-                if haystack[start] == needle[0]:
-                    first_byte_hits += 1
-                    if haystack[start + last_index] == needle[last_index]:
-                        endpoint_hits += 1
-            # Account for repeated scan work and request decoding. Each start
-            # pays for branch and endpoint checks; only starts near a segment
-            # seam traverse the part list. Candidate bytes and filter bytes
-            # also consume the VM budget while the structured request is read.
-            boundary_starts = min(
-                starts,
-                max(0, len(needle) - 1) * max(0, part_count - 1),
+    def paged(index: int, term: bytes) -> None:
+        nonlocal calls
+        text = texts[index]
+        # Overlap supplies the bytes following each possible start. Offsets
+        # advance together, so pages can split even inside a UTF-8 scalar.
+        base = offset = 0
+        previous = []
+        while True:
+            start = base + offset
+            request = {
+                "schema_version": "mncs.test-inventory-page/1",
+                "text_length": len(text), "needle_length": len(term),
+                "base": base, "offset": offset,
+                "page": {
+                    "text": list(text[start:start + 4096]),
+                    "needle": list(term[offset:offset + 2048]),
+                    "previous": previous,
+                },
+            }
+            result = run_native_app(
+                "test-inventory-page.json", request,
+                request_schema="mncs.test-inventory-page/1",
+                result_schema="mncs.test-inventory-starts/1", **transport,
             )
-            work = (
-                7 * starts
-                + len(haystack)
-                + 2 * len(needle)
-                + 2 * boundary_starts * (part_count - 1)
-                + INVENTORY_FILTER_FIRST_BYTE_HIT_WORK * first_byte_hits
-                + endpoint_hits * len(needle) * part_count
-            )
-        estimated_pair_work[cache_key] = work
-        return work
+            calls += 1
+            if type(result.get("found")) is not bool or type(result.get("complete")) is not bool:
+                raise NativeTransportError("malformed native inventory decision")
+            if result["complete"]:
+                if result["found"]:
+                    selected_indices.add(index)
+                return
+            cursor = result.get("base"), result.get("offset")
+            previous = result.get("previous")
+            if (any(type(n) is not int for n in cursor)
+                    or cursor not in ((base + 2048, 0), (base, offset + 2048))
+                    or cursor[0] > len(text) or cursor[1] > len(term)
+                    or not isinstance(previous, list)
+                    or len(previous) != (2048 if cursor[1] else 0)
+                    or any(type(bit) is not bool for bit in previous)):
+                raise NativeTransportError("malformed native inventory continuation")
+            base, offset = cursor
 
-    def plan_batch(
-        candidates: list[tuple[int, dict[str, object], bytes, int]],
-        patterns: list[tuple[str, bytes]],
-    ) -> None:
-        estimated_work = 0
-        for _, _, haystack, part_count in candidates:
-            for _, needle in patterns:
-                estimated_work += estimate_pair_work(haystack, needle, part_count)
-                if estimated_work > INVENTORY_FILTER_ESTIMATED_WORK_MAX:
+    def record(index: int) -> dict:
+        raw = texts[index]
+        parts = []
+        offset = 0
+        while offset < len(raw):
+            end = min(offset + 4096, len(raw))
+            while end < len(raw) and raw[end] & 0xC0 == 0x80:
+                end -= 1
+            parts.append({"bytes": raw[offset:end].decode("utf-8")})
+            offset = end
+        return {"test_index": index, "search_text": {
+            "byte_count": len(raw), "part_count": len(parts), "parts": parts,
+        }}
+
+    # Bound each dense request by its shape. Decisions depend exclusively
+    # on the native responses, including when the inventory spans many calls.
+    regular = [i for i, raw in enumerate(texts) if len(raw) <= 65536]
+    patterns = [value for value, raw in zip(filters, terms) if len(raw) <= 1024]
+    largest = max((len(texts[i]) for i in regular), default=0)
+    width = min(16, max(1, 32768 // max(1, largest)))
+    groups = [patterns[pos:pos + width] for pos in range(0, len(patterns), width)]
+    if not terms:
+        groups.append([])
+    for group in groups:
+        cursor = 0
+        while cursor < len(regular):
+            batch = []
+            size = 0
+            while cursor < len(regular) and len(batch) < 16:
+                index = regular[cursor]
+                if batch and (size + len(texts[index])) * max(1, len(group)) > 32768:
                     break
-            if estimated_work > INVENTORY_FILTER_ESTIMATED_WORK_MAX:
+                batch.append(index)
+                size += len(texts[index])
+                cursor += 1
+            if selected_indices.issuperset(batch):
+                continue
+            request = {
+                "schema_version": INVENTORY_FILTER_REQUEST_SCHEMA,
+                "candidate_count": len(batch),
+                "candidates": [record(i) for i in batch],
+                "filter_count": len(group), "filters": group,
+            }
+            result = run_native_app(
+                "test-inventory-filter.json", request,
+                request_schema=INVENTORY_FILTER_REQUEST_SCHEMA,
+                result_schema=INVENTORY_FILTER_RESULT_SCHEMA, **transport,
+            )
+            calls += 1
+            indices = result.get("selected_indices")
+            if (not isinstance(indices, list) or type(result.get("selected_count")) is not int
+                    or result["selected_count"] != len(indices)
+                    or any(type(i) is not int or i not in batch for i in indices)):
+                raise NativeTransportError("invalid native Test inventory selection")
+            selected_indices.update(indices)
+
+    long_terms = [term for term in terms if len(term) > 1024]
+    for i, raw in enumerate(texts):
+        for term in (terms or [b""]) if len(raw) > 65536 else long_terms:
+            if i in selected_indices:
                 break
-        if estimated_work <= INVENTORY_FILTER_ESTIMATED_WORK_MAX:
-            if len(planned_calls) >= INVENTORY_FILTER_MAX_NATIVE_CALLS:
-                raise NativeInputBoundError(
-                    "Test inventory selection would exceed its bounded native call count",
-                    reason="native_batch_call_limit_exceeded",
-                )
-            planned_calls.append((candidates, patterns))
-            return
-        if len(candidates) == 1 and len(patterns) == 1:
-            raise NativeInputBoundError(
-                "Test inventory substring request exceeds the native step-budget work estimate",
-                reason="estimated_work_exceeds_native_step_budget",
-            )
-        if len(candidates) > 1 and len(candidates) >= len(patterns):
-            midpoint = len(candidates) // 2
-            plan_batch(candidates[:midpoint], patterns)
-            plan_batch(candidates[midpoint:], patterns)
-            return
-        midpoint = len(patterns) // 2
-        plan_batch(candidates, patterns[:midpoint])
-        plan_batch(candidates, patterns[midpoint:])
-
-    candidate_entries = [
-        (index, native_search_text, encoded_text, len(native_search_text["parts"]))
-        for index, (native_search_text, encoded_text) in enumerate(
-            zip(native_search_texts, encoded_texts, strict=True)
-        )
-    ]
-    for filter_batch in filter_batches:
-        for offset in range(0, len(candidate_entries), INVENTORY_FILTER_BATCH_SIZE):
-            plan_batch(
-                candidate_entries[offset:offset + INVENTORY_FILTER_BATCH_SIZE],
-                filter_batch,
-            )
-
-    for candidate_batch, filter_batch in planned_calls:
-        request = {
-            "schema_version": INVENTORY_FILTER_REQUEST_SCHEMA,
-            "candidate_count": len(candidate_batch),
-            "candidates": [
-                {"test_index": index, "search_text": value}
-                for index, value, _, _ in candidate_batch
-            ],
-            "filter_count": len(filter_batch),
-            "filters": [pattern for pattern, _ in filter_batch],
-        }
-        result = run_native_app(
-            "test-inventory-filter.json",
-            request,
-            request_schema=INVENTORY_FILTER_REQUEST_SCHEMA,
-            result_schema=INVENTORY_FILTER_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            step_budget=INVENTORY_FILTER_STEP_BUDGET,
-            timeout_seconds=timeout_seconds,
-        )
-        indices = result.get("selected_indices")
-        count = result.get("selected_count")
-        if (not isinstance(indices, list) or type(count) is not int
-                or count != len(indices)):
-            raise NativeTransportError(
-                "native Test inventory filter returned a mismatched result count"
-            )
-        allowed_indices = {index for index, _, _, _ in candidate_batch}
-        for index in indices:
-            if type(index) is not int or index not in allowed_indices:
-                raise NativeTransportError(
-                    "native Test inventory filter returned an out-of-range index"
-                )
-            selected_indices.add(index)
+            paged(i, term)
     return {
         "selected_indices": sorted(selected_indices),
-        "calls": len(planned_calls),
-        "case_count": len(candidate_sources),
-        "filter_count": len(normalized_filters),
+        "calls": calls,
+        "case_count": len(texts),
+        "filter_count": len(terms),
         "selected_count": len(selected_indices),
     }
 

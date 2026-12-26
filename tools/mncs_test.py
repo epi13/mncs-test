@@ -10325,38 +10325,6 @@ def select_tests(
             environment=environment,
             timeout_seconds=timeout_seconds,
         )
-    except NativeInputBoundError as error:
-        # MNCS v2 bounds search text at 65536 bytes and filter terms at 1024.
-        # Preserve the legacy behavior beyond either input bound and report
-        # the host fallback instead of claiming native selection.
-        selected_tests = []
-        if not filters:
-            selected_tests = tests
-        else:
-            for test, haystack in zip(tests, search_texts, strict=True):
-                if any(pattern in haystack for pattern in filters):
-                    selected_tests.append(test)
-        selection_summary.update({
-            "authority": "mncs-test.python_filter_fallback",
-            "requested_native_authority": "mncs.test.inventory_filter_v2",
-            "mode": "substring_any",
-            "status": (
-                "host_fallback_input_bound"
-                if error.reason in {
-                    "input_exceeds_native_1024_byte_bound",
-                    "input_exceeds_native_65536_byte_bound",
-                }
-                else "host_fallback_call_limit"
-                if error.reason == "native_batch_call_limit_exceeded"
-                else "host_fallback_work_estimate"
-            ),
-            "fallback_reason": error.reason,
-            "calls": 0,
-            "case_count": len(tests),
-            "filter_count": len(filters),
-            "selected_count": len(selected_tests),
-        })
-        return selected_tests
     except NativeTransportError as error:
         raise ManifestError(f"native Test inventory filter failed: {error}") from error
     indices = selected["selected_indices"]

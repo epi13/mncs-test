@@ -1396,8 +1396,8 @@ def evaluate_semantic_recall(
     cwd: Path,
     environment: dict[str, str],
     stats: dict | None = None,
-) -> list[list[bool]]:
-    """Batch bounded lineage searches through the native closure predicate."""
+) -> list[int | None]:
+    """Project each native newest-admitted history index, or None."""
     if not searches or len(searches) > MAX_OBLIGATIONS:
         raise VerifyError("semantic recall scan batch is outside its bound")
     normalized: list[dict] = []
@@ -1426,7 +1426,7 @@ def evaluate_semantic_recall(
     if batch:
         batches.append(batch)
 
-    decisions: list[list[bool]] = []
+    decisions: list[int | None] = []
     for batch in batches:
         request = {"schema_version": RECALL_REQUEST_SCHEMA, "scans": batch}
         if stats is not None:
@@ -1458,6 +1458,7 @@ def evaluate_semantic_recall(
             candidate_count = (
                 response.get("candidate_count") if isinstance(response, dict) else None
             )
+            newest = response.get("newest") if isinstance(response, dict) else None
             expected_count = len(scan["candidates"])
             if (
                 type(candidate_count) is not int
@@ -1465,9 +1466,11 @@ def evaluate_semantic_recall(
                 or not isinstance(matches, list)
                 or len(matches) != MAX_HISTORY_SCAN
                 or any(type(match) is not bool for match in matches)
+                or type(newest) is not int
+                or (newest != MAX_HISTORY_SCAN and not (0 <= newest < expected_count and matches[newest]))
             ):
                 raise VerifyError("native semantic recall returned malformed decisions")
-            decisions.append(matches[:expected_count])
+            decisions.append(None if newest == MAX_HISTORY_SCAN else newest)
     return decisions
 
 
@@ -1821,13 +1824,9 @@ def find_recall_candidates(
         environment=environment,
         stats=stats,
     )
-    for index, candidates, matches in zip(
-        active, (candidates_by_index[item] for item in active), decisions, strict=True
-    ):
-        for candidate, matched in zip(candidates, matches, strict=True):
-            if matched:
-                result[index] = candidate
-                break
+    for index, newest in zip(active, decisions, strict=True):
+        if newest is not None:
+            result[index] = candidates_by_index[index][newest]
     return result
 
 

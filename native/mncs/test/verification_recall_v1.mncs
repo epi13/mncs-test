@@ -27,6 +27,8 @@ record RecallScanV1 {
 }
 
 record RecallDecisionV1 {
+    // Candidates arrive newest first. 64 is outside the live index range.
+    newest: u64,
     candidate_count: u64,
     matches: [bool; 64]
 }
@@ -94,30 +96,30 @@ fn as_coherence_evidence(bound: RecallBoundV1) -> (result: coherence.CoherenceEv
 
 fn empty_decision() -> (result: RecallDecisionV1) {
     return RecallDecisionV1 {
-        candidate_count: 0,
+        newest: 64, candidate_count: 0,
         matches: [false; 64]
     };
 }
 
+fn newest_index(previous: u64, index: u64, matched: bool) -> (result: u64) {
+    if previous == 64 && matched { return index; }
+    return previous;
+}
+
 fn evaluate_scan(scan: RecallScanV1) -> (result: RecallDecisionV1) {
-    let seed: RecallDecisionV1 = RecallDecisionV1 {
-        matches: [false; 64],
-        candidate_count: 0
-    };
+    let seed: RecallDecisionV1 = empty_decision();
     iterate i over scan.candidates carrying acc: RecallDecisionV1 = seed {
         let matched: bool = coherence.closure_admits(
             as_coherence_evidence(scan.candidates[i]),
             as_coherence_current(scan.current)
         );
         next acc = RecallDecisionV1 {
+            newest: newest_index(acc.newest, i, matched),
             matches: replace(acc.matches, i, matched),
             candidate_count: acc.candidate_count +% 1
         };
     }
-    return RecallDecisionV1 {
-        candidate_count: acc.candidate_count,
-        matches: acc.matches
-    };
+    return acc;
 }
 
 fn build_result(request: RecallRequestV1) -> (result: RecallResultV1) {

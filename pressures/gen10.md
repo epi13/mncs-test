@@ -12,6 +12,8 @@ and folds run on the selected compiler.
 
 ```bash
 export MNCS_COMPILER_GENERATION=10
+bin/mncs-test gen9 --dependency ../MNCS-Commons/src/mncs_commons/mesh/mncs/commons/family/obligations.mncs --dependency native/mncs/test/verification_coherence.mncs --dependency native/mncs/test/verification_coherence_v2.mncs --dependency native/mncs/test/verification_recall_v1.mncs tests/recall_contracts.mncs
+bin/mncs-test gen9 --dependency native/mncs/test/inventory_filter_v2.mncs tests/inventory_filter.mncs
 bin/mncs-test gen9 --dependency native/mncs/test/exact_identity_selection_v2.mncs tests/identity_windows.mncs
 bin/mncs-test gen9 --dependency native/mncs/test/gen9_plan.mncs \
   tests/self_suite.mncs tests/provider_cross_module.mncs \
@@ -49,7 +51,7 @@ The three selection suites add 27 declarations covering costs, admission
 and page boundaries. The nine entrypoint applications in the project
 manifest require Language 802d56a or later and explicit grants.
 They check status, launcher behavior, compatibility, structured commands and
-Gen 10 execution receipts across the integration fixtures and all 18 suites.
+Gen 10 execution receipts across the integration fixtures and all 20 suites.
 Two entries check family selectors against the current inventory and a fixture.
 The coherence suite covers reuse, conflicts, external admissions, selection
 and queue limits in twelve native tests.
@@ -57,6 +59,23 @@ and queue limits in twelve native tests.
 Five identity window tests cover last-row selection, prefix and suffix mismatches, full pages and empty inventories. The self-suite includes one intentional skip. The new capture application preserved
 67,202 stdout bytes from self_suite in 17 pages. This exercises a single
 child process. The retained VM session still uses the host transport.
+
+## Inventory filtering and semantic recall
+
+The inventory filter compares byte slices in MNCS, including matches
+across UTF-8 segments. Larger inputs use a 2048-start window. MNCS checks
+the fragment lengths, advances the window and carries possible starts
+to the next fragment. The transport no longer scans text to estimate
+work or falls back to Python substring matching. The structured entry
+test follows a full window through the final surviving start.
+
+The compiler must preserve lexical scope at the first conditional inside
+and after a loop. Indexed elements and slices need the same view widening
+as named values of the same element type, including in record fields.
+The inventory suite exercises both paths. The recall suite checks each
+semantic input, closure trust and newest-first history selection. The
+remaining verifier integration tests exercise receipt reuse through the
+Store and reject changed semantics.
 
 ## Mixed compiler cache verification
 

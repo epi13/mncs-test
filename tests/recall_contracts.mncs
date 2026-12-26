@@ -1,0 +1,58 @@
+mncs 0.19;
+module tests.recall_contracts;
+use mncs.test.suite;
+use mncs.test.assertions;
+use mncs.test.verification_recall_v1 as recall;
+
+fn bound() -> (result: RecallBoundV1) {
+    return RecallBoundV1 {
+        definition_identity: [1], subject_identity: [2], subject_fingerprint: [3],
+        executor_identity: [4], invalidation_identity: [5], toolchain_identity: [6],
+        inventory_identity: [7], closure_identity: [8], closure_trusted: true, closure_fileset: [9]
+    };
+}
+
+test all_semantic_inputs_must_match() -> (result: TestResult) {
+    let b: RecallBoundV1 = bound();
+    let scan: RecallScanV1 = RecallScanV1 { current: b, candidates: [
+        b,
+        RecallBoundV1 { ..b, definition_identity: [10] },
+        RecallBoundV1 { ..b, subject_identity: [10] },
+        RecallBoundV1 { ..b, subject_fingerprint: [10] },
+        RecallBoundV1 { ..b, executor_identity: [10] },
+        RecallBoundV1 { ..b, invalidation_identity: [10] },
+        RecallBoundV1 { ..b, toolchain_identity: [10] },
+        RecallBoundV1 { ..b, inventory_identity: [10] },
+        RecallBoundV1 { ..b, closure_identity: [10] },
+        RecallBoundV1 { ..b, closure_fileset: [10] },
+        RecallBoundV1 { ..b, closure_trusted: false },
+        RecallBoundV1 { ..b, closure_identity: [] }
+    ] };
+    let decision: RecallDecisionV1 = recall.evaluate_scan(scan);
+    iterate i over decision.matches carrying correct: bool = true {
+        next correct = correct && decision.matches[i] == (i == 0);
+    }
+    return from_assertion(equals_bool(true, correct && decision.candidate_count == 12 && decision.newest == 0, 12001));
+}
+
+test untrusted_or_missing_current() -> (result: TestResult) {
+    let b: RecallBoundV1 = bound();
+    let a: RecallScanV1 = RecallScanV1 { current: RecallBoundV1 { ..b, closure_trusted: false }, candidates: [b] };
+    let c: RecallScanV1 = RecallScanV1 { current: RecallBoundV1 { ..b, closure_identity: [] }, candidates: [b] };
+    let left: RecallDecisionV1 = recall.evaluate_scan(a);
+    let right: RecallDecisionV1 = recall.evaluate_scan(c);
+    return from_assertion(equals_bool(true, !left.matches[0] && !right.matches[0] && left.newest == 64 && right.newest == 64, 12002));
+}
+
+test newest_admitted_or_none() -> (result: TestResult) {
+    let b: RecallBoundV1 = bound();
+    let changed: RecallBoundV1 = RecallBoundV1 { ..b, toolchain_identity: [20] };
+    let prior: RecallBoundV1 = RecallBoundV1 { ..b, inventory_identity: [21] };
+    let head: RecallBoundV1 = RecallBoundV1 { ..b, closure_identity: [22] };
+    let lineage: RecallScanV1 = RecallScanV1 { current: b, candidates: [head, changed, b, prior, b] };
+    let other: RecallScanV1 = RecallScanV1 { ..lineage, current: RecallBoundV1 { ..b, toolchain_identity: [23] } };
+    let request: RecallRequestV1 = RecallRequestV1 { schema_version: recall.request_schema(), scans: [lineage, other] };
+    let result_set: RecallResultV1 = recall.build_result(request);
+    return from_assertion(equals_bool(true, result_set.scan_count == 2 && result_set.scans[0].newest == 2
+        && result_set.scans[0].matches[4] && result_set.scans[1].newest == 64, 12003));
+}

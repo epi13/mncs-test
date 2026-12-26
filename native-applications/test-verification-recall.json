@@ -5,7 +5,7 @@
   "module": "mncs.test.verification_recall_v1",
   "entry_function": "recall_app_v1",
   "profile": "0.18",
-  "interface_identity": "072d524d8f3580cfc348938b88450b63cd375db695bca1c5dadc823bbe4e91fb",
+  "interface_identity": "7c37723be29ece239f5cddde564539869b2386a2c34c18427ae35868007b26c8",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native",

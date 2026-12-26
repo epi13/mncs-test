@@ -7,6 +7,8 @@ use mncs.core.sequences.v1 as seq;
 use mncs.test.verification_selection_v1 as verification;
 use mncs.test.selection_pages as pages;
 use mncs.test.exact_identity_selection_v2 as exact;
+use mncs.test.inventory_filter_v2 as inventory;
+use mncs.test.execution_adjudication_v1 as judge_api;
 
 // Exercise the same structured ABI and 1,048,576-step ceiling as the verifier.
 // Construct all eight full scans here instead of storing 512 repeated records.
@@ -85,6 +87,13 @@ fn contains(data: [byte; up_to 4096], term: [byte; up_to 64]) -> (result: bool) 
     return found;
 }
 
+// The producer must be able to express one more case than the consumer.
+record BatchProbe {
+    schema_version: [byte; up_to 64],
+    case_count: u64,
+    cases: [ExecutionCaseV1; up_to 257]
+}
+
 record Decision { decision: [byte; up_to 64] }
 record Decisions { outcome_count: u64, outcomes: [Decision; up_to 256] }
 
@@ -139,6 +148,34 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     let continued: WindowResult = structured_read(out_path, output_schema);
     if continued.rows.len != 16 || !continued.rows[15].found || continued.rows[15].test_index != 7
         || continued.rows[15].possible[15] { return app.failure([114,111,119,50], 1); }
+    // Every start in the first 2048 bytes has the same prefix. The final
+    // suffix singles out start 2047, across the end of the first fragment.
+    let inv_path: [byte; up_to 1024] = [46,109,110,99,115,47,115,101,97,114,99,104,45,112,97,103,101,46,106,115,111,110];
+    let starts_path: [byte; up_to 1024] = [46,109,110,99,115,47,115,101,97,114,99,104,45,115,116,97,114,116,115,46,106,115,111,110];
+    let page_entry: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,105,110,118,101,110,116,111,114,121,45,112,97,103,101];
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,105,110,118,101,110,116,111,114,121,45,112,97,103,101,47,49];
+    let process: ProcessRequest = invoke(context, page_entry, inv_path, starts_path, []);
+    let prefix_bytes: [byte; 4096] = [97; 4096];
+    let prefix_window: [byte; 4096] = replace(prefix_bytes, 4095, 98);
+    let initial_page: InventoryPage = InventoryPage { text: prefix_window[0..4096], needle: [97; 2048], previous: [] };
+    let initial_window: InventoryWindow = InventoryWindow { schema_version: schema, base: 0, offset: 0,
+        text_length: 4096, needle_length: 2049, page: initial_page };
+    if structured_write(inv_path, schema, initial_window) == 0 { return app.failure([105,110,118], 1); }
+    let prefix_obs: ProcessCapture = process_run(process);
+    if !returned(prefix_obs, 0) { return app.failure([112,114,101,102,105,120], 1); }
+    let prefix_hits: InventoryDecision = structured_read(starts_path, inventory.page_result_schema());
+    if prefix_hits.complete || prefix_hits.offset != 2048 || prefix_hits.previous.len != 2048 || !prefix_hits.previous[2047] {
+        return app.failure([104,105,116,115], 1);
+    }
+    let fill: [byte; 2048] = [97; 2048];
+    let end_bytes: [byte; 2048] = replace(fill, 2047, 98);
+    let tail_page: InventoryPage = InventoryPage { text: end_bytes[0..2048], needle: [98], previous: prefix_hits.previous };
+    let tail_window: InventoryWindow = InventoryWindow { ..initial_window, offset: prefix_hits.offset, page: tail_page };
+    if structured_write(inv_path, schema, tail_window) == 0 { return app.failure([116,97,105,108], 1); }
+    let tail_obs: ProcessCapture = process_run(process);
+    if !returned(tail_obs, 0) { return app.failure([115,117,102,102,105,120], 1); }
+    let hits: InventoryDecision = structured_read(starts_path, inventory.page_result_schema());
+    if !hits.complete || !hits.found { return app.failure([97,108,105,103,110], 1); }
     let batch_path: [byte; up_to 1024] = [46,109,110,99,115,47,115,101,108,101,99,116,105,111,110,45,119,105,110,100,111,119,46,106,115,111,110];
     let plan_path: [byte; up_to 1024] = [46,109,110,99,115,47,115,101,108,101,99,116,105,111,110,45,108,97,121,111,117,116,46,106,115,111,110];
     let window: BatchInput = max_batch();
@@ -166,6 +203,22 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     let judge: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,97,100,106,117,100,105,99,97,116,101];
     let answer: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,97,100,106,117,100,105,99,97,116,105,111,110,46,106,115,111,110];
     let no_cases: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,101,109,112,116,121,46,106,115,111,110];
+    let probe: [byte; up_to 1024] = [46,109,110,99,115,47,99,97,115,101,45,108,105,109,105,116,46,106,115,111,110];
+    let schema: [byte; up_to 64] = judge_api.text_schema_request();
+    let single: ExecutionAdjudicationRequestV1 = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,114,101,116,117,114,110,101,100,46,106,115,111,110], schema);
+    let many: [ExecutionCaseV1; 257] = [single.cases[0]; 257];
+    let limit: BatchProbe = BatchProbe { schema_version: schema, case_count: 256, cases: many[0..256] };
+    let too_many: BatchProbe = BatchProbe { ..limit, case_count: 257, cases: many[0..257] };
+    if structured_write(probe, schema, limit) == 0 { return app.failure([119,114,105,116,101,32,108,105,109,105,116], 1); }
+    let accepted: ProcessCapture = process_run(invoke(context, judge, probe, answer, []));
+    if !returned(accepted, 0) { return app.failure([99,97,115,101,32,108,105,109,105,116], 1); }
+    if structured_write(probe, schema, too_many) == 0 { return app.failure([119,114,105,116,101,32,111,118,101,114,102,108,111,119], 1); }
+    let overflow: ProcessCapture = process_run(invoke(context, judge, probe, answer, []));
+    if !returned(overflow, 3) || overflow.stderr.len != 1 || !contains(overflow.stderr[0], [50,53,55,32,101,120,99,101,101,100,115,32,117,112,95,116,111,32,50,53,54]) {
+        return app.failure([99,97,115,101,32,111,118,101,114,102,108,111,119], 1);
+    }
+    let kept: Decisions = structured_read(answer, [109,110,99,115,46,116,101,115,116,45,101,120,101,99,117,116,105,111,110,45,97,100,106,117,100,105,99,97,116,105,111,110,47,49]);
+    if kept.outcome_count != 256 || kept.outcomes.len != 256 { return app.failure([108,111,115,116,32,98,97,116,99,104], 1); }
     let good: ProcessCapture = process_run(invoke(context, judge, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,114,101,116,117,114,110,101,100,46,106,115,111,110], answer, []));
     let empty: ProcessCapture = process_run(invoke(context, judge, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,101,109,112,116,121,46,106,115,111,110], no_cases, []));
     let bad: ProcessCapture = process_run(invoke(context, judge, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,109,105,115,109,97,116,99,104,46,106,115,111,110], no_cases, []));

@@ -18,17 +18,6 @@ record SearchTextV2 {
     parts: [SearchTextPartV2; up_to 17]
 }
 
-record SearchByteStateV2 {
-    offset: u64,
-    found: bool,
-    value: byte
-}
-
-record SearchStartStateV2 {
-    base_offset: u64,
-    found: bool
-}
-
 record SearchCandidateV2 {
     test_index: u64,
     search_text: SearchTextV2
@@ -62,13 +51,7 @@ fn result_schema() -> (result: [byte; up_to 64]) {
 }
 
 fn same_bytes(left: [byte; up_to 1024], right: [byte; up_to 1024]) -> (result: bool) {
-    if left.len != right.len {
-        return false;
-    }
-    iterate i over left carrying same: bool = true {
-        next same = same && left[i] == right[i];
-    }
-    return same;
+    return left == right;
 }
 
 fn valid_search_text(search_text: SearchTextV2) -> (result: bool) {
@@ -82,175 +65,62 @@ fn valid_search_text(search_text: SearchTextV2) -> (result: bool) {
             || search_text.part_count > 0);
 }
 
-fn local_start_count(part_length: u64, needle_length: u64) -> (result: u64) {
-    if needle_length > part_length {
-        return 0;
-    }
-    return part_length - needle_length +% 1;
-}
-
-fn search_byte_step(
-    state: SearchByteStateV2,
-    part: SearchTextPartV2,
-    index: u64
-) -> (result: SearchByteStateV2) {
-    if !state.found && index >= state.offset && index < state.offset +% part.bytes.len {
-        return SearchByteStateV2 {
-            offset: state.offset +% part.bytes.len,
-            found: true,
-            value: part.bytes[index - state.offset]
-        };
-    }
-    return SearchByteStateV2 {
-        offset: state.offset +% part.bytes.len,
-        found: state.found,
-        value: state.value
-    };
-}
-
-fn search_text_byte(search_text: SearchTextV2, index: u64) -> (result: byte) {
-    let seed: SearchByteStateV2 = SearchByteStateV2 {
-        offset: 0,
-        found: false,
-        value: 0
-    };
-    iterate i over search_text.parts carrying state: SearchByteStateV2 = seed {
-        next state = search_byte_step(state, search_text.parts[i], index);
-    }
-    return state.value;
-}
-
-fn substring_at(
-    haystack: SearchTextV2,
-    needle: [byte; up_to 1024],
-    start: u64
-) -> (result: bool) {
-    if start > haystack.byte_count {
-        return false;
-    }
-    if needle.len > haystack.byte_count - start {
-        return false;
-    }
-    if search_text_byte(haystack, start) != needle[0] {
-        return false;
-    }
-    let last_index: u64 = needle.len - 1;
-    if search_text_byte(haystack, start + last_index) != needle[last_index] {
-        return false;
-    }
-    iterate i over needle carrying matched: bool = true {
-        if search_text_byte(haystack, start + i) != needle[i] {
-            return false;
+// Compare successive live slices at a segment boundary. Only a crossing
+// match needs to visit later parts. Empty segments consume no bytes.
+fn spans_parts(text: SearchTextV2, part: u64, offset: u64, needle: [byte; up_to 4096]) -> (result: bool) {
+    iterate i over text.parts carrying used: u64 = 0 {
+        if i >= part {
+            let bytes: [byte; up_to 4096] = text.parts[i].bytes;
+            let first: u64 = segment_offset(i, part, offset);
+            let count: u64 = smaller(bytes.len - first, needle.len - used);
+            if bytes[first..first + count] != needle[used..used + count] { return false; }
+            if used + count == needle.len { return true; }
         }
-        next matched = true;
+        next used = advance(text, i, part, offset, used);
     }
-    return true;
+    return false;
 }
 
-fn substring_at_part(
-    haystack: [byte; up_to 4096],
-    needle: [byte; up_to 1024],
-    start: u64
-) -> (result: bool) {
-    if start > haystack.len {
-        return false;
-    }
-    if needle.len > haystack.len - start {
-        return false;
-    }
-    iterate i over needle carrying matched: bool = true {
-        if haystack[start + i] != needle[i] {
-            return false;
-        }
-        next matched = true;
-    }
-    return true;
+fn advance(text: SearchTextV2, i: u64, part: u64, offset: u64, used: u64) -> (result: u64) {
+    if i < part { return used; }
+    return used + (text.parts[i].bytes.len - segment_offset(i, part, offset));
 }
 
-fn scan_start_matches(
-    found: bool,
-    haystack: SearchTextV2,
-    part: SearchTextPartV2,
-    needle: [byte; up_to 1024],
-    local_starts: u64,
-    total_starts: u64,
-    base_offset: u64,
-    part_index: u64
-) -> (result: bool) {
-    if found {
-        return true;
-    }
-    let global_start: u64 = base_offset +% part_index;
-    if global_start >= total_starts {
-        return false;
-    }
-    if part_index < local_starts {
-        if part.bytes[part_index] != needle[0] {
-            return false;
-        }
-        if needle.len == 1 {
-            return true;
-        }
-        let last_index: u64 = needle.len - 1;
-        if part.bytes[part_index + last_index] != needle[last_index] {
-            return false;
-        }
-        return substring_at_part(part.bytes, needle, part_index);
-    }
-    return substring_at(haystack, needle, global_start);
+fn segment_offset(i: u64, part: u64, offset: u64) -> (result: u64) {
+    if i == part { return offset; }
+    return 0;
 }
 
-fn scan_part_starts(
-    state: SearchStartStateV2,
-    haystack: SearchTextV2,
-    part: SearchTextPartV2,
-    needle: [byte; up_to 1024],
-    total_starts: u64
-) -> (result: SearchStartStateV2) {
-    if state.found {
-        return state;
-    }
-    let local_starts: u64 = local_start_count(part.bytes.len, needle.len);
-    iterate i over part.bytes carrying found: bool = state.found {
-        next found = scan_start_matches(
-            found,
-            haystack,
-            part,
-            needle,
-            local_starts,
-            total_starts,
-            state.base_offset,
-            i
-        );
-    }
-    return SearchStartStateV2 {
-        base_offset: state.base_offset +% part.bytes.len,
-        found: found
-    };
+fn smaller(a: u64, b: u64) -> (result: u64) {
+    if a < b { return a; }
+    return b;
 }
 
-fn contains_substring(
-    haystack: SearchTextV2,
-    needle: [byte; up_to 1024]
-) -> (result: bool) {
-    if needle.len == 0 {
-        return true;
+fn scan_part(text: SearchTextV2, part: u64, needle: [byte; up_to 4096]) -> (result: bool) {
+    let bytes: [byte; up_to 4096] = text.parts[part].bytes;
+    iterate i over bytes carrying found: bool = false {
+        if bytes[i] == needle[0] {
+            if needle.len <= bytes.len - i {
+                if bytes[i..i + needle.len] == needle { return true; }
+            } else {
+                if part + 1 < text.parts.len {
+                    if spans_parts(text, part, i, needle) { return true; }
+                }
+            }
+        }
+        next found = false;
     }
-    if needle.len > haystack.byte_count {
-        return false;
+    return false;
+}
+
+fn contains_substring(haystack: SearchTextV2, needle: [byte; up_to 4096]) -> (result: bool) {
+    if needle.len == 0 { return true; }
+    if needle.len > haystack.byte_count { return false; }
+    iterate i over haystack.parts carrying found: bool = false {
+        if scan_part(haystack, i, needle) { return true; }
+        next found = false;
     }
-    let total_starts: u64 = haystack.byte_count - needle.len +% 1;
-    let seed: SearchStartStateV2 = SearchStartStateV2 { base_offset: 0, found: false };
-    iterate i over haystack.parts carrying state: SearchStartStateV2 = seed {
-        next state = scan_part_starts(
-            state,
-            haystack,
-            haystack.parts[i],
-            needle,
-            total_starts
-        );
-    }
-    return state.found;
+    return false;
 }
 
 fn candidate_matches(request: InventoryFilterRequestV2, candidate: SearchCandidateV2) -> (result: bool) {
@@ -350,5 +220,101 @@ fn inventory_filter_app_v2(context: ApplicationContext) -> (result: ApplicationE
     if published == 0 {
         return failure([116, 101, 115, 116, 32, 105, 110, 118, 101, 110, 116, 111, 114, 121, 32, 102, 105, 108, 116, 101, 114, 32, 112, 117, 98, 108, 105, 115, 104, 32, 102, 97, 105, 108, 101, 100], 3);
     }
+    return success([]);
+}
+
+// A page covers 2048 candidate starts. Advance both inputs by the same
+// byte offset on continuation. A start survives only if all fragments
+// matched there, even when a page boundary splits a UTF-8 scalar.
+record InventoryPage {
+    text: [byte; up_to 4096],
+    needle: [byte; up_to 4096],
+    previous: [bool; up_to 2048]
+}
+record InventoryStarts {
+    schema_version: [byte; up_to 64],
+    possible: [bool; up_to 2048],
+    found: bool
+}
+fn page_result_schema() -> (result: [byte; up_to 64]) {
+    return [109,110,99,115,46,116,101,115,116,45,105,110,118,101,110,116,111,114,121,45,115,116,97,114,116,115,47,49];
+}
+fn page_matches(page: InventoryPage, start: u64) -> (result: bool) {
+    if page.previous.len != 0 {
+        if !page.previous[start] { return false; }
+    }
+    if page.needle.len > page.text.len - start { return false; }
+    return page.text[start..start + page.needle.len] == page.needle;
+}
+fn search_page(page: InventoryPage) -> (result: InventoryStarts) {
+    if page.needle.len == 0 {
+        let all: [bool; 2048] = [true; 2048];
+        return InventoryStarts { schema_version: page_result_schema(), possible: all[0..2048], found: true };
+    }
+    let length: u64 = smaller(2048, page.text.len);
+    let starts: [byte; up_to 4096] = page.text[0..length];
+    iterate i over starts carrying flags: [bool; 2048] = [false; 2048] {
+        next flags = replace(flags, i, page_matches(page, i));
+    }
+    iterate j over starts carrying found: bool = false {
+        next found = found || flags[j];
+    }
+    return InventoryStarts { schema_version: page_result_schema(), possible: flags[0..2048], found: found };
+}
+record InventoryWindow {
+    schema_version: [byte; up_to 64],
+    text_length: u64,
+    needle_length: u64,
+    base: u64,
+    offset: u64,
+    page: InventoryPage
+}
+record InventoryDecision {
+    schema_version: [byte; up_to 64],
+    complete: bool,
+    found: bool,
+    base: u64,
+    offset: u64,
+    previous: [bool; up_to 2048]
+}
+
+fn window_valid(input: InventoryWindow) -> (result: bool) {
+    if input.base > input.text_length || input.offset > input.needle_length { return false; }
+    if input.offset > input.text_length - input.base { return false; }
+    let size: u64 = input.text_length - input.base - input.offset;
+    return input.page.text.len == smaller(4096, size)
+        && input.page.needle.len == smaller(2048, input.needle_length - input.offset)
+        && ((input.offset == 0 && input.page.previous.len == 0)
+            || (input.offset > 0 && input.page.previous.len == 2048));
+}
+
+fn advance_window(input: InventoryWindow) -> (result: InventoryDecision) {
+    let done: InventoryDecision = InventoryDecision { schema_version: page_result_schema(),
+        complete: true, found: false, base: input.base, offset: input.offset, previous: [] };
+    if input.needle_length > input.text_length - input.base { return done; }
+    let result_page: InventoryStarts = search_page(input.page);
+    if result_page.found {
+        if input.needle_length - input.offset <= 2048 {
+            return InventoryDecision { ..done, found: true };
+        }
+        return InventoryDecision { ..done, complete: false,
+            offset: input.offset + 2048, previous: result_page.possible };
+    }
+    if input.text_length - input.base - input.needle_length < 2048 { return done; }
+    return InventoryDecision { ..done, complete: false, base: input.base + 2048, offset: 0 };
+}
+
+fn inventory_page_app(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !context_is_bounded(context) || context.argv_count != 2 { return failure([97,114,103,118], 2); }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,105,110,118,101,110,116,111,114,121,45,112,97,103,101,47,49];
+    let input: InventoryWindow = structured_read(context.argv[0], schema);
+    if input.schema_version != schema || !window_valid(input) { return failure([112,97,103,101], 4); }
+    let result_page: InventoryDecision = advance_window(input);
+    let saved: u64 = structured_write(context.argv[1], page_result_schema(), result_page);
+    if saved == 0 { return failure([119,114,105,116,101], 3); }
     return success([]);
 }

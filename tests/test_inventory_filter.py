@@ -19,8 +19,7 @@ MNCS = Path(os.environ.get("MNCS_BINARY", os.environ.get("MNCS", str(_default_mn
 
 sys.path.insert(0, str(ROOT / "tools"))
 import mncs_test  # noqa: E402
-import mncs_test_native  # noqa: E402
-from mncs_test_native import NativeTransportError, run_test_inventory_filter  # noqa: E402
+from mncs_test_native import run_test_inventory_filter  # noqa: E402
 
 
 pytestmark = pytest.mark.skipif(
@@ -92,30 +91,6 @@ def test_native_inventory_filter_searches_full_long_unicode_text(
     assert result["case_count"] == 2
 
 
-def test_native_inventory_filter_matches_maximum_length_filter(
-    tmp_path: Path,
-) -> None:
-    search_texts = ["a" * 1024 + "b"]
-    filters = ["a" * 1023 + "b"]
-
-    result = _select(tmp_path, search_texts, filters)
-
-    assert result["selected_indices"] == _reference(search_texts, filters) == [0]
-    assert result["calls"] == 1
-
-
-@pytest.mark.parametrize("filters", [[], [""]])
-def test_empty_filters_preserve_all_inventory_records(
-    tmp_path: Path, filters: list[str],
-) -> None:
-    search_texts = ["", "one", "two"]
-
-    result = _select(tmp_path, search_texts, filters)
-
-    assert result["selected_indices"] == [0, 1, 2]
-    assert result["selected_indices"] == _reference(search_texts, filters)
-
-
 def test_runner_does_not_start_the_native_kernel_without_filter_terms(
     tmp_path: Path,
 ) -> None:
@@ -149,25 +124,14 @@ def test_candidate_and_filter_batches_merge_native_matches_in_inventory_order(
     assert result["calls"] == 25
 
 
-def test_native_filter_rejects_text_outside_its_declared_bound(tmp_path: Path) -> None:
-    with pytest.raises(NativeTransportError, match="1024-byte bound"):
-        _select(tmp_path, ["record"], ["x" * 1025])
+def test_fragmented_needle_keeps_only_common_starts(tmp_path: Path) -> None:
+    needle = "a" * 2047 + "é" + "z" * 2048
+    texts = ["x" * 2047 + needle, needle[:2048] + "x" + needle[2048:], needle[:-1], ""]
+    assert _select(tmp_path, texts, [needle])["selected_indices"] == [0]
 
 
-def test_native_filter_refuses_adversarial_scan_cost_before_execution(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        mncs_test_native,
-        "run_native_app",
-        lambda *args, **kwargs: pytest.fail("over-budget filtering must be rejected before execution"),
-    )
-    with pytest.raises(NativeTransportError, match="step-budget work estimate"):
-        _select(
-            tmp_path,
-            ["a" * 4096],
-            ["a" * 1024],
-        )
+def test_native_filter_handles_repeated_prefix(tmp_path: Path) -> None:
+    assert _select(tmp_path, ["a" * 4096], ["a" * 1024])["selected_indices"] == [0]
 
 
 def test_runner_keeps_endpoint_mismatch_batch_within_native_budget(
@@ -190,7 +154,7 @@ def test_runner_keeps_endpoint_mismatch_batch_within_native_budget(
     assert selected == []
     assert summary["authority"] == "mncs.test.inventory_filter_v2"
     assert summary["status"] == "returned"
-    assert summary["calls"] == 4
+    assert summary["calls"] == 8
 
 
 def test_runner_routes_long_inventory_text_through_native_segments(
@@ -219,7 +183,7 @@ def test_runner_routes_long_inventory_text_through_native_segments(
     assert summary["case_count"] == len(tests)
 
 
-def test_runner_reports_host_fallback_when_native_call_limit_is_exceeded(
+def test_runner_searches_more_than_64_filter_groups(
     tmp_path: Path,
 ) -> None:
     tests = [{"id": "record"}]
@@ -229,19 +193,20 @@ def test_runner_reports_host_fallback_when_native_call_limit_is_exceeded(
     selected = mncs_test.select_tests(
         tests,
         filters,
-        mncs="not-invoked-for-native-call-limit",
+        mncs=str(MNCS),
         cwd=tmp_path,
-        environment={},
-        timeout_seconds=1,
+        environment=_environment(),
+        timeout_seconds=120,
         selection_summary=summary,
     )
 
     assert selected == []
-    assert summary["status"] == "host_fallback_call_limit"
-    assert summary["fallback_reason"] == "native_batch_call_limit_exceeded"
+    assert summary["authority"] == "mncs.test.inventory_filter_v2"
+    assert summary["status"] == "returned"
+    assert summary["calls"] == 65
 
 
-def test_runner_rejects_cross_product_native_call_plan_before_execution(
+def test_runner_stops_sending_matched_groups(
     tmp_path: Path,
 ) -> None:
     tests = [{"id": f"record-{index}", "entry": ""} for index in range(65)]
@@ -251,19 +216,20 @@ def test_runner_rejects_cross_product_native_call_plan_before_execution(
     selected = mncs_test.select_tests(
         tests,
         filters,
-        mncs="not-invoked-for-excessive-window-plan",
+        mncs=str(MNCS),
         cwd=tmp_path,
-        environment={},
-        timeout_seconds=1,
+        environment=_environment(),
+        timeout_seconds=120,
         selection_summary=summary,
     )
 
     assert selected == tests
-    assert summary["status"] == "host_fallback_call_limit"
-    assert summary["fallback_reason"] == "native_batch_call_limit_exceeded"
+    assert summary["authority"] == "mncs.test.inventory_filter_v2"
+    assert summary["status"] == "returned"
+    assert summary["calls"] == 5
 
 
-def test_runner_preserves_overbound_filter_behavior_with_explicit_host_fallback(
+def test_runner_searches_large_filter_natively(
     tmp_path: Path,
 ) -> None:
     overbound_filter = "needle" + ("x" * 1025)
@@ -273,19 +239,20 @@ def test_runner_preserves_overbound_filter_behavior_with_explicit_host_fallback(
     selected = mncs_test.select_tests(
         tests,
         [overbound_filter],
-        mncs="not-invoked-for-overbound-input",
+        mncs=str(MNCS),
         cwd=tmp_path,
-        environment={},
-        timeout_seconds=1,
+        environment=_environment(),
+        timeout_seconds=120,
         selection_summary=summary,
     )
 
     assert selected == tests
-    assert summary["status"] == "host_fallback_input_bound"
-    assert summary["fallback_reason"] == "input_exceeds_native_1024_byte_bound"
+    assert summary["authority"] == "mncs.test.inventory_filter_v2"
+    assert summary["status"] == "returned"
+    assert summary["calls"] == 1
 
 
-def test_runner_reports_host_fallback_for_native_work_estimate(tmp_path: Path) -> None:
+def test_runner_searches_dense_nonmatch_natively(tmp_path: Path) -> None:
     tests = [{"id": "a" * 4096, "entry": ""}]
     filters = [("a" * 500) + "b" + ("a" * 523)]
     summary: dict[str, object] = {}
@@ -293,16 +260,17 @@ def test_runner_reports_host_fallback_for_native_work_estimate(tmp_path: Path) -
     selected = mncs_test.select_tests(
         tests,
         filters,
-        mncs="not-invoked-for-overbound-input",
+        mncs=str(MNCS),
         cwd=tmp_path,
-        environment={},
-        timeout_seconds=1,
+        environment=_environment(),
+        timeout_seconds=120,
         selection_summary=summary,
     )
 
     assert selected == []
-    assert summary["status"] == "host_fallback_work_estimate"
-    assert summary["fallback_reason"] == "estimated_work_exceeds_native_step_budget"
+    assert summary["authority"] == "mncs.test.inventory_filter_v2"
+    assert summary["status"] == "returned"
+    assert summary["calls"] == 1
 
 
 def test_native_inventory_filter_scans_utf8_text_at_65536_byte_bound(
@@ -348,16 +316,11 @@ def test_runner_searches_exact_search_text_bound_natively(
     assert "fallback_reason" not in summary
 
 
-def test_runner_preserves_overbound_search_text_with_explicit_host_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+def test_runner_searches_beyond_old_text_bound(
+    tmp_path: Path,
 ) -> None:
     test = {"id": "x" * 65527, "entry": "needle"}
     summary: dict[str, object] = {}
-    monkeypatch.setattr(
-        mncs_test_native,
-        "run_native_app",
-        lambda *args, **kwargs: pytest.fail("overbound search text must fall back before native execution"),
-    )
 
     selected = mncs_test.select_tests(
         [test], ["needle"], mncs=str(MNCS), cwd=tmp_path,
@@ -366,7 +329,6 @@ def test_runner_preserves_overbound_search_text_with_explicit_host_fallback(
     )
 
     assert selected == [test]
-    assert summary["authority"] == "mncs-test.python_filter_fallback"
-    assert summary["requested_native_authority"] == "mncs.test.inventory_filter_v2"
-    assert summary["status"] == "host_fallback_input_bound"
-    assert summary["fallback_reason"] == "input_exceeds_native_65536_byte_bound"
+    assert summary["authority"] == "mncs.test.inventory_filter_v2"
+    assert summary["status"] == "returned"
+    assert summary["calls"] == 32

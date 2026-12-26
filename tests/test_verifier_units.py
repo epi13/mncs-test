@@ -723,6 +723,7 @@ def test_semantic_recall_chunks_candidate_comparisons(
         responses = [
             {
                 "candidate_count": len(scan["candidates"]),
+                "newest": verify_module.MAX_HISTORY_SCAN,
                 "matches": [False] * verify_module.MAX_HISTORY_SCAN,
             }
             for scan in scans
@@ -730,6 +731,7 @@ def test_semantic_recall_chunks_candidate_comparisons(
         responses.extend(
             {
                 "candidate_count": 0,
+                "newest": verify_module.MAX_HISTORY_SCAN,
                 "matches": [False] * verify_module.MAX_HISTORY_SCAN,
             }
             for _ in range(verify_module.MAX_OBLIGATIONS - len(responses))
@@ -748,7 +750,7 @@ def test_semantic_recall_chunks_candidate_comparisons(
         searches, mncs="unused", cwd=tmp_path, environment={}, stats=stats
     )
 
-    assert [len(item) for item in decisions] == [64] * 5
+    assert decisions == [None] * 5
     assert batch_sizes == [256, 64]
     assert stats == {"subprocesses": 2, "recall_runs": 2}
 

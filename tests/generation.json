@@ -1,6 +1,6 @@
 {
   "schema_version": "mncs.test-generation-batch/1",
-  "compiler_sha256": "a6f806948b94287c154aa3ee5b32a9e54f845c6c4e6fe0cc35ad2d21960b65bf",
+  "compiler_sha256": "51480389ac226f0b09f7c5eb701605d9c626cb3d3eec0e329f46670daaac8638",
   "jobs": [
     {
       "args": [
@@ -146,6 +146,34 @@
       ],
       "plans": 1,
       "passed": 5,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "native/mncs/test/inventory_filter_v2.mncs",
+        "tests/inventory_filter.mncs"
+      ],
+      "plans": 1,
+      "passed": 11,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "../MNCS-Commons/src/mncs_commons/mesh/mncs/commons/family/obligations.mncs",
+        "--dependency",
+        "native/mncs/test/verification_coherence.mncs",
+        "--dependency",
+        "native/mncs/test/verification_coherence_v2.mncs",
+        "--dependency",
+        "native/mncs/test/verification_recall_v1.mncs",
+        "tests/recall_contracts.mncs"
+      ],
+      "plans": 1,
+      "passed": 3,
       "skipped": 0
     }
   ]

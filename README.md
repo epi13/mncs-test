@@ -2,7 +2,7 @@
 
 ## Structured commands
 
-The provider, selection, digest, adjudication and both coherence executables are
+The provider, selection, inventory page, digest, adjudication and both coherence executables are
 `mncs.structured-entry/1` data files. Each selects one MNCS application,
 its positional artifact paths, structured grants and step budget. Set
 `MNCS` to the rebuilt Language compiler for direct execution on GNU env.
@@ -23,8 +23,8 @@ Git common-directory cache for older compilers.
 
 ## Native verification
 
-Run the Project entry commands from the repository root. Eighteen suites
-exercise 125 declarations, including the self-suite's intentional
+Run the Project entry commands from the repository root. Twenty suites
+exercise 139 declarations, including the self-suite's intentional
 skip. Each suite retains its own native result in `.mncs/`. Nine MNCS applications
 check status, launcher failures, compatibility, structured commands,
 the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
@@ -33,6 +33,10 @@ launcher with the Language fallback and bootstrap probe disabled. It checks
 build and execution identities, paging, folds, refusal paths and VM step
 limits using typed projections from captured output. The transport under
 test still uses the Python compiler bridge.
+
+The structured command tests send empty, single-case and full 256-case
+adjudication requests. They check that an inconsistent count fails and that
+a 257-case request leaves the last valid output intact.
 
 The generation batch reads `tests/generation.json`. It checks each plan,
 case and fold against the installed stage-three compiler digest and the
@@ -59,7 +63,7 @@ suites, compiler requirements and remaining host dependencies.
 ## Running the suite batch
 
 From the Test root, grant the release compiler and run the MNCS batch application.
-The file `tests/suites.json` lists the same 18 suites as Project entry.
+The file `tests/suites.json` lists the same 20 suites as Project entry.
 Keep both lists in sync when registering a suite. The four integration
 applications run separately with their own grants.
 

@@ -695,15 +695,15 @@ inventory. The adapter prepares the runner's existing searchable fields and
 projects native-selected indices back to their records. Candidate and filter
 batches are bounded at 16. Each MNCS request scans a complete search text up to
 65536 UTF-8 bytes in at most 17 UTF-8-safe segments and filters up to 1024 bytes.
-The host no longer splits long candidate text into overlapping windows. The
-MNCS kernel directly scans matches contained in each part and checks only starts
-that cross a part boundary, while rejecting endpoint mismatches before a full
-comparison. The adapter estimates scan, first-byte hits, and request-decoding
-work, splits expensive batches before execution, and caps each selection at 64
-native calls.
-Search text over 65536 bytes, filters over 1024 bytes, a single pair that still
-exceeds the native 2097152-step budget, and plans that exceed the call limit
-retain the prior host filter as an explicit, reported fallback.
+The kernel uses live byte slices for internal and cross-segment matches.
+The adapter limits dense requests by length and count. It does not inspect
+potential match positions. Longer inputs use the inventory page entry.
+Each page compares up to 2048 possible starts against a fragment of up
+to 2048 bytes and returns a mask. The next page advances both inputs by
+the fragment length, retaining only starts that still match. Adjacent
+windows overlap so a match can span a window or split a UTF-8 scalar.
+All comparisons run in MNCS, including selections beyond 64 calls.
+Transport errors propagate to the caller.
 
 `mncs.test.exact_identity_selection_v2` owns matching family-check compiler
 test identities against the current inventory. The adapter retains sorted
@@ -862,7 +862,11 @@ producer provenance. The native selection application resolves the
 current requirement and admits only historical receipts with exact
 coverage. A separate native recall application batches semantic
 comparisons through the v2 `closure_admits` predicate, including its
-trusted, non-empty closure checks. Native coherence policy then verifies
+trusted, non-empty closure checks. Candidates arrive in newest-first order.
+MNCS returns the first admitted index and keeps the full match vector.
+The sentinel 64 lies beyond every valid index. The verifier checks the
+index against the live candidate count and projects the chosen receipt.
+Native coherence policy then verifies
 each selected receipt on a second pass; recalled reuse is reported
 distinctly (`recalled-closure`, recall note, head context).
 

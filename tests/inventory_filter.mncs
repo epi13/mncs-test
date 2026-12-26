@@ -1,0 +1,115 @@
+mncs 0.19;
+module tests.inventory_filter;
+use mncs.test.suite;
+use mncs.test.assertions;
+use mncs.test.inventory_filter_v2 as inventory;
+
+fn sample() -> (result: SearchTextV2) {
+    let first: SearchTextPartV2 = SearchTextPartV2 { bytes: [97,98,99] };
+    let empty: SearchTextPartV2 = SearchTextPartV2 { bytes: [] };
+    let last: SearchTextPartV2 = SearchTextPartV2 { bytes: [195,169,100] };
+    return SearchTextV2 { byte_count: 6, part_count: 3, parts: [first, empty, last] };
+}
+
+test seam() -> (result: TestResult) {
+    let text: SearchTextV2 = sample();
+    return from_assertion(equals_bool(true, inventory.contains_substring(text, [99,195,169])
+        && !inventory.contains_substring(text, [99,195,169,100,101])
+        && !inventory.contains_substring(text, [99,195,169,101]), 11801));
+}
+
+test empty_and_prefix() -> (result: TestResult) {
+    let text: SearchTextV2 = sample();
+    return from_assertion(equals_bool(true, inventory.contains_substring(text, [])
+        && inventory.contains_substring(text, [97,98]) && inventory.contains_substring(text, [100])
+        && !inventory.contains_substring(text, [65]), 11802));
+}
+
+test repeated_prefix() -> (result: TestResult) {
+    let part: SearchTextPartV2 = SearchTextPartV2 { bytes: [97; 4096] };
+    let text: SearchTextV2 = SearchTextV2 { byte_count: 4096, part_count: 1, parts: [part] };
+    let prefix: [byte; 1024] = [97; 1024];
+    let different: [byte; 1024] = replace(prefix, 500, 98);
+    return from_assertion(equals_bool(false, inventory.contains_substring(text, different[0..1024]), 11803));
+}
+
+test any_filter_in_order() -> (result: TestResult) {
+    let text: SearchTextV2 = sample();
+    let a: SearchCandidateV2 = SearchCandidateV2 { search_text: text, test_index: 99 };
+    let b: SearchCandidateV2 = SearchCandidateV2 { search_text: text, test_index: 1 };
+    let request: InventoryFilterRequestV2 = InventoryFilterRequestV2 {
+        schema_version: inventory.request_schema(), candidates: [a,b], candidate_count: 2,
+        filters: [[122],[98],[99]], filter_count: 3
+    };
+    let rows: [u64; up_to 16] = inventory.select_indices(request);
+    return from_assertion(equals_bool(true, rows.len == 2 && rows[0] == 99 && rows[1] == 1, 11804));
+}
+
+test consistent_page_offsets() -> (result: TestResult) {
+    let page: InventoryPage = InventoryPage { text: [97,98,97,99], needle: [97], previous: [] };
+    let first: InventoryStarts = inventory.search_page(page);
+    let next_page: InventoryPage = InventoryPage { ..page, text: [98,97,99], needle: [99], previous: first.possible };
+    let last: InventoryStarts = inventory.search_page(next_page);
+    let miss: InventoryStarts = inventory.search_page(InventoryPage { ..next_page, needle: [97] });
+    return from_assertion(equals_bool(true, first.possible[0] && first.possible[2] && last.found
+        && !last.possible[0] && last.possible[2] && !miss.found, 11805));
+}
+
+test maximum_filter() -> (result: TestResult) {
+    let base: [byte; 1025] = [97; 1025];
+    let source: [byte; 1025] = replace(base, 1024, 98);
+    let part: SearchTextPartV2 = SearchTextPartV2 { bytes: source[0..1025] };
+    let text: SearchTextV2 = SearchTextV2 { byte_count: 1025, part_count: 1, parts: [part] };
+    return from_assertion(equals_bool(true, inventory.contains_substring(text, source[1..1025]), 11806));
+}
+
+test empty_filter_list_and_empty_term() -> (result: TestResult) {
+    let text: SearchTextV2 = SearchTextV2 { byte_count: 0, part_count: 0, parts: [] };
+    let row: SearchCandidateV2 = SearchCandidateV2 { search_text: text, test_index: 7 };
+    let all: InventoryFilterRequestV2 = InventoryFilterRequestV2 {
+        schema_version: inventory.request_schema(), candidates: [row], candidate_count: 1, filters: [], filter_count: 0
+    };
+    let empty: InventoryFilterRequestV2 = InventoryFilterRequestV2 { ..all, filters: [[]], filter_count: 1 };
+    return from_assertion(equals_bool(true, inventory.candidate_matches(all, row)
+        && inventory.candidate_matches(empty, row) && !inventory.contains_substring(text, [97]), 11807));
+}
+
+test invalid_metadata() -> (result: TestResult) {
+    let text: SearchTextV2 = sample();
+    let extra: SearchTextV2 = SearchTextV2 { ..text, byte_count: 7 };
+    let missing: SearchTextV2 = SearchTextV2 { ..text, part_count: 2 };
+    return from_assertion(equals_bool(true, inventory.valid_search_text(text)
+        && !inventory.valid_search_text(extra) && !inventory.valid_search_text(missing), 11808));
+}
+
+test utf8_scalar_split_between_pages() -> (result: TestResult) {
+    let page: InventoryPage = InventoryPage { text: [120,195,169], needle: [195], previous: [] };
+    let first: InventoryStarts = inventory.search_page(page);
+    let tail: InventoryPage = InventoryPage { ..page, text: [195,169], needle: [169], previous: first.possible };
+    let last: InventoryStarts = inventory.search_page(tail);
+    return from_assertion(equals_bool(true, last.found && !last.possible[0] && last.possible[1], 11809));
+}
+
+test window_progress() -> (result: TestResult) {
+    let text: [byte; up_to 4096] = [120; 4096];
+    let page: InventoryPage = InventoryPage { text: text, needle: [97], previous: [] };
+    let input: InventoryWindow = InventoryWindow { schema_version: [], text_length: 4096, needle_length: 1,
+        base: 0, offset: 0, page: page };
+    let more: InventoryDecision = inventory.advance_window(input);
+    let last_page: InventoryPage = InventoryPage { ..page, text: text[2048..4096] };
+    let final_window: InventoryWindow = InventoryWindow { ..input, base: more.base, page: last_page };
+    let last: InventoryDecision = inventory.advance_window(final_window);
+    return from_assertion(equals_bool(true, inventory.window_valid(input) && !more.complete
+        && more.base == 2048 && more.offset == 0 && more.previous.len == 0
+        && inventory.window_valid(final_window) && last.complete && !last.found, 11810));
+}
+
+test refuse_invalid_window() -> (result: TestResult) {
+    let page: InventoryPage = InventoryPage { text: [97], needle: [97], previous: [] };
+    let request: InventoryWindow = InventoryWindow { schema_version: [], text_length: 1, needle_length: 1,
+        base: 0, offset: 0, page: page };
+    return from_assertion(equals_bool(true, inventory.window_valid(request)
+        && !inventory.window_valid(InventoryWindow { ..request, base: 2 })
+        && !inventory.window_valid(InventoryWindow { ..request, offset: 1 })
+        && !inventory.window_valid(InventoryWindow { ..request, text_length: 2 }), 11811));
+}

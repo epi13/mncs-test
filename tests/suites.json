@@ -90,6 +90,16 @@
       "source": "tests/identity_windows.mncs",
       "output": ".mncs/identity_windows.capture.json",
       "commons": false
+    },
+    {
+      "source": "tests/inventory_filter.mncs",
+      "output": ".mncs/inventory_filter.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/recall_contracts.mncs",
+      "output": ".mncs/recall_contracts.capture.json",
+      "commons": true
     }
   ]
 }
