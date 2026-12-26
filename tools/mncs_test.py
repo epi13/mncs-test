@@ -11123,19 +11123,6 @@ def run_manifest(args: argparse.Namespace) -> int:
     return int(result["exit_code"])
 
 
-def discover_manifests(root: Path, recursive: bool) -> list[Path]:
-    candidates: list[Path] = []
-    direct = root / "mncs-test.toml"
-    if direct.is_file():
-        candidates.append(direct)
-    tests_dir = root / "tests"
-    if tests_dir.is_dir():
-        candidates.extend(sorted(path for path in tests_dir.glob("*.toml") if path.is_file()))
-    if recursive:
-        candidates.extend(sorted(path for path in root.rglob("mncs-test.toml") if path.is_file() and path != direct))
-    return sorted(set(path.resolve() for path in candidates))
-
-
 def discover_command(args: argparse.Namespace) -> int:
     cwd = Path.cwd().resolve()
     root = resolve_path(args.root, cwd)
@@ -11143,7 +11130,20 @@ def discover_command(args: argparse.Namespace) -> int:
     manifest_environment = native_application_environment(cwd)
     manifests = []
     errors = []
-    for path in discover_manifests(root, args.recursive):
+    schema = "mncs.test-manifest-discovery-request/1"
+    try:
+        listing = run_native_app(
+            "test-manifest-discovery.json",
+            {"schema_version": schema, "recursive": args.recursive},
+            request_schema=schema, result_schema="mncs.test-manifest-paths/1",
+            mncs=mncs, cwd=cwd, environment=manifest_environment,
+            filesystem=("manifests", root), step_budget=8000000,
+        )
+    except NativeTransportError as error:
+        errors.append({"path": relative_path(root, cwd), "error": str(error)})
+        listing = {"paths": []}
+    for relative in listing["paths"]:
+        path = root / relative
         try:
             manifest = load_manifest(
                 path, mncs=mncs, cwd=cwd, environment=manifest_environment,

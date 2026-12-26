@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.manifest-discovery",
+  "source": "../native/mncs/test/manifest_discovery.mncs",
+  "module": "mncs.test.manifest_discovery",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "3bc72d8407190e9ba096583aafbdb960981639c326333109db2aaa29ffb0c4e8",
+  "libraries": ["../../mncs-stdlib/library", "../native"],
+  "environment_keys": [],
+  "required_capabilities": ["manifests", "test_artifact"]
+}

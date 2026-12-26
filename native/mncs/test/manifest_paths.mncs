@@ -1,0 +1,21 @@
+mncs 0.19;
+module mncs.test.manifest_paths;
+
+// Listing supplies regular files in byte order with slash-delimited names.
+// Root and tests/*.toml are always visible. Recursion adds only mncs-test.toml.
+fn selected(path: [byte; up_to 4096], recursive: bool) -> (result: bool) {
+    let name: [byte; up_to 4096] = [109,110,99,115,45,116,101,115,116,46,116,111,109,108];
+    let prefix: [byte; up_to 4096] = [116,101,115,116,115,47];
+    let suffix: [byte; up_to 4096] = [46,116,111,109,108];
+    if path == name { return true; }
+    if recursive && path.len > name.len {
+        let start: u64 = path.len - name.len;
+        if path[start - 1] == 47 && path[start..path.len] == name { return true; }
+    }
+    if path.len < prefix.len + suffix.len { return false; }
+    if path[0..prefix.len] != prefix || path[path.len - suffix.len..path.len] != suffix { return false; }
+    iterate i over path carrying direct: bool = true {
+        next direct = direct && (i < prefix.len || path[i] != 47);
+    }
+    return direct;
+}

@@ -1,0 +1,51 @@
+mncs 0.19;
+module tests.manifest_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+record Paths { paths: [[byte; up_to 4096]; up_to 4096] }
+
+fn call(context: ApplicationContext, output: [byte; up_to 1024]) -> (result: ProcessRequest) {
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: [[114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,109,97,110,105,102,101,115,116,45,100,105,115,99,111,118,101,114,121,46,106,115,111,110],
+            [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116], [45,45,103,114,97,110,116,45,102,115], [109,97,110,105,102,101,115,116,115,61,116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,109,97,110,105,102,101,115,116,45,116,114,101,101],
+            [45,45,115,116,101,112,45,98,117,100,103,101,116], [56,48,48,48,48,48,48], [45,45], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,109,97,110,105,102,101,115,116,45,116,114,101,101,47,114,101,113,117,101,115,116,46,106,115,111,110], output],
+        argv_count: 11, environment: [], environment_count: 0, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 120000
+    };
+}
+
+fn valid(obs: ProcessCapture) -> (result: bool) {
+    return obs.has_exit_code && obs.exit_code == 0 && !obs.timed_out && !obs.stderr_truncated && !obs.stdout_truncated;
+}
+
+fn ordered(files: Paths) -> (result: bool) {
+    let first: [byte; up_to 4096] = [116,101,115,116,115,47,97,46,116,111,109,108];
+    let last: [byte; up_to 4096] = [116,101,115,116,115,47,122,46,116,111,109,108];
+    if files.paths.len != 2 { return false; }
+    return files.paths[0] == first && files.paths[1] == last;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler
+    capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let first: [byte; up_to 1024] = [46,109,110,99,115,47,102,105,114,115,116,45,112,97,116,104,115,46,106,115,111,110];
+    let second: [byte; up_to 1024] = [46,109,110,99,115,47,115,101,99,111,110,100,45,112,97,116,104,115,46,106,115,111,110];
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,109,97,110,105,102,101,115,116,45,112,97,116,104,115,47,49];
+    let a: ProcessCapture = process_run(call(context, first));
+    let b: ProcessCapture = process_run(call(context, second));
+    if !valid(a) || !valid(b) { return app.failure([100,105,115,99,111,118,101,114,121,32,102,97,105,108,101,100], 1); }
+    let before: Paths = structured_read(first, schema);
+    let after: Paths = structured_read(second, schema);
+    if !ordered(before) || !ordered(after) { return app.failure([117,110,101,120,112,101,99,116,101,100,32,108,105,115,116,105,110,103], 1); }
+    return app.success([109,97,110,105,102,101,115,116,32,100,105,115,99,111,118,101,114,121,32,112,97,115,115,101,100]);
+}

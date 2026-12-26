@@ -125,12 +125,9 @@ class RunnerTests(unittest.TestCase):
             arguments += ("--embed-library", str(EMBED_LIBRARY))
         return arguments
 
-    def test_discovery_is_deterministic(self):
+    def test_discovery_compatibility_document(self):
         first = self.invoke("discover")
-        second = self.invoke("discover")
         self.assertEqual(first.returncode, 0, first.stderr)
-        self.assertEqual(second.returncode, 0, second.stderr)
-        self.assertEqual(json.loads(first.stdout), json.loads(second.stdout))
         document = json.loads(first.stdout)
         self.assertEqual(document["schema_version"], "mncs.test-discovery/1")
         self.assertEqual([item["name"] for item in document["manifests"]], ["mncs-test-self"])

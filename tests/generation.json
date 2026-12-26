@@ -175,6 +175,17 @@
       "plans": 1,
       "passed": 3,
       "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "native/mncs/test/manifest_paths.mncs",
+        "tests/manifest_paths.mncs"
+      ],
+      "plans": 1,
+      "passed": 4,
+      "skipped": 0
     }
   ]
 }

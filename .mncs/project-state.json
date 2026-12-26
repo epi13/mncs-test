@@ -18,6 +18,7 @@
     "../mncs-language/target/release/mncs test tests/selection_pages.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_pages.json --format json",
     "../mncs-language/target/release/mncs test tests/identity_windows.mncs --library native --library ../mncs-stdlib/library --result .mncs/identity_windows.json --format json",
     "../mncs-language/target/release/mncs test tests/inventory_filter.mncs --library native --library ../mncs-stdlib/library --result .mncs/inventory_filter.json --format json",
+    "../mncs-language/target/release/mncs test tests/manifest_paths.mncs --library native --library ../mncs-stdlib/library --result .mncs/manifest_paths.json --format json",
     "../mncs-language/target/release/mncs test tests/batch_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/batch_contracts.json --format json",
     "../mncs-language/target/release/mncs test tests/digest_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/digest_contracts.json --format json",
     "../mncs-language/target/release/mncs test tests/coherence_contracts.mncs --library native --library ../mncs-stdlib/library --library ../MNCS-Commons/src/mncs_commons/mesh/mncs --result .mncs/coherence_contracts.json --format json",
@@ -30,6 +31,7 @@
     "../mncs-language/target/release/mncs run-app native-applications/test-generation-batch.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000",
     "../mncs-language/target/release/mncs run-app native-applications/test-family-generation.json --grant-process compiler=../mncs-language/target/release/mncs --grant-read-page manifest=mncs-test.toml --grant-structured artifacts --step-budget 8000000 -- ../mncs-language/target/release/mncs native:../mncs-stdlib/library family-verification-checks-v1.json --check",
     "../mncs-language/target/release/mncs run-app native-applications/test-family-generation-check.json --grant-process compiler=../mncs-language/target/release/mncs --grant-read-page manifest=tests/fixtures/family-generation/sample.toml --grant-structured artifacts --step-budget 8000000 -- ../mncs-language/target/release/mncs",
+    "../mncs-language/target/release/mncs run-app native-applications/test-manifest-integration.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 8000000 -- ../mncs-language/target/release/mncs",
     "../mncs-language/target/release/mncs run-app native-applications/test-digest-integration.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 8000000 -- ../mncs-language/target/release/mncs"
   ],
   "milestones": [

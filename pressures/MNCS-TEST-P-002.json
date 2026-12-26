@@ -5,16 +5,34 @@
   "commons_pressure_id": "MNCS-TOOLING-C5FD211E05C1",
   "target_layer": "tooling/filesystem",
   "observed_need": "Find independent manifests across a repository while keeping discovery deterministic and inspectable.",
-  "current_language_behavior": "Native mncs test consumes one explicit source file and the compiler-owned inventory; it does not recursively scan the project tree.",
-  "why_insufficient": "Compatibility discovery and future multi-module applications still need a reusable bounded traversal effect; test declaration discovery itself no longer depends on it.",
-  "minimal_reproducer": "tools/mncs_test.py: discover_manifests(root, recursive=True) uses sorted os.walk/rglob only when explicitly requested; run invokes mncs test-inventory for each named source.",
+  "current_language_behavior": "Profile 0.19 fs_list_files lists regular files by depth and suffix under an fs_list grant. MNCS selects manifests in byte order.",
+  "why_insufficient": "The earlier indexed filesystem snapshot skipped paths over 64 bytes and refused listings over 1024 entries.",
+  "minimal_reproducer": "Run the test-manifest-integration application from .mncs/project-state.json.",
   "desired_direction": "A package/module-aware native discovery contract, or a bounded standard-library directory enumeration API with stable ordering and capability grants.",
   "severity": "major",
-  "disposition": "contained_native_path_revalidated",
-  "workaround": "The canonical path requires an explicit source and library roots. Recursive TOML/manifest discovery remains confined to the explicit compatibility adapter.",
-  "status": "open",
-  "relevant_files": ["tools/mncs_test.py", "schemas/test-manifest.schema.json", "docs/architecture.md"],
-  "relevant_tests": ["tests/test_runner.py::test_discovery_is_deterministic", "tests/test_runner.py::test_compiler_inventory_discovery"],
-  "relevant_commits": ["mncs-test:81f279c", "mncs-test:b170470", "mncs-test:e396217", "mncs-language:ea5e594"],
-  "commons_observations": ["MNCS-TOOLING-C5FD211E05C1--OBS-8AF8511663BD", "MNCS-TOOLING-C5FD211E05C1--OBS-2FB89EEB487C"]
+  "disposition": "resolved_in_language_0378206",
+  "workaround": "None. Use the explicit manifests root grant with test-manifest-discovery.json.",
+  "status": "resolved",
+  "relevant_files": [
+    "native/mncs/test/manifest_paths.mncs",
+    "native/mncs/test/manifest_discovery.mncs",
+    "docs/architecture.md"
+  ],
+  "relevant_tests": [
+    "tests/manifest_paths.mncs",
+    "tests/manifest_integration.mncs",
+    "tests/test_runner.py::test_discovery_compatibility_document",
+    "tests/test_runner.py::test_compiler_inventory_discovery"
+  ],
+  "relevant_commits": [
+    "mncs-test:81f279c",
+    "mncs-test:b170470",
+    "mncs-test:e396217",
+    "mncs-language:ea5e594",
+    "mncs-language:0378206"
+  ],
+  "commons_observations": [
+    "MNCS-TOOLING-C5FD211E05C1--OBS-8AF8511663BD",
+    "MNCS-TOOLING-C5FD211E05C1--OBS-2FB89EEB487C"
+  ]
 }

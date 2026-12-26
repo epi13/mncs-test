@@ -100,6 +100,11 @@
       "source": "tests/recall_contracts.mncs",
       "output": ".mncs/recall_contracts.capture.json",
       "commons": true
+    },
+    {
+      "source": "tests/manifest_paths.mncs",
+      "output": ".mncs/manifest_paths.capture.json",
+      "commons": false
     }
   ]
 }

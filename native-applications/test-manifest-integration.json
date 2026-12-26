@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.manifest-integration",
+  "source": "../tests/manifest_integration.mncs",
+  "module": "tests.manifest_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "compiler",
+    "results"
+  ],
+  "interface_identity": "0194c843f2d34105be2ebf440df2a1c5e8ecf0a2d20fec1e83049bd67f176357"
+}

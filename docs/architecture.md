@@ -38,11 +38,18 @@ manifests and external failures.
 
 ## Manifest and discovery
 
-The root `mncs-test.toml` is the default explicit suite. Direct
-`tests/*.toml` files are also discoverable. Recursive filesystem search is
-opt-in (`discover --recursive`) and is not used by `run` implicitly. This
-keeps discovery deterministic and inspectable while the language/package
-system develops a stronger native module discovery contract.
+The native discovery application uses the Profile 0.19 `fs_list_files`
+operation under an explicit root grant. It filters regular files by the
+`.toml` suffix and selects `mncs-test.toml` plus immediate `tests/*.toml`
+files. Recursive mode also selects nested `mncs-test.toml` files. A file
+matching both rules appears once. The compatibility command transports
+these names into its manifest reader. The `run` command still takes an
+explicit manifest.
+
+Names are relative, byte-sorted and limited to 4096 bytes each. Symlinks
+are skipped. A listing admits at most 4096 TOML files, 1 MiB of matching
+paths and 1,048,576 visited entries. A failed listing is an error. No
+partial manifest set or Python traversal fallback is used.
 
 Each normal runtime manifest names one MNCS source/module and policy. It does
 not register individual first-class tests. The compiler's inventory is

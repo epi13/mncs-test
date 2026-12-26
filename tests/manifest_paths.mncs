@@ -1,0 +1,27 @@
+mncs 0.19;
+module tests.manifest_paths;
+use mncs.test.suite;
+use mncs.test.assertions;
+use mncs.test.manifest_paths as paths;
+
+test root_manifest() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, paths.selected([109,110,99,115,45,116,101,115,116,46,116,111,109,108], false)
+        && paths.selected([109,110,99,115,45,116,101,115,116,46,116,111,109,108], true) && !paths.selected([111,116,104,101,114,46,116,111,109,108], true), 11901));
+}
+
+test direct_tests() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, paths.selected([116,101,115,116,115,47,97,46,116,111,109,108], false)
+        && paths.selected([116,101,115,116,115,47,46,116,111,109,108], true) && paths.selected([116,101,115,116,115,47,109,110,99,115,45,116,101,115,116,46,116,111,109,108], true)
+        && !paths.selected([116,101,115,116,115,47,115,117,98,47,97,46,116,111,109,108], true) && !paths.selected([116,101,115,116,115,47,97,46,116,111,109,108,120], true), 11902));
+}
+
+test recursive_only() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, paths.selected([97,47,98,47,109,110,99,115,45,116,101,115,116,46,116,111,109,108], true)
+        && !paths.selected([97,47,98,47,109,110,99,115,45,116,101,115,116,46,116,111,109,108], false) && !paths.selected([97,47,120,109,110,99,115,45,116,101,115,116,46,116,111,109,108], true)
+        && !paths.selected([116,101,115,116,115,47,115,117,98,47,109,110,99,115,45,116,101,115,116,46,116,111,109,108], false), 11903));
+}
+
+test long_manifest() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, paths.selected([100,105,114,101,99,116,111,114,121,45,119,105,116,104,45,97,45,110,97,109,101,45,116,104,97,116,45,105,115,45,108,111,110,103,101,114,45,116,104,97,110,45,116,104,101,45,115,105,120,116,121,45,102,111,117,114,45,98,121,116,101,45,115,110,97,112,115,104,111,116,45,98,111,117,110,100,47,109,110,99,115,45,116,101,115,116,46,116,111,109,108], true)
+        && !paths.selected([], true) && !paths.selected([46,116,111,109,108], true), 11904));
+}

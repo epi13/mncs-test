@@ -23,10 +23,10 @@ Git common-directory cache for older compilers.
 
 ## Native verification
 
-Run the Project entry commands from the repository root. Twenty suites
-exercise 139 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Nine MNCS applications
-check status, launcher failures, compatibility, structured commands,
+Run the Project entry commands from the repository root. Twenty-one suites
+exercise 143 declarations, including the self-suite's intentional
+skip. Each suite retains its own native result in `.mncs/`. Ten MNCS applications
+check status, launcher failures, compatibility, manifest discovery, structured commands,
 the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
@@ -382,8 +382,20 @@ bin/mncs-test-compat discover|validate-manifest|run|run-check|replay ...
 The native command does not silently discover manifests, launch subprocesses,
 or fall back to Python. A legacy manifest or subcommand passed to
 `bin/mncs-test` fails closed and points to the explicit compatibility adapter.
-The compatibility adapter retains controlled manifest discovery for migration
-and differential testing.
+The compatibility adapter calls the native manifest discovery application.
+The application requires Language 0378206 or a later build with
+`fs_list_files`. To list manifests without the compatibility adapter,
+use a relative request and output path from the repository root.
+
+```bash
+"$MNCS" run-app native-applications/test-manifest-discovery.json \
+  --grant-fs manifests=. --grant-structured test_artifact --step-budget 8000000 \
+  -- tests/fixtures/manifest-tree/request.json .mncs/manifest-paths.json
+```
+
+Set `recursive` to false in a request to restrict the search to the root
+manifest and immediate TOML files in `tests/`. The result contains sorted
+relative paths. See [the limits](docs/architecture.md#manifest-and-discovery).
 
 The compiler exposes the same provider input directly:
 

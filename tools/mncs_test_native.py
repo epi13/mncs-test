@@ -202,6 +202,7 @@ def run_native_app(
     timeout_seconds: float = 120.0,
     result_filename: str = "result.json",
     extra_result_filenames: tuple[str, ...] = (),
+    filesystem: tuple[str, Path] | None = None,
 ) -> dict:
     """Evaluate one native application and return its validated result."""
     if not isinstance(request, dict):
@@ -255,6 +256,9 @@ def run_native_app(
                     **environment,
                     "MNCS_NATIVE_APPLICATION_CACHE_STORAGE_ROOT": str(cache_directory.parent),
                 }
+            if filesystem is not None:
+                capability, root = filesystem
+                command.extend(("--grant-fs", f"{capability}={root}"))
             command.extend(
                 [
                     "--grant-structured",
