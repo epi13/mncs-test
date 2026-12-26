@@ -4,8 +4,8 @@
   "source": "../native/mncs/test/family_check_manifest_native_v1.mncs",
   "module": "mncs.test.family_check_manifest_native_v1",
   "entry_function": "family_check_manifest_native_app_v1",
-  "profile": "0.18",
-  "interface_identity": "c6af865b70674e04f277dd92427e3530cab2e2974c3213e037fd41bb498880f8",
+  "profile": "0.19",
+  "interface_identity": "3ce3e2b6b7a0e69c8c0a0d0a4e34f2f922fdf5ec566396e1bd1c3adfd7572760",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

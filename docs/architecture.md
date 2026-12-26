@@ -502,10 +502,24 @@ oversized requests fail without calling a Python request loader.
 `mncs.test.family_manifest` accepts manifest text with the three selection
 fields. Its structured projection creates the token chunks in MNCS. The
 original packed manifest entry remains available. Both use the same
-selector rules and canonical definition digest. Unsupported manifests
-still reach the compatibility validator. The native integration checks
-output against independent golden hashes and verifies that rejected
-requests do not replace the last successful output.
+selector rules and canonical definition digest. A declined projection,
+unreadable input or exhausted budget terminates the check before dispatch.
+The Python runner consumes the native identity set digest and definition
+digest directly. The native integration covers 22 requests and 31 manifests
+with independent golden hashes, including preservation of the last successful
+output when a request fails.
+
+The definition writer walks the parsed check in key order, replacing the
+selector with its sorted representation and canonically quoting decoded
+metadata. The six executable field names are checked after decoding keys.
+The selected check fits 16 fields. Metadata supports strings, booleans,
+nulls, integers, arrays and objects. Decimal and exponent forms are refused
+to avoid hashing a noncanonical number. Metadata strings use the 512-byte
+decoder. Manifest paths use a separate 4,096-byte
+buffer and retain escape state across pages. This is a UTF-8 byte limit,
+so some paths within the Commons character limit can exceed it. The same
+applies to 512-byte test identities. These bounds and the 64-chunk document
+limit apply even to the compatibility runner.
 
 P-022 extends the native family-check manifest projection to valid escaped
 selector text and unsorted test-identity lists of up to 32 entries. MNCS decodes
@@ -513,7 +527,7 @@ escaped UTF-8 text through the existing token parser, sorts bounded identity
 lists natively, rejects duplicates, and hashes the loader-normalized definition
 with canonical JSON string escaping. Already sorted lists retain the existing
 256-identity bound; larger unsorted lists and representations outside the
-native text or execution bounds continue through `load_family_check`. Golden
+native text or execution bounds originally went through the retired Python loader. Golden
 comparisons cover the normalized definition digest, escaped top-level and
 selector identities, quote/backslash/control escaping, a Unicode surrogate
 pair, two-item and 32-item unsorted lists, and native fallback behavior. The

@@ -198,6 +198,126 @@
       "manifest": true,
       "valid": true,
       "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/extension.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "bb0eaa10c223d80349c0a7f1a8487a20c8b9a7a54092b826cb3e197cf37d74f0"
+    },
+    {
+      "path": "tests/fixtures/family-input/path-4096.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "a351761ee7c40322ba3cb94c05134e51e0f03d61fb6ae0e0bf0ee9b708c2116e"
+    },
+    {
+      "path": "tests/fixtures/family-input/path-4097.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/escaped-path.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "0bf947498519ed80ed2bb66be96f6d665fde5dbff3db6751823186c9acba61ec"
+    },
+    {
+      "path": "tests/fixtures/family-input/escaped-command.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/commands.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/shell.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/script.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/executable.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/unknown-selector.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/duplicate-check.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/wrong-owner.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/wrong-repository.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/wrong-contract.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/missing-check.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/absolute.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/backslash.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/minus-zero.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "f83d728897e3df453e32f1fa45d8b9b4307b91eaa956d8f9dbbd77f678a81191"
+    },
+    {
+      "path": "tests/fixtures/family-input/decimal.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/exponent.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
     }
   ]
 }

@@ -820,16 +820,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(response["execution"]["runner_version"], mncs_test.RUNNER_VERSION)
         self.assertEqual(
             response["execution"]["check_definition_identity"],
-            mncs_test.sha256_bytes(
-                mncs_test.compact_json(
-                    mncs_test.load_family_check(
-                        REPO / "family-verification-checks-v1.json",
-                        check_identity=request["check_identity"],
-                        contract_identity=request["contract_identity"],
-                        repository_id="mncs-test",
-                    )
-                ).encode()
-            ),
+            "50ef2a32f47658a5ce6987103ffb6b579c32b1eb78e25030e5c7f6474bf65b6d",
         )
         self.assertEqual(len(response["execution"]["test_case_identities"]), 2)
         self.assertEqual(
@@ -850,11 +841,9 @@ class RunnerTests(unittest.TestCase):
             "source_change_sha256": "d" * 64,
         }
         checks_path = REPO / "family-verification-checks-v1.json"
-        check = mncs_test.load_family_check(
-            checks_path,
-            check_identity=request["check_identity"],
-            contract_identity=request["contract_identity"],
-            repository_id="mncs-test",
+        check = next(
+            item for item in json.loads(checks_path.read_bytes())["checks"]
+            if item["identity"] == request["check_identity"]
         )
         selected_identities = check["selector"]["test_identities"]
         result = {
@@ -1007,11 +996,6 @@ class RunnerTests(unittest.TestCase):
                 ),
                 mock.patch.object(
                     mncs_test.json, "loads", side_effect=observe_json_loads
-                ),
-                mock.patch.object(
-                    mncs_test,
-                    "load_family_check",
-                    side_effect=AssertionError("supported manifests must stay in the MNCS token path"),
                 ),
                 redirect_stdout(output),
             ):

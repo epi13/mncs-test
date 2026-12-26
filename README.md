@@ -43,8 +43,11 @@ containing `repository_id`, `check_identity`, `contract_identity`, and the
 original manifest text in `document`. It forms up to 64 UTF-8 chunks of
 1,024 bytes and applies the existing family manifest parser. Only use a
 `mncs.test.family-check-manifest/2` response when `supported` is true.
-The compatibility runner still uses its legacy validator for manifests
-outside this parser's bounds or supported representation.
+The runner stops before dispatch when the native reader declines a check.
+There is no secondary selector or definition digest implementation in Python.
+A manifest path can use 4,096 decoded UTF-8 bytes. Each selected check can
+have up to 16 fields, including metadata. Nested metadata participates in
+the digest. Executable fields and unknown selector fields are rejected.
 
 The native integration verifies canonical output bytes, sorted identity
 sets through 256 entries, selector rejection and preserved output after

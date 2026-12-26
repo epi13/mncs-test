@@ -1,8 +1,8 @@
-mncs 0.18;
+mncs 0.19;
 
 // Project one repository-owned family check into bounded scalar metadata.
 // The parser, exact selection, identity normalization, and definition digest stay
-// in MNCS. Unsupported representations retain the established Python validator.
+// in MNCS. Unsupported representations are refused before execution.
 module mncs.test.family_check_manifest_native_v1;
 
 use mncs.std.application.v1;
@@ -22,7 +22,7 @@ record FamilyCheckManifestRequestV1 {
 record FamilyCheckManifestResultV1 {
     schema_version: [byte; up_to 64],
     supported: bool,
-    manifest: [byte; up_to 512],
+    manifest: [byte; up_to 4096],
     inventory_identity: [byte; up_to 64],
     test_identities: [[byte; up_to 512]; up_to 256],
     test_identities_digest: [byte; up_to 64],
@@ -51,7 +51,7 @@ record PathScanV1 { segment_start: u64, valid: bool }
 record ObjectKeyScanV1 { remaining: json_order.JsonValueV1, valid: bool }
 record SelectorProjectionV1 {
     supported: bool,
-    manifest: [byte; up_to 512],
+    manifest: [byte; up_to 4096],
     inventory_identity: [byte; up_to 64],
     test_identities: [[byte; up_to 512]; up_to 256],
     identity_count: u64,
@@ -59,7 +59,7 @@ record SelectorProjectionV1 {
 }
 record ManifestProjectionV1 {
     supported: bool,
-    manifest: [byte; up_to 512],
+    manifest: [byte; up_to 4096],
     inventory_identity: [byte; up_to 64],
     test_identities: [[byte; up_to 512]; up_to 256],
     identity_count: u64,
@@ -216,17 +216,14 @@ fn key_order_equal(order: json_order.KeyOrderV1) -> (result: bool) {
 }
 
 fn check_key_allowed(key: json_order.KeyV1, document: json_order.JsonTokenDocumentV1) -> (result: bool) {
-    if !key_is_plain(key, document) { return false; }
-    let order_identity: json_order.KeyOrderV1 = json_order.compare_key(key, key_identity());
-    let order_contract: json_order.KeyOrderV1 = json_order.compare_key(key, key_contract());
-    let order_runner: json_order.KeyOrderV1 = json_order.compare_key(key, key_runner());
-    let order_surface: json_order.KeyOrderV1 = json_order.compare_key(key, key_surface());
-    let order_selector: json_order.KeyOrderV1 = json_order.compare_key(key, key_selector());
-    return key_order_equal(order_identity)
-        || key_order_equal(order_contract)
-        || key_order_equal(order_runner)
-        || key_order_equal(order_surface)
-        || key_order_equal(order_selector);
+    // Metadata is part of the identity. Never admit execution instructions.
+    return key.valid
+        && !key_order_equal(json_order.compare_key(key, static_key([99, 111, 109, 109, 97, 110, 100]))) // command
+        && !key_order_equal(json_order.compare_key(key, static_key([99, 111, 109, 109, 97, 110, 100, 115]))) // commands
+        && !key_order_equal(json_order.compare_key(key, static_key([115, 104, 101, 108, 108]))) // shell
+        && !key_order_equal(json_order.compare_key(key, static_key([115, 99, 114, 105, 112, 116]))) // script
+        && !key_order_equal(json_order.compare_key(key, static_key([97, 114, 103, 118]))) // argv
+        && !key_order_equal(json_order.compare_key(key, static_key([101, 120, 101, 99, 117, 116, 97, 98, 108, 101]))); // executable
 }
 
 fn selector_key_allowed(key: json_order.KeyV1, document: json_order.JsonTokenDocumentV1) -> (result: bool) {
@@ -333,12 +330,68 @@ fn read_identity_list(items: json_order.JsonValueV1, document: json_order.JsonTo
     return IdentityListV1 { ..collected, values: ordered.values, ordered: unique, valid: unique };
 }
 
-fn segment_is_parent(path: TextValueV1, start: u64, end: u64) -> (result: bool) {
+record ManifestPath { bytes: [byte; up_to 4096], length: u64, valid: bool }
+record PathBuffer { bytes: [byte; 4096], length: u64, decoder: json_order.DecodeStateV1 }
+
+// Flush a small decoder after each complete scalar. Preserve escape and
+// surrogate state even when an escape spans two input chunks.
+fn path_byte(state: PathBuffer, document: json_order.JsonTokenDocumentV1, start: u64, length: u64, i: u64) -> (result: PathBuffer) {
+    if i >= length || !state.decoder.valid { return state; }
+    let decoded: json_order.DecodeStateV1 = json_order.decode_key_step(state.decoder, document, start, length, i);
+    if state.length + decoded.length > 4096 {
+        return PathBuffer { ..state, decoder: json_order.DecodeStateV1 { ..decoded, valid: false } };
+    }
+    let fragment: [byte; up_to 512] = decoded.bytes[0..decoded.length];
+    iterate j over fragment carrying bytes: [byte; 4096] = state.bytes {
+        next bytes = replace(bytes, state.length + j, decoded.bytes[j]);
+    }
+    return PathBuffer { bytes: bytes, length: state.length + decoded.length,
+        decoder: json_order.DecodeStateV1 { ..decoded, length: 0 } };
+}
+
+fn path_page(initial: PathBuffer, document: json_order.JsonTokenDocumentV1, start: u64, length: u64, offset: u64) -> (result: PathBuffer) {
+    if offset >= length || !initial.decoder.valid { return initial; }
+    iterate i up_to 1024 carrying state: PathBuffer = initial {
+        next state = path_byte(state, document, start, length, offset + i);
+    }
+    return state;
+}
+
+fn decode_path(document: json_order.JsonTokenDocumentV1, start: u64, length: u64) -> (result: ManifestPath) {
+    let initial: PathBuffer = PathBuffer { bytes: [0; 4096], length: 0,
+        decoder: json_order.DecodeStateV1 { bytes: [0; 512], length: 0, escaped: false, skip: 0, valid: true } };
+    if length > 24576 { return ManifestPath { bytes: [], length: 0, valid: false }; }
+    iterate i up_to 24 carrying state: PathBuffer = initial {
+        next state = path_page(state, document, start, length, i * 1024);
+    }
+    return ManifestPath { bytes: state.bytes[0..state.length], length: state.length,
+        valid: state.decoder.valid && !state.decoder.escaped && state.decoder.skip == 0 };
+}
+
+fn manifest_path(value: json_order.JsonValueV1, document: json_order.JsonTokenDocumentV1) -> (result: ManifestPath) {
+    return match value {
+        json_order.JsonValueV1.String { start: start, length: length } => decode_path(document, start, length),
+        json_order.JsonValueV1.Empty => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.Null => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.Raw { start: start, length: length } => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.Boolean { value: boolean_value } => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.Integer { negative: integer_negative, magnitude: integer_magnitude } => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.Utf8String { start: utf8_start, length: utf8_length } => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.Array { items: items } => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.Object { fields: fields } => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.ArrayNil => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.ArrayCons { head: head, tail: tail } => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.ObjectNil => ManifestPath { bytes: [], length: 0, valid: false },
+        json_order.JsonValueV1.ObjectCons { key: key, value: inner, tail: rest } => ManifestPath { bytes: [], length: 0, valid: false }
+    };
+}
+
+fn segment_is_parent(path: ManifestPath, start: u64, end: u64) -> (result: bool) {
     if end < start || end -% start != 2 { return false; }
     return path.bytes[start] == 46 && path.bytes[start +% 1] == 46;
 }
 
-fn path_step(state: PathScanV1, path: TextValueV1, index: u64) -> (result: PathScanV1) {
+fn path_step(state: PathScanV1, path: ManifestPath, index: u64) -> (result: PathScanV1) {
     let current: byte = path.bytes[index];
     if current == 92 { return PathScanV1 { ..state, valid: false }; }
     if current != 47 { return state; }
@@ -346,8 +399,8 @@ fn path_step(state: PathScanV1, path: TextValueV1, index: u64) -> (result: PathS
     return PathScanV1 { segment_start: index +% 1, valid: state.valid && !parent };
 }
 
-fn path_is_valid(path: TextValueV1) -> (result: bool) {
-    if !path.valid || path.length == 0 || path.length > 512 || path.bytes[0] == 47 { return false; }
+fn path_is_valid(path: ManifestPath) -> (result: bool) {
+    if !path.valid || path.length == 0 || path.length > 4096 || path.bytes[0] == 47 { return false; }
     let initial: PathScanV1 = PathScanV1 { segment_start: 0, valid: true };
     iterate i over path.bytes carrying state: PathScanV1 = initial {
         next state = path_step(state, path, i);
@@ -378,7 +431,8 @@ fn empty_selector() -> (result: SelectorProjectionV1) {
 
 fn project_selector_fields(fields: json_order.JsonValueV1, document: json_order.JsonTokenDocumentV1) -> (result: SelectorProjectionV1) {
     if !object_keys_allowed(fields, document, true) { return empty_selector(); }
-    let manifest: TextValueV1 = field_text(fields, key_manifest(), document);
+    let path_field: FieldLookupV1 = lookup_field(fields, key_manifest());
+    let manifest: ManifestPath = manifest_path(path_field.value, document);
     let inventory: TextValueV1 = field_text(fields, key_inventory(), document);
     let identities_field: FieldLookupV1 = lookup_field(fields, key_test_identities());
     let identities_are_array: bool = match identities_field.value {
@@ -597,46 +651,113 @@ fn write_canonical_text(
     return json_order.write_canonical_string(writer, value.bytes);
 }
 
-fn write_check_definition(
-    writer: json_order.JsonOrderWriterV1,
-    identity: TextValueV1,
-    contract: TextValueV1,
-    runner: TextValueV1,
-    surface: TextValueV1,
-    has_surface: bool,
-    selector: SelectorProjectionV1
-) -> (result: json_order.JsonOrderWriterV1) {
-    let opened: json_order.JsonOrderWriterV1 = json_order.writer_byte(writer, 123);
-    let contract_key: json_order.JsonOrderWriterV1 = json_order.writer_bytes(opened,
-        [34,99,111,110,116,114,97,99,116,95,105,100,101,110,116,105,116,121,34,58]);
-    let contract_value: json_order.JsonOrderWriterV1 = write_canonical_text(contract_key, contract);
-    let identity_key: json_order.JsonOrderWriterV1 = json_order.writer_bytes(
-        json_order.writer_byte(contract_value, 44), [34,105,100,101,110,116,105,116,121,34,58]);
-    let identity_value: json_order.JsonOrderWriterV1 = write_canonical_text(identity_key, identity);
-    let runner_key: json_order.JsonOrderWriterV1 = json_order.writer_bytes(
-        json_order.writer_byte(identity_value, 44), [34,114,117,110,110,101,114,34,58]);
-    let runner_value: json_order.JsonOrderWriterV1 = write_canonical_text(runner_key, runner);
-    let selector_key: json_order.JsonOrderWriterV1 = json_order.writer_bytes(
-        json_order.writer_byte(runner_value, 44), [34,115,101,108,101,99,116,111,114,34,58,123]);
+fn write_selector(writer: json_order.JsonOrderWriterV1, selector: SelectorProjectionV1) -> (result: json_order.JsonOrderWriterV1) {
+    let selector_key: json_order.JsonOrderWriterV1 = json_order.writer_byte(writer, 123);
     let inventory_value: TextValueV1 = short_text_value(selector.inventory_identity, selector.supported);
     let inventory_key: json_order.JsonOrderWriterV1 = json_order.writer_bytes(selector_key,
         [34,105,110,118,101,110,116,111,114,121,95,105,100,101,110,116,105,116,121,34,58]);
     let inventory_written: json_order.JsonOrderWriterV1 = write_canonical_text(inventory_key, inventory_value);
     let manifest_key: json_order.JsonOrderWriterV1 = json_order.writer_bytes(
         json_order.writer_byte(inventory_written, 44), [34,109,97,110,105,102,101,115,116,34,58]);
-    let manifest_value: TextValueV1 = TextValueV1 {
-        bytes: selector.manifest, length: selector.manifest.len, valid: selector.supported
-    };
-    let manifest_written: json_order.JsonOrderWriterV1 = write_canonical_text(manifest_key, manifest_value);
+    let quoted: json_order.JsonOrderWriterV1 = json_order.writer_byte(manifest_key, 34);
+    iterate i over selector.manifest carrying path: json_order.JsonOrderWriterV1 = quoted {
+        next path = json_order.canonical_string_step(path, selector.manifest[i]);
+    }
+    let manifest_written: json_order.JsonOrderWriterV1 = json_order.writer_byte(path, 34);
     let identities_key: json_order.JsonOrderWriterV1 = json_order.writer_bytes(
         json_order.writer_byte(manifest_written, 44), [34,116,101,115,116,95,105,100,101,110,116,105,116,105,101,115,34,58]);
     let identities_written: json_order.JsonOrderWriterV1 = write_sorted_identities(
         identities_key, selector.test_identities, selector.identity_count);
-    let selector_closed: json_order.JsonOrderWriterV1 = json_order.writer_byte(identities_written, 125);
-    if !has_surface { return json_order.writer_byte(selector_closed, 125); }
-    let surface_key: json_order.JsonOrderWriterV1 = json_order.writer_bytes(
-        json_order.writer_byte(selector_closed, 44), [34,115,117,114,102,97,99,101,34,58]);
-    return json_order.writer_bytes(write_canonical_text(surface_key, surface), [125]);
+    return json_order.writer_byte(identities_written, 125);
+}
+
+// Parsed fields are already key-ordered. Replace just the selector so the
+// definition binds all extension data and the normalized identity list.
+record Definition { remaining: json_order.JsonValueV1, writer: json_order.JsonOrderWriterV1 }
+
+// Extension values use the parser's key order, but unlike public result
+// output the identity must quote decoded strings independently of source escapes.
+fn write_scalar(writer: json_order.JsonOrderWriterV1, document: json_order.JsonTokenDocumentV1, start: u64, length: u64) -> (result: json_order.JsonOrderWriterV1) {
+    // The checked parser retains literal and number spans. JSON literals
+    // and integers have unique spelling except for negative zero. Decline
+    // decimal/exponent forms until their canonical spelling can be proved.
+    let first: byte = json_order.located_byte(document, start);
+    if first == 110 || first == 116 || first == 102 {
+        return json_order.writer_source_range(writer, document, start, length);
+    }
+    if length > 1024 { return json_order.JsonOrderWriterV1 { ..writer, ok: false }; }
+    iterate i up_to 1024 carrying integral: bool = true {
+        let digit: byte = json_order.located_byte(document, start +% select(i < length, i, 0));
+        next integral = integral && (i >= length || (i == 0 && digit == 45) || (digit >= 48 && digit <= 57));
+    }
+    if !integral { return json_order.JsonOrderWriterV1 { ..writer, ok: false }; }
+    if first == 45 && length == 2 && json_order.located_byte(document, start +% 1) == 48 {
+        return json_order.writer_byte(writer, 48);
+    }
+    return json_order.writer_source_range(writer, document, start, length);
+}
+
+fn write_metadata(value: json_order.JsonValueV1, writer: json_order.JsonOrderWriterV1, document: json_order.JsonTokenDocumentV1) -> (result: json_order.JsonOrderWriterV1) {
+    return match value {
+        json_order.JsonValueV1.Empty => json_order.JsonOrderWriterV1 { ..writer, ok: false },
+        json_order.JsonValueV1.Null => json_order.writer_bytes(writer, [110,117,108,108]),
+        json_order.JsonValueV1.Boolean { value: flag } => select(flag, json_order.writer_bytes(writer, [116,114,117,101]), json_order.writer_bytes(writer, [102,97,108,115,101])),
+        json_order.JsonValueV1.Integer { negative: neg, magnitude: mag } => json_order.writer_integer(writer, neg, mag),
+        json_order.JsonValueV1.Raw { start: start, length: length } => write_scalar(writer, document, start, length),
+        json_order.JsonValueV1.String { start: start, length: length } => write_canonical_text(writer, text_string_value(document, start, length)),
+        json_order.JsonValueV1.Utf8String { start: start, length: length } => json_order.writer_quoted_source_range(writer, document, start, length),
+        json_order.JsonValueV1.Array { items: items } => json_order.writer_byte(write_metadata(items, json_order.writer_byte(writer, 91), document), 93),
+        json_order.JsonValueV1.Object { fields: fields } => json_order.writer_byte(write_metadata(fields, json_order.writer_byte(writer, 123), document), 125),
+        json_order.JsonValueV1.ArrayNil => writer,
+        json_order.JsonValueV1.ObjectNil => writer,
+        json_order.JsonValueV1.ArrayCons { head: head, tail: tail } => write_metadata(tail, separate(write_metadata(head, writer, document), json_order.is_array_nil(tail)), document),
+        json_order.JsonValueV1.ObjectCons { key: key, value: inner, tail: tail } => write_metadata(tail, separate(
+            write_metadata(inner, json_order.writer_byte(json_order.write_canonical_string(writer, key.ordered), 58), document),
+            json_order.is_object_nil(tail)), document)
+    };
+}
+
+fn separate(writer: json_order.JsonOrderWriterV1, last: bool) -> (result: json_order.JsonOrderWriterV1) {
+    if last { return writer; }
+    return json_order.writer_byte(writer, 44);
+}
+
+fn write_member(state: Definition, key: json_order.KeyV1, value: json_order.JsonValueV1, tail: json_order.JsonValueV1, selector: SelectorProjectionV1, document: json_order.JsonTokenDocumentV1) -> (result: Definition) {
+    let name: json_order.JsonOrderWriterV1 = json_order.write_canonical_string(state.writer, key.ordered);
+    let prefix: json_order.JsonOrderWriterV1 = json_order.writer_byte(name, 58);
+    let last: bool = json_order.is_object_nil(tail);
+    if key_order_equal(json_order.compare_key(key, key_selector())) {
+        let normalized: json_order.JsonOrderWriterV1 = write_selector(prefix, selector);
+        return Definition { remaining: tail, writer: json_order.writer_byte(normalized, select(last, 125, 44)) };
+    }
+    let written: json_order.JsonOrderWriterV1 = write_metadata(value, prefix, document);
+    return Definition { remaining: tail, writer: json_order.writer_byte(written, select(last, 125, 44)) };
+}
+
+fn definition_step(state: Definition, selector: SelectorProjectionV1, document: json_order.JsonTokenDocumentV1) -> (result: Definition) {
+    return match state.remaining {
+        json_order.JsonValueV1.ObjectCons { key: key, value: value, tail: tail } => write_member(state, key, value, tail, selector, document),
+        json_order.JsonValueV1.ObjectNil => state,
+        json_order.JsonValueV1.Empty => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.Null => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.Raw { start: start, length: length } => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.Boolean { value: boolean_value } => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.Integer { negative: integer_negative, magnitude: integer_magnitude } => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.Utf8String { start: utf8_start, length: utf8_length } => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.String { start: start, length: length } => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.Array { items: items } => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.Object { fields: fields } => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.ArrayNil => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } },
+        json_order.JsonValueV1.ArrayCons { head: head, tail: tail } => Definition { ..state, writer: json_order.JsonOrderWriterV1 { ..state.writer, ok: false } }
+    };
+}
+
+fn write_check_definition(fields: json_order.JsonValueV1, selector: SelectorProjectionV1, document: json_order.JsonTokenDocumentV1) -> (result: json_order.JsonOrderWriterV1) {
+    let initial: Definition = Definition { remaining: fields, writer: json_order.writer_byte(json_order.writer_empty(), 123) };
+    iterate i up_to 16 carrying state: Definition = initial {
+        next state = definition_step(state, selector, document);
+    }
+    return state.writer;
 }
 
 fn project_check(fields: json_order.JsonValueV1, request: FamilyCheckManifestRequestV1, document: json_order.JsonTokenDocumentV1) -> (result: ManifestProjectionV1) {
@@ -654,8 +775,7 @@ fn project_check(fields: json_order.JsonValueV1, request: FamilyCheckManifestReq
         && runner.valid && same_text(runner.bytes, runner_value())
         && selector_field.found && selector.supported && surface_valid;
     if !valid { return empty_projection(); }
-    let writer: json_order.JsonOrderWriterV1 = write_check_definition(
-        json_order.writer_empty(), identity, contract, runner, surface, surface_field.found, selector);
+    let writer: json_order.JsonOrderWriterV1 = write_check_definition(fields, selector, document);
     if !writer.ok || writer.length == 0 { return empty_projection(); }
     return ManifestProjectionV1 {
         supported: true,

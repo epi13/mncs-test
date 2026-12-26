@@ -5,7 +5,7 @@
   "module": "mncs.test.family_manifest",
   "entry_function": "run",
   "profile": "0.19",
-  "interface_identity": "392367ab74eb67184f76984a1c3c808ed746af33e98067568e1dcb3c11a0f393",
+  "interface_identity": "432e905a8a76cc73afd6ca3062f918b20d80439c6eac81bc37233b388bde628a",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

@@ -87,7 +87,6 @@ REPLAY_SCHEMA_REQUEST_SCHEMA = "mncs.test.replay-view-request/1"
 REPLAY_SCHEMA_RESULT_SCHEMA = "mncs.test.replay-view/1"
 FAMILY_CHECK_MANIFEST_NATIVE_REQUEST_SCHEMA = "mncs.test.family-manifest-input/1"
 FAMILY_CHECK_MANIFEST_NATIVE_RESULT_SCHEMA = "mncs.test.family-check-manifest/2"
-FAMILY_CHECK_MANIFEST_NATIVE_MAX_BYTES = 65_536
 PUBLIC_RESULT_JSON_INPUT_CHUNK_BYTES = 1024
 PUBLIC_RESULT_JSON_INPUT_MAX_CHUNKS = 64
 PUBLIC_RESULT_JSON_WINDOW_BYTES = 4096
@@ -6755,76 +6754,6 @@ def _native_family_check_response_payload(
     )
 
 
-def load_family_check(
-    path: Path,
-    *,
-    check_identity: str,
-    contract_identity: str,
-    repository_id: str,
-) -> dict[str, Any]:
-    try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ManifestError(f"cannot read family verification checks: {error}") from error
-    if not isinstance(document, dict) or document.get("schema_version") != "commons.mncs.family-verification-checks/v1":
-        raise ManifestError("family verification checks have an unsupported schema")
-    if document.get("repository_id") != repository_id:
-        raise ManifestError("family verification checks repository_id does not match the runner")
-    checks = document.get("checks")
-    if not isinstance(checks, list):
-        raise ManifestError("family verification checks must be an array")
-    matches = [item for item in checks if isinstance(item, dict) and item.get("identity") == check_identity]
-    if len(matches) != 1:
-        raise ManifestError(f"family check identity is not unique in the repository manifest: {check_identity}")
-    check = dict(matches[0])
-    if check.get("contract_identity") != contract_identity:
-        raise ManifestError("family check contract identity does not match the request")
-    if check.get("runner") != "mncs-test":
-        raise ManifestError(f"family check {check_identity} is not owned by the mncs-test runner")
-    for forbidden in ("command", "commands", "shell", "script", "argv", "executable"):
-        if forbidden in check:
-            raise ManifestError(f"family check cannot carry executable field {forbidden!r}")
-    selector = check.get("selector")
-    if not isinstance(selector, dict):
-        raise ManifestError("mncs-test family checks require a selector")
-    unknown_selector_fields = set(selector) - {"manifest", "inventory_identity", "test_identities"}
-    if unknown_selector_fields:
-        raise ManifestError(
-            "mncs-test family check selector contains unsupported fields: "
-            + ", ".join(sorted(unknown_selector_fields))
-        )
-    manifest = selector.get("manifest")
-    inventory_identity = selector.get("inventory_identity")
-    identities = selector.get("test_identities")
-    if (
-        not isinstance(manifest, str)
-        or not manifest
-        or len(manifest) > FAMILY_CHECK_MAX_SELECTOR_LENGTH
-        or Path(manifest).is_absolute()
-        or "\\" in manifest
-        or ".." in Path(manifest).parts
-        or not isinstance(inventory_identity, str)
-        or not SHA256_HEX.fullmatch(inventory_identity)
-        or not isinstance(identities, list)
-        or not identities
-        or len(identities) > 256
-        or not all(
-            isinstance(item, str)
-            and bool(item)
-            and len(item) <= FAMILY_CHECK_MAX_TEST_IDENTITY_LENGTH
-            for item in identities
-        )
-        or len(set(identities)) != len(identities)
-    ):
-        raise ManifestError("mncs-test family check selector is invalid")
-    check["selector"] = {
-        "manifest": manifest,
-        "inventory_identity": inventory_identity,
-        "test_identities": sorted(identities),
-    }
-    return check
-
-
 def _native_family_check_manifest_projection(
     path: Path,
     *,
@@ -6834,24 +6763,12 @@ def _native_family_check_manifest_projection(
     mncs: str,
     cwd: Path,
     environment: dict[str, str],
-) -> dict[str, Any] | None:
-    """Select one bounded family-check definition without a Python value tree."""
+) -> dict[str, Any]:
+    """Only a supported native projection authorizes a family check."""
     try:
-        document = path.read_bytes()
-    except OSError:
-        return None
-    if len(document) > FAMILY_CHECK_MANIFEST_NATIVE_MAX_BYTES:
-        return None
-    for value in (check_identity, contract_identity, repository_id):
-        try:
-            if len(value.encode("utf-8")) > 512:
-                return None
-        except UnicodeEncodeError:
-            return None
-    try:
-        raw = document.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
+        raw = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ManifestError(f"cannot read family verification checks: {error}") from error
     native_request = {
         "schema_version": FAMILY_CHECK_MANIFEST_NATIVE_REQUEST_SCHEMA,
         "document": raw,
@@ -6870,8 +6787,8 @@ def _native_family_check_manifest_projection(
             environment=environment,
             step_budget=8_000_000,
         )
-    except (NativeInputBoundError, NativeBudgetExhaustedError):
-        return None
+    except (NativeInputBoundError, NativeBudgetExhaustedError) as error:
+        raise AdapterError(f"family manifest exceeds native limits: {error}") from error
     except NativeTransportError as error:
         raise AdapterError(f"native Test family-check manifest projection failed: {error}") from error
 
@@ -6881,7 +6798,7 @@ def _native_family_check_manifest_projection(
     ):
         raise AdapterError("native Test family-check manifest app returned malformed support metadata")
     if not response["supported"]:
-        return None
+        raise ManifestError(f"invalid or unsupported family check definition: {check_identity}")
     manifest = response.get("manifest")
     inventory_identity = response.get("inventory_identity")
     test_identities = response.get("test_identities")
@@ -6890,7 +6807,7 @@ def _native_family_check_manifest_projection(
     if (
         not isinstance(manifest, str)
         or not manifest
-        or len(manifest.encode("utf-8")) > 512
+        or len(manifest.encode("utf-8")) > FAMILY_CHECK_MAX_SELECTOR_LENGTH
         or not isinstance(inventory_identity, str)
         or not SHA256_HEX.fullmatch(inventory_identity)
         or not isinstance(test_identities, list)
@@ -6957,24 +6874,9 @@ def run_family_check(args: argparse.Namespace) -> int:
             cwd=cwd,
             environment=check_result_environment,
         )
-        if native_check is None:
-            check = load_family_check(
-                checks_path,
-                check_identity=request["check_identity"],
-                contract_identity=request["contract_identity"],
-                repository_id=args.repository_id,
-            )
-            selector = check["selector"]
-            check_definition_identity: str | None = None
-            expected_identity_digest: str | None = None
-        else:
-            selector = {
-                "manifest": native_check["manifest"],
-                "inventory_identity": native_check["inventory_identity"],
-                "test_identities": native_check["test_identities"],
-            }
-            check_definition_identity = native_check["check_definition_identity"]
-            expected_identity_digest = native_check["test_identities_digest"]
+        selector = native_check
+        check_definition_identity = native_check["check_definition_identity"]
+        expected_identity_digest = native_check["test_identities_digest"]
         manifest_path = resolve_path(selector["manifest"], checks_path.parent, must_exist=True)
         with tempfile.TemporaryDirectory(prefix="mncs-family-check-") as directory:
             root = Path(directory)
@@ -7033,9 +6935,7 @@ def run_family_check(args: argparse.Namespace) -> int:
         native_json_response = _native_check_result_json_response(
             result_document_bytes,
             check_document=check_document_bytes,
-            expected_test_identities=(
-                selector["test_identities"] if expected_identity_digest is None else None
-            ),
+            expected_test_identities=None,
             expected_test_identities_digest=expected_identity_digest,
             expected_inventory_identity=selector.get("inventory_identity"),
             result_digest=result_digest,
@@ -7179,8 +7079,6 @@ def run_family_check(args: argparse.Namespace) -> int:
                 environment=check_result_environment,
                 native_document=native_check_result_document,
             )
-        if check_definition_identity is None:
-            check_definition_identity = sha256_bytes(compact_json(check).encode())
         family_binding = {
             key: request[key]
             for key in (
