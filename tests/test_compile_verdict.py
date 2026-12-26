@@ -80,105 +80,24 @@ def _document_verdict(
     )
 
 
-def _reference_verdict(
-    actual: list[str],
-    expected: list[str],
-    *,
-    compiler_exit_code: int,
-    compiler_result_is_object: bool,
-    valid_field_present: bool,
-    valid_field_is_true: bool,
-    expects_failure: bool,
-) -> str:
-    """Keep the compile-only contract independent from the native implementation."""
-    compiled = (
-        compiler_exit_code == 0
-        and compiler_result_is_object
-        and (not valid_field_present or valid_field_is_true)
-    )
-    if expects_failure:
-        if compiled:
-            return "compile_expectation_mismatch"
-        matched = (
-            bool(actual)
-            if not expected
-            else all(any(code.startswith(prefix) for code in actual) for prefix in expected)
-        )
-        return "expected_failure" if matched else "diagnostic_mismatch"
-    return "compile_pass" if compiled else "compile_failure"
-
-
-def test_native_compile_verdict_matches_independent_contract() -> None:
-    cases = [
-        (["MNE041", "MNE122"], ["MNE04", "MNE1"], 1, True, True, False, True),
-        (["MNE041"], ["MNE04", "MNE1"], 1, True, True, False, True),
-        (["MNE041"], ["MNE999"], 1, True, True, False, True),
-        (["MNE041"], ["MNE041"], 1, True, True, False, True),
-        (["MNE041"], [], 1, True, True, False, True),
-        ([], [], 1, True, True, False, True),
-        ([], [], 0, True, True, True, True),
-        ([], [], 0, True, False, False, False),
-        ([], [], 0, False, False, False, False),
-    ]
-    for actual, expected, exit_code, is_object, valid_present, valid_true, expects_failure in cases:
-        kwargs = {
-            "compiler_exit_code": exit_code,
-            "compiler_result_is_object": is_object,
-            "valid_field_present": valid_present,
-            "valid_field_is_true": valid_true,
-            "expects_failure": expects_failure,
-        }
-        assert _verdict(actual, expected, **kwargs) == _reference_verdict(
-            actual,
-            expected,
-            **kwargs,
-        )
-
-
-def _reference_document_verdict(
-    document: bytes,
-    expected: list[str],
-    *,
-    compiler_exit_code: int,
-    expects_failure: bool,
-) -> str:
-    decoded = json.loads(document)
-    if isinstance(decoded, list):
-        diagnostics = [item for item in decoded if isinstance(item, dict)]
-    elif isinstance(decoded, dict):
-        items = decoded.get("errors")
-        if not isinstance(items, list):
-            items = decoded.get("diagnostics")
-        diagnostics = [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
-    else:
-        diagnostics = []
-    actual = [str(item.get("code", "")) for item in diagnostics]
-    return _reference_verdict(
-        actual,
-        expected,
-        compiler_exit_code=compiler_exit_code,
-        compiler_result_is_object=isinstance(decoded, dict),
-        valid_field_present=isinstance(decoded, dict) and "valid" in decoded,
-        valid_field_is_true=isinstance(decoded, dict) and decoded.get("valid") is True,
-        expects_failure=expects_failure,
-    )
-
-
+# The decision matrix and diagnostic accumulation live in compile_contracts.mncs.
+# Here the fixed expectations check the external JSON transport.
 @pytest.mark.parametrize(
-    ("document", "expected", "exit_code", "expects_failure"),
+    ("document", "expected", "exit_code", "expects_failure", "verdict"),
     [
-        (b'[{"code":"MNE041"},null,{"code":"MNE122"}]', ["MNE04", "MNE1"], 2, True),
+        (b'[{"code":"MNE041"},null,{"code":"MNE122"}]', ["MNE04", "MNE1"], 2, True, "expected_failure"),
         (
             b'{"valid":false,"errors":[{"code":"MNE\\u0031"}],"diagnostics":[{"code":"wrong"}]}',
             ["MNE1"],
             2,
             True,
+            "expected_failure",
         ),
-        (b'{"valid":false,"errors":7,"diagnostics":[{"code":"MNE041"}]}', ["MNE04"], 2, True),
-        (b'{"valid":true,"errors":[]}', ["MNE"], 0, True),
-        (b'{"valid":false,"errors":[]}', [], 2, True),
-        (b'{"valid":true}', [], 0, False),
-        (b'[{"code":"MNE041"}]', [], 2, True),
+        (b'{"valid":false,"errors":7,"diagnostics":[{"code":"MNE041"}]}', ["MNE04"], 2, True, "expected_failure"),
+        (b'{"valid":true,"errors":[]}', ["MNE"], 0, True, "compile_expectation_mismatch"),
+        (b'{"valid":false,"errors":[]}', [], 2, True, "diagnostic_mismatch"),
+        (b'{"valid":true}', [], 0, False, "compile_pass"),
+        (b'[{"code":"MNE041"}]', [], 2, True, "expected_failure"),
     ],
 )
 def test_native_diagnostic_document_verdict_matches_independent_json_expectations(
@@ -186,6 +105,7 @@ def test_native_diagnostic_document_verdict_matches_independent_json_expectation
     expected: list[str],
     exit_code: int,
     expects_failure: bool,
+    verdict: str,
 ) -> None:
     actual = _document_verdict(
         document,
@@ -194,13 +114,7 @@ def test_native_diagnostic_document_verdict_matches_independent_json_expectation
         expects_failure=expects_failure,
     )
 
-    assert actual is not None
-    assert actual == _reference_document_verdict(
-        document,
-        expected,
-        compiler_exit_code=exit_code,
-        expects_failure=expects_failure,
-    )
+    assert actual == verdict
 
 
 def test_native_diagnostic_result_exposes_code_json_to_the_test_consumer() -> None:

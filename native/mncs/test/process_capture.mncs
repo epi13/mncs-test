@@ -1,0 +1,69 @@
+mncs 0.19;
+module mncs.test.process_capture.v1;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+// The child exit code remains separate from observation completeness.
+// An incomplete run must never become a successful suite verdict.
+record TestCapture {
+    schema_version: [byte; up_to 64],
+    complete: bool,
+    stdout_bytes: u64,
+    stderr_bytes: u64,
+    observation: ProcessCapture
+}
+
+fn schema() -> (result: [byte; up_to 64]) {
+    return [109,110,99,115,46,116,101,115,116,45,99,97,112,116,117,114,101,47,49];
+}
+
+fn describe(value: ProcessCapture) -> (result: TestCapture) {
+    return TestCapture {
+        schema_version: schema(),
+        complete: value.has_exit_code && !(value.timed_out) && !(value.stdout_truncated) && !(value.stderr_truncated),
+        stdout_bytes: proc.captured_length(value.stdout), stderr_bytes: proc.captured_length(value.stderr),
+        observation: value
+    };
+}
+
+fn exit_for(report: TestCapture) -> (result: i64) {
+    if !(report.complete) { return 3; }
+    let value: ProcessCapture = report.observation;
+    if value.exit_code == 0 && value.success && report.stdout_bytes > 0 { return 0; }
+    if value.exit_code == 1 || value.exit_code == 2 { return value.exit_code; }
+    return 3;
+}
+
+// Arguments are the granted compiler, suite source, Test library, Stdlib
+// library and a fresh structured output path. No shell or inherited env.
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_process
+    capability test_artifact
+    effect process_run authorized_by test_process
+    effect structured_write authorized_by test_artifact
+{
+    if !(app.context_is_bounded(context)) || context.argv_count != 5 {
+        return app.failure([97,114,103,118], 2);
+    }
+    let args: [[byte; up_to 1024]; up_to 256] = context.argv;
+    let verb: [byte; up_to 1024] = [116,101,115,116];
+    let library: [byte; up_to 1024] = [45,45,108,105,98,114,97,114,121];
+    let format: [byte; up_to 1024] = [45,45,102,111,114,109,97,116];
+    let json: [byte; up_to 1024] = [106,115,111,110];
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    let request: ProcessRequest = ProcessRequest {
+        program: args[0], argv: [verb, args[1], library, args[2], library, args[3], format, json], argv_count: 8,
+        current_dir: context.current_dir, environment: [], environment_count: 0, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4194304, stderr_limit: 4194304, deadline_ms: 60000
+    };
+    let captured: ProcessCapture = process_run(request);
+    let report: TestCapture = describe(captured);
+    let written: u64 = structured_write(args[4], schema(), report);
+    if written == 0 { return app.failure([119,114,105,116,101], 3); }
+    let code: i64 = exit_for(report);
+    if code == 0 { return app.success([]); }
+    return app.failure([116,101,115,116], code);
+}

@@ -12,9 +12,9 @@
   "minimal_reproducer": "bin/mncs-test gen9 pressures/nested_identity_views.mncs",
   "desired_direction": "Emit nested bounded sequences with both lengths intact and identify the source field in refusal diagnostics.",
   "severity": "major",
-  "status": "open",
-  "disposition": "documented_with_reproducer",
-  "workaround": "Keep both suites mandatory on the Language release toolchain. Report Gen 9 as incomplete.",
+  "status": "resolved",
+  "disposition": "resolved_in_gen10",
+  "workaround": "Select MNCS_COMPILER_GENERATION=10 for the reproducer and both suites. Gen 9 remains incomplete. No WASM resolution is implied.",
   "relevant_files": ["native/mncs/test/provider_protocol/v1.mncs", "native/mncs/test/obligation_selection.mncs"],
   "relevant_tests": ["pressures/nested_identity_views.mncs", "tests/provider_receipts.mncs", "tests/selection_contracts.mncs"]
 }

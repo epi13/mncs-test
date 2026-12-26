@@ -1,0 +1,48 @@
+mncs 0.18;
+module tests.summary_contracts;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.test.result_summary_v1 as summary;
+use mncs.test.execution_adjudication_v1 as labels;
+
+fn row(verdict: [byte; up_to 64], status: [byte; up_to 64], failure: [byte; up_to 64],
+       assertions: u64, failures: u64) -> (result: TestSummaryEntryV1) {
+    return TestSummaryEntryV1 { verdict: verdict, status: status, failure_class: failure,
+        assertions: assertions, failures: failures };
+}
+
+fn totals(rows: [TestSummaryEntryV1; up_to 256]) -> (result: TestSummaryTotalsV1) {
+    let request: TestSummaryRequestV1 = TestSummaryRequestV1 {
+        schema_version: summary.request_schema(), test_count: rows.len, tests: rows
+    };
+    let response: TestSummaryResultV1 = summary.result_for(summary.build_summary(request));
+    return response.summary;
+}
+
+test mixed_results() -> (result: TestResult) {
+    let good: TestSummaryEntryV1 = row(labels.text_pass(), labels.text_passed(), [], 2, 0);
+    let bad: TestSummaryEntryV1 = row(labels.text_fail(), labels.text_failed(), labels.text_assertion(), 3, 1);
+    let skipped: TestSummaryEntryV1 = row(labels.text_pass(), labels.text_skipped(), [], 0, 0);
+    let unknown: TestSummaryEntryV1 = row(labels.text_unknown(), labels.text_unsupported(), labels.text_unsupported(), 0, 0);
+    let expected: TestSummaryEntryV1 = row(labels.text_pass(), labels.text_expected_failure(), labels.text_runtime_failure(), 0, 0);
+    let diagnostic: TestSummaryEntryV1 = row(labels.text_fail(), labels.text_failed(),
+        [100,105,97,103,110,111,115,116,105,99,95,109,105,115,109,97,116,99,104], 0, 0);
+    let missing: TestSummaryEntryV1 = row(labels.text_fail(), labels.text_failed(), labels.text_malformed_test_declaration(), 0, 0);
+    let other: TestSummaryEntryV1 = row(labels.text_fail(), labels.text_failed(),
+        [117,110,109,97,112,112,101,100,95,102,97,105,108,117,114,101], 0, 0);
+    let result: TestSummaryTotalsV1 = totals([good, bad, skipped, unknown, expected, diagnostic, missing, other]);
+    return from_assertion(equals_bool(true, result.total == 8 && result.passed == 2 && result.failed == 4
+        && result.skipped == 1 && result.unsupported == 1 && result.assertion_failures == 1
+        && result.setup_failures == 0 && result.compile_failures == 1 && result.runtime_failures == 1
+        && result.timeout_failures == 0 && result.infrastructure_failures == 1
+        && result.assertion_count == 5 && result.failure_count == 1, 11201));
+}
+
+test empty_summary() -> (result: TestResult) {
+    let result: TestSummaryTotalsV1 = totals([]);
+    return from_assertion(equals_bool(true, result.total == 0 && result.passed == 0 && result.failed == 0
+        && result.skipped == 0 && result.unsupported == 0 && result.assertion_failures == 0
+        && result.setup_failures == 0 && result.compile_failures == 0 && result.runtime_failures == 0
+        && result.timeout_failures == 0 && result.infrastructure_failures == 0
+        && result.assertion_count == 0 && result.failure_count == 0, 11202));
+}

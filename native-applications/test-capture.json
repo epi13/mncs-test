@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.capture",
+  "source": "../native/mncs/test/process_capture.mncs",
+  "module": "mncs.test.process_capture.v1",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "e4a384c3c49eb9359a7456096ea2feb008e0d2ef0aaa9d0350628d2a21c307d4",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["test_process", "test_artifact"]
+}

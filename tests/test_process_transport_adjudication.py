@@ -102,64 +102,18 @@ def _execution_case(status: str = "runtime_failure") -> dict[str, object]:
     }
 
 
-def _previous_host_contract(case: dict[str, bool]) -> dict[str, object]:
-    if case["process_start_failed"]:
-        return {
-            "decision": "start_failure",
-            "failure_class": "infrastructure_failure",
-            "terminal": True,
-        }
-    if case["timed_out"]:
-        return {"decision": "timeout", "failure_class": "timeout", "terminal": True}
-    if case["structured_result_present"]:
-        return {"decision": "continue", "failure_class": "", "terminal": False}
-    if case["nonzero_exit"] and case["diagnostics_present"]:
-        return {
-            "decision": "compile_failure",
-            "failure_class": "compile_failure",
-            "terminal": True,
-        }
-    return {
-        "decision": "malformed_result",
-        "failure_class": "infrastructure_failure",
-        "terminal": True,
-    }
-
-
-def test_native_transport_policy_matches_prior_execution_contract(tmp_path: Path) -> None:
-    cases = [
-        _case(process_start_failed=True),
-        _case(process_start_failed=True, timed_out=True),
-        _case(timed_out=True, structured_result_present=True),
-        _case(nonzero_exit=True, diagnostics_present=True),
-        _case(nonzero_exit=True),
-        _case(diagnostics_present=True),
-        _case(structured_result_present=True),
-    ]
-
-    for case in cases:
+def test_structured_transport_round_trip(tmp_path: Path) -> None:
+    # process_contracts.mncs exercises all 32 flag combinations.
+    for case in (_case(timed_out=True), _case(structured_result_present=True)):
         result = run_process_transport_adjudication(
-            case,
-            _execution_case(),
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_environment(),
+            case, _execution_case(), mncs=str(MNCS), cwd=tmp_path, environment=_environment()
         )
-        assert {
-            "decision": result["decision"],
-            "failure_class": result["failure_class"],
-            "terminal": result["terminal"],
-        } == _previous_host_contract(case)
-        if result["decision"] == "continue":
-            assert result["execution"] == {
-                "decision": "runtime_failure",
-                "status": "failed",
-                "verdict": "FAIL",
-                "failure_class": "runtime_failure",
-                "expected_failure": False,
-            }
-        else:
+        if case["timed_out"]:
             assert result["execution"] is None
+            assert result["terminal"] is True
+        else:
+            assert result["execution"]["decision"] == "runtime_failure"
+            assert result["terminal"] is False
 
 
 def test_native_transport_policy_rejects_non_boolean_observations(tmp_path: Path) -> None:

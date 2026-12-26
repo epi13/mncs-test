@@ -44,78 +44,14 @@ def _environment() -> dict[str, str]:
     return environment
 
 
-def _case(
-    status: str,
-    *,
-    expected: str = "",
-    suite: bool = False,
-    verdict: str = "",
-    failure: str = "",
-) -> dict[str, object]:
-    return {
-        "execution_status": status,
-        "expected_status": expected,
-        "suite": suite,
-        "native_result_present": bool(verdict),
-        "native_verdict": verdict,
-        "native_failure_class": failure,
-    }
-
-
-def test_native_adjudicator_matches_independent_execution_contract(tmp_path: Path) -> None:
-    cases = [
-        _case("returned", verdict="PASS", failure="none"),
-        _case("returned", verdict="SKIP", failure="none"),
-        _case("returned", verdict="UNSUPPORTED", failure="unsupported"),
-        _case("returned", verdict="FAIL", failure="assertion"),
-        _case("returned", expected="runtime_failure", verdict="PASS", failure="none"),
-        _case("runtime_failure", expected="runtime_failure"),
-        _case("runtime_failure"),
-        _case("unsupported", expected="runtime_failure"),
-        _case("budget_exhausted"),
-        _case("invalid_request", expected="invalid_request"),
-        _case("invalid_request"),
-        _case("new-runtime-state"),
-        _case("returned"),
-        _case("returned", suite=True, verdict="PASS"),
-        _case("returned", suite=True, verdict="FAIL"),
-        _case("returned", suite=True, verdict="UNSUPPORTED"),
-        _case("returned", expected="returned", verdict="PASS", failure="none"),
-        _case("returned", expected="runtime_failure", verdict="FAIL", failure="assertion"),
-        _case("returned", expected="runtime_failure", verdict="SKIP", failure="none"),
-        _case("returned", expected="runtime_failure", verdict="UNSUPPORTED", failure="unsupported"),
-    ]
-    expected = [
-        {"decision": "success", "status": "passed", "verdict": "PASS", "failure_class": "", "expected_failure": False},
-        {"decision": "skip", "status": "skipped", "verdict": "PASS", "failure_class": "", "expected_failure": False},
-        {"decision": "unsupported_returned", "status": "unsupported", "verdict": "UNKNOWN", "failure_class": "unsupported", "expected_failure": False},
-        {"decision": "assertion_failure", "status": "failed", "verdict": "FAIL", "failure_class": "assertion", "expected_failure": False},
-        {"decision": "expectation_mismatch", "status": "failed", "verdict": "FAIL", "failure_class": "expectation_mismatch", "expected_failure": False},
-        {"decision": "expected_failure", "status": "expected_failure", "verdict": "PASS", "failure_class": "runtime_failure", "expected_failure": True},
-        {"decision": "runtime_failure", "status": "failed", "verdict": "FAIL", "failure_class": "runtime_failure", "expected_failure": False},
-        {"decision": "unsupported_execution", "status": "unsupported", "verdict": "UNKNOWN", "failure_class": "unsupported", "expected_failure": False},
-        {"decision": "timeout", "status": "failed", "verdict": "FAIL", "failure_class": "timeout", "expected_failure": False},
-        {"decision": "expected_failure", "status": "expected_failure", "verdict": "PASS", "failure_class": "invalid_request", "expected_failure": True},
-        {"decision": "invalid_request", "status": "failed", "verdict": "FAIL", "failure_class": "malformed_test_declaration", "expected_failure": False},
-        {"decision": "unknown_status", "status": "failed", "verdict": "FAIL", "failure_class": "infrastructure_failure", "expected_failure": False},
-        {"decision": "malformed_result", "status": "failed", "verdict": "FAIL", "failure_class": "malformed_test_result", "expected_failure": False},
-        {"decision": "suite_result", "status": "passed", "verdict": "PASS", "failure_class": "", "expected_failure": False},
-        {"decision": "suite_result", "status": "returned", "verdict": "FAIL", "failure_class": "", "expected_failure": False},
-        {"decision": "suite_result", "status": "returned", "verdict": "UNKNOWN", "failure_class": "", "expected_failure": False},
-        {"decision": "success", "status": "passed", "verdict": "PASS", "failure_class": "", "expected_failure": False},
-        {"decision": "assertion_failure", "status": "failed", "verdict": "FAIL", "failure_class": "assertion", "expected_failure": False},
-        {"decision": "expectation_mismatch", "status": "failed", "verdict": "FAIL", "failure_class": "expectation_mismatch", "expected_failure": False},
-        {"decision": "expectation_mismatch", "status": "failed", "verdict": "FAIL", "failure_class": "expectation_mismatch", "expected_failure": False},
-    ]
-
+def test_execution_transport_round_trip(tmp_path: Path) -> None:
+    # The complete decision matrix lives in execution_contracts.mncs.
+    observation = dict(execution_status="returned", expected_status="", suite=False,
+                       native_result_present=True, native_verdict="PASS", native_failure_class="none")
     outcomes = run_execution_adjudication(
-        cases,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
+        [observation], mncs=str(MNCS), cwd=tmp_path, environment=_environment()
     )
-
-    assert outcomes == expected
+    assert [result["decision"] for result in outcomes] == ["success"]
 
 
 def test_empty_batch_is_a_real_native_result(tmp_path: Path) -> None:

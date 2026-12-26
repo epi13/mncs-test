@@ -1,0 +1,41 @@
+mncs 0.19;
+module tests.capture_contracts;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.std.process.v1 as proc;
+use mncs.test.process_capture.v1 as capture;
+
+fn observed() -> (result: ProcessCapture) {
+    let page: [byte; up_to 4096] = [65; 4096];
+    let tail: [byte; up_to 4096] = [0, 255];
+    return ProcessCapture { has_exit_code: true, exit_code: 0, success: true, timed_out: false,
+        stdout: [page, tail], stderr: [tail], stdout_truncated: false, stderr_truncated: false, duration_ms: 1 };
+}
+
+test preserve_page_boundaries() -> (result: TestResult) {
+    let report: TestCapture = capture.describe(observed());
+    return from_assertion(equals_bool(true, report.complete && report.stdout_bytes == 4098
+        && report.stderr_bytes == 2 && capture.exit_for(report) == 0, 11301));
+}
+
+fn incomplete(value: ProcessCapture) -> (result: bool) {
+    let report: TestCapture = capture.describe(value);
+    return !(report.complete) && capture.exit_for(report) == 3;
+}
+
+test refusal_overrides_exit() -> (result: TestResult) {
+    let ok: ProcessCapture = observed();
+    return from_assertion(equals_bool(true, incomplete(ProcessCapture { ..ok, stdout_truncated: true })
+        && incomplete(ProcessCapture { ..ok, stderr_truncated: true })
+        && incomplete(ProcessCapture { ..ok, has_exit_code: false })
+        && incomplete(ProcessCapture { ..ok, timed_out: true, exit_code: 1 }), 11302));
+}
+
+test no_false_pass() -> (result: TestResult) {
+    let ok: ProcessCapture = observed();
+    let empty: TestCapture = capture.describe(ProcessCapture { ..ok, stdout: [] });
+    let unknown: TestCapture = capture.describe(ProcessCapture { ..ok, success: false });
+    let failed: TestCapture = capture.describe(ProcessCapture { ..ok, success: false, exit_code: 1 });
+    return from_assertion(equals_bool(true, capture.exit_for(empty) == 3 && capture.exit_for(unknown) == 3
+        && capture.exit_for(failed) == 1, 11303));
+}

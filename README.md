@@ -12,8 +12,8 @@ durable test evidence and may be regenerated.
 
 ## Native verification
 
-Run all six commands under Project entry from the repository root.
-They exercise 45 declarations, including the self-suite's intentional
+Run all eleven commands under Project entry from the repository root.
+They exercise 75 declarations, including the self-suite's intentional
 skip. Each command retains its own native result in `.mncs/`.
 The project manifest also retains the Python integration checks for
 launchers, the compatibility API and cross-process evidence.
@@ -26,8 +26,28 @@ bin/mncs-test gen9 --dependency native/mncs/test/gen9_plan.mncs \
   tests/runner_policy.mncs tests/gen9_contracts.mncs
 ```
 
-The [Gen 10 handoff](pressures/gen10.md) lists the other two suites,
-their compiler reproducer and the remaining host dependencies.
+See the [Gen 10 validation guide](pressures/gen10.md) for the other
+suites, compiler requirements and remaining host dependencies.
+
+## Capturing a native test run
+
+The capture application runs a single suite with the explicitly granted
+compiler. Supply a fresh relative path for the result. This route requires
+the paged process ABI in Language and Stdlib and a working process provider.
+
+```bash
+mncs=$(realpath ../mncs-language/target/release/mncs)
+"$mncs" run-app native-applications/test-capture.json \
+  --grant-process test_process="$mncs" --grant-structured test_artifact \
+  -- "$mncs" tests/self_suite.mncs native ../mncs-stdlib/library self-report.json
+```
+
+The report preserves the child exit status, both streams in 4096-byte
+pages, byte counts, timeout and truncation. The child has a 60-second
+deadline and a 4 MiB budget per stream. The application returns 3 for
+missing status, timeout, truncation, failed publication, or an unconfirmed
+or empty success. A complete capture may contain a failing result.
+Read the child report for the verdict.
 
 ## Gen 9 declaration runner
 
@@ -90,6 +110,26 @@ Native testing, verification, and conformance framework for MNCS and the broader
 
 ```bash
 ../mncs-language/target/release/mncs test tests/selection_contracts.mncs --library native --library ../mncs-stdlib/library --library ../MNCS-Commons/src/mncs_commons/mesh/mncs --result .mncs/selection_contracts.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/execution_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/execution_contracts.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/process_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/process_contracts.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/summary_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/summary_contracts.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/compile_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/compile_contracts.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/capture_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/capture_contracts.json --format json
 ```
 
 Declared capabilities (declarations do not establish execution health):

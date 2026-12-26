@@ -149,11 +149,16 @@
     "../mncs-language/target/release/mncs test tests/runner_policy.mncs --library native --library ../mncs-stdlib/library --result .mncs/runner_policy.json --format json",
     "../mncs-language/target/release/mncs test tests/gen9_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/gen9_contracts.json --format json",
     "../mncs-language/target/release/mncs test tests/provider_receipts.mncs --library native --library ../mncs-stdlib/library --result .mncs/provider_receipts.json --format json",
-    "../mncs-language/target/release/mncs test tests/selection_contracts.mncs --library native --library ../mncs-stdlib/library --library ../MNCS-Commons/src/mncs_commons/mesh/mncs --result .mncs/selection_contracts.json --format json"
+    "../mncs-language/target/release/mncs test tests/selection_contracts.mncs --library native --library ../mncs-stdlib/library --library ../MNCS-Commons/src/mncs_commons/mesh/mncs --result .mncs/selection_contracts.json --format json",
+    "../mncs-language/target/release/mncs test tests/execution_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/execution_contracts.json --format json",
+    "../mncs-language/target/release/mncs test tests/process_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/process_contracts.json --format json",
+    "../mncs-language/target/release/mncs test tests/summary_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/summary_contracts.json --format json",
+    "../mncs-language/target/release/mncs test tests/compile_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/compile_contracts.json --format json",
+    "../mncs-language/target/release/mncs test tests/capture_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/capture_contracts.json --format json"
   ],
   "purpose": "Native testing, verification, and conformance framework for MNCS and the broader project family: language-owned test declarations executed through the compiler-owned mncs test entrypoint, with native mncs.test.* modules owning assertion, suite, runner-policy, property, and snapshot semantics.",
   "repository": "mncs-test",
   "schema_version": "mncs.project-view/1",
-  "source_identity": "sha256:2ea13085821a595e3c50ee45e8f5ea821045f88cc8a559ded6942fed039eee6a",
+  "source_identity": "sha256:d848aa911373312a8e1ee4b4e28bdee6476e8a3a3d6462c20514812bfa3bdbf1",
   "structure": {}
 }

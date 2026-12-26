@@ -1,0 +1,60 @@
+mncs 0.18;
+module tests.compile_contracts;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.test.compile_verdict_v1 as policy;
+
+fn code(bytes: [byte; up_to 512]) -> (result: DiagnosticCodeV1) {
+    return DiagnosticCodeV1 { value: bytes };
+}
+
+fn request(actual: [DiagnosticCodeV1; up_to 32], expected: [DiagnosticCodeV1; up_to 16]) -> (result: CompileVerdictRequestV1) {
+    return CompileVerdictRequestV1 {
+        schema_version: policy.request_schema(), compiler_exit_code: 1, compiler_result_is_object: true,
+        valid_field_present: true, valid_field_is_true: false, expects_failure: true,
+        actual: actual, actual_count: actual.len, expected: expected, expected_count: expected.len,
+        matched_before: [false; 16], all_expected_before: true, diagnostics_seen_before: false
+    };
+}
+
+fn matches(value: CompileVerdictRequestV1, expected: [byte; up_to 64]) -> (result: bool) {
+    let response: CompileVerdictResultV1 = policy.evaluate(value);
+    return policy.same_bytes(response.verdict, expected) && response.expected_count == value.expected_count;
+}
+
+test all_diagnostic_prefixes_are_required() -> (result: TestResult) {
+    let a: DiagnosticCodeV1 = code([77,78,69,48,52,49]);
+    let b: DiagnosticCodeV1 = code([77,78,69,49,50,50]);
+    let p: DiagnosticCodeV1 = code([77,78,69,48,52]);
+    let q: DiagnosticCodeV1 = code([77,78,69,49]);
+    let absent: DiagnosticCodeV1 = code([77,78,69,57,57,57]);
+    let hit: [byte; up_to 64] = policy.verdict_expected_failure();
+    let miss: [byte; up_to 64] = policy.verdict_diagnostic_mismatch();
+    return from_assertion(equals_bool(true, matches(request([a, b], [p, q]), hit)
+        && matches(request([a], [p, q]), miss) && matches(request([a], [absent]), miss)
+        && matches(request([a], [a]), hit) && matches(request([a], []), hit)
+        && matches(request([], []), miss), 11401));
+}
+
+test compiler_status_requires_a_valid_document() -> (result: TestResult) {
+    let seed: CompileVerdictRequestV1 = request([], []);
+    let ok: CompileVerdictRequestV1 = CompileVerdictRequestV1 { ..seed, compiler_exit_code: 0, valid_field_is_true: true };
+    let missing: CompileVerdictRequestV1 = CompileVerdictRequestV1 { ..seed, compiler_exit_code: 0, valid_field_present: false, expects_failure: false };
+    let malformed: CompileVerdictRequestV1 = CompileVerdictRequestV1 { ..missing, compiler_result_is_object: false };
+    let invalid: CompileVerdictRequestV1 = CompileVerdictRequestV1 { ..missing, valid_field_present: true };
+    return from_assertion(equals_bool(true, matches(ok, policy.verdict_compile_expectation_mismatch())
+        && matches(missing, policy.verdict_compile_pass()) && matches(malformed, policy.verdict_compile_failure())
+        && matches(invalid, policy.verdict_compile_failure()), 11402));
+}
+
+test retain_previous_diagnostics() -> (result: TestResult) {
+    let a: DiagnosticCodeV1 = code([65]);
+    let b: DiagnosticCodeV1 = code([66]);
+    let first: CompileVerdictResultV1 = policy.evaluate(request([a], [a, b]));
+    let next_page: CompileVerdictRequestV1 = request([b], [a, b]);
+    let combined: CompileVerdictRequestV1 = CompileVerdictRequestV1 {
+        ..next_page, matched_before: first.matched, diagnostics_seen_before: first.diagnostics_seen
+    };
+    return from_assertion(equals_bool(true, !(first.all_matched) && first.diagnostics_seen
+        && matches(combined, policy.verdict_expected_failure()), 11403));
+}

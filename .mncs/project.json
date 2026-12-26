@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-test",
-  "revision": 13,
+  "revision": 14,
   "manifest_location": "in-repository",
   "authority": {
     "note": "mncs-test owns testing semantics and native provider results; Python and shell remain narrow transport and differential adapters."
@@ -378,6 +378,121 @@
             "../MNCS-Commons/src/mncs_commons/mesh/mncs",
             "--result",
             ".mncs/selection_contracts.json",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-execution-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "test",
+            "tests/execution_contracts.mncs",
+            "--library",
+            "native",
+            "--library",
+            "../mncs-stdlib/library",
+            "--result",
+            ".mncs/execution_contracts.json",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-process-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "test",
+            "tests/process_contracts.mncs",
+            "--library",
+            "native",
+            "--library",
+            "../mncs-stdlib/library",
+            "--result",
+            ".mncs/process_contracts.json",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-summary-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "test",
+            "tests/summary_contracts.mncs",
+            "--library",
+            "native",
+            "--library",
+            "../mncs-stdlib/library",
+            "--result",
+            ".mncs/summary_contracts.json",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-compile-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "test",
+            "tests/compile_contracts.mncs",
+            "--library",
+            "native",
+            "--library",
+            "../mncs-stdlib/library",
+            "--result",
+            ".mncs/compile_contracts.json",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-capture-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "test",
+            "tests/capture_contracts.mncs",
+            "--library",
+            "native",
+            "--library",
+            "../mncs-stdlib/library",
+            "--result",
+            ".mncs/capture_contracts.json",
             "--format",
             "json"
           ],

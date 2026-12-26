@@ -180,7 +180,7 @@
     "tests/test_runner.py::RunnerTests::test_first_class_failing_assertion_uses_native_suite_fold",
     "tests/test_process_transport_adjudication.py::test_suite_observe_many_retains_incremental_summary_argument",
     "tests/test_process_transport_adjudication.py::test_native_suite_fold_uses_fold_many_then_incremental_observers",
-    "tests/test_result_summary.py::test_native_result_summary_matches_independent_result_contract",
+    "tests/summary_contracts.mncs::mixed_results",
     "tests/test_artifact_hashing.py::test_artifact_store_hashes_large_payloads_in_a_retained_mncs_session",
     "tests/test_artifact_hashing.py::test_artifact_store_hashes_files_above_payload_bound_natively_after_warmup",
     "tests/test_artifact_hashing.py::test_artifact_store_reports_host_fallback_above_native_file_bound",

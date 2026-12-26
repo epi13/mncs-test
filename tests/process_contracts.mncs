@@ -1,0 +1,65 @@
+mncs 0.18;
+module tests.process_contracts;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.test.execution_adjudication_v1 as execution;
+use mncs.test.process_transport_adjudication_v1 as transport;
+
+// Each bit represents one observation. Exercise all overlaps, including
+// timeout after a structured response and failure to start with diagnostics.
+fn verify(bits: u64) -> (result: bool) {
+    let start_failed: bool = bits >= 16;
+    let timed_out: bool = bits % 16 >= 8;
+    let present: bool = bits % 8 >= 4;
+    let nonzero: bool = bits % 4 >= 2;
+    let diagnostics: bool = bits % 2 == 1;
+    let event: ExecutionCaseV1 = ExecutionCaseV1 {
+        execution_status: execution.text_runtime_failure(), expected_status: [], suite: false,
+        native_result_present: false, native_verdict: [], native_failure_class: []
+    };
+    let observation: ProcessTransportCaseV1 = ProcessTransportCaseV1 {
+        process_start_failed: start_failed, timed_out: timed_out, structured_result_present: present,
+        nonzero_exit: nonzero, diagnostics_present: diagnostics, execution_case: event
+    };
+    let request: ProcessTransportRequestV1 = ProcessTransportRequestV1 {
+        schema_version: transport.request_schema(), case: observation
+    };
+    if !(transport.valid_request(request)) { return false; }
+    let response: ProcessTransportResultV1 = transport.build_result(request);
+    if !(transport.same_bytes(response.schema_version, transport.result_schema())) { return false; }
+    let terminal: bool = bits < 4 || bits >= 8;
+    if response.terminal != terminal || response.execution_outcome_present == terminal { return false; }
+    let decision: [byte; up_to 64] = response.decision;
+    let failure: [byte; up_to 64] = response.failure_class;
+    if bits < 3 {
+        return transport.same_bytes(decision, execution.text_malformed_result())
+            && transport.same_bytes(failure, execution.text_infrastructure_failure());
+    }
+    if bits == 3 {
+        let compile_failure: [byte; up_to 64] = [99,111,109,112,105,108,101,95,102,97,105,108,117,114,101];
+        return transport.same_bytes(decision, compile_failure) && transport.same_bytes(failure, compile_failure);
+    }
+    if bits < 8 {
+        let outcome: ExecutionOutcomeV1 = response.execution_outcome;
+        return transport.same_bytes(decision, [99,111,110,116,105,110,117,101]) && failure.len == 0
+            && transport.same_bytes(outcome.decision, execution.text_runtime_failure())
+            && transport.same_bytes(outcome.status, execution.text_failed())
+            && transport.same_bytes(outcome.verdict, execution.text_fail())
+            && transport.same_bytes(outcome.failure_class, execution.text_runtime_failure())
+            && !(outcome.expected_failure);
+    }
+    if bits < 16 {
+        return transport.same_bytes(decision, execution.text_timeout())
+            && transport.same_bytes(failure, execution.text_timeout());
+    }
+    return transport.same_bytes(decision, [115,116,97,114,116,95,102,97,105,108,117,114,101])
+        && transport.same_bytes(failure, execution.text_infrastructure_failure());
+}
+
+test process_precedence() -> (result: TestResult) {
+    iterate i up_to 32 carrying ok: bool = true {
+        if !(verify(i)) { return from_assertion(equals_bool(true, false, 11100 +% i)); }
+        next ok = true;
+    }
+    return from_assertion(equals_bool(true, ok, 11132));
+}

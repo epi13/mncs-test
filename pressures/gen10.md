@@ -1,4 +1,42 @@
-# Gen 10 runner handoff
+# Gen 10 runner validation
+
+The Gen 10 compiler resolves P-018. Language 8f2c934 and Stdlib 053c71f
+supply the opt-in ProcessCapture result used by the Test capture application.
+The one-shot operation exposes both bounded streams through pages.
+ProcessObservation and ProcessResult retain the existing 1024-byte window.
+The lifecycle and retained VM session work in P-001 and P-006 stays open.
+
+Run these from the Test root with the Gen 10 compiler installed. The
+runner still uses the Gen 9 transport command. The planner, test cases
+and folds run on the selected compiler.
+
+```bash
+export MNCS_COMPILER_GENERATION=10
+bin/mncs-test gen9 --dependency native/mncs/test/gen9_plan.mncs \
+  tests/self_suite.mncs tests/provider_cross_module.mncs \
+  tests/runner_policy.mncs tests/gen9_contracts.mncs
+bin/mncs-test gen9 --dependency native/mncs/test/execution_adjudication_v1.mncs \
+  --dependency native/mncs/test/process_transport_adjudication_v1.mncs \
+  --dependency native/mncs/test/result_summary_v1.mncs \
+  --dependency native/mncs/test/compile_verdict_v1.mncs \
+  tests/execution_contracts.mncs tests/process_contracts.mncs \
+  tests/summary_contracts.mncs tests/compile_contracts.mncs
+bin/mncs-test gen9 --dependency ../mncs-stdlib/library/std/process.mncs \
+  --dependency native/mncs/test/process_capture.mncs tests/capture_contracts.mncs
+```
+
+The provider and selection commands below also use the selected compiler.
+The process precedence test covers all 32 flag combinations. The five new
+suites add 30 declarations. They exercise native decisions independently
+of the Python integration checks that still cover transport. The 4096-byte
+repeat in capture_contracts requires the updated Gen 10 emitter.
+
+Both the release toolchain and Gen 10 passed 74 declarations across 11
+suites with one intentional skip. The new capture application preserved
+67,202 stdout bytes from self_suite in 17 pages. This exercises a single
+child process. The retained VM session still uses the host transport.
+
+## Historical Gen 9 results
 
 Test baseline `a663e79`, Compiler `a543560`, VM `30c5c87`, Language
 `122ac5f`, Stdlib `4308286`. The project manifest runs the six native
@@ -36,7 +74,7 @@ again after fixing it because that diagnostic can cover multiple causes.
 See [P-018](MNCS-TEST-P-018.json). The related Commons record describes
 a different backend.
 
-## Remaining host work
+## Gen 9 host dependencies
 
 * Compiler discovery and sealing are exposed through Compiler's
   `tools/gen9_discovery.py` and `tools/gen9.py`. Test uses an independent
@@ -46,7 +84,7 @@ a different backend.
   or equivalent native artifact access. Keep the original source hashes,
   declaration offsets, signatures and VM artifact identities.
 * The existing Gen 9 runner uses a VM session and publishes full receipts.
-  The Stdlib process observation carries at most 1024 bytes per stream.
+  The legacy Stdlib process observation carries at most 1024 bytes per stream.
   Even a single native result exceeds that limit. An artifact or streaming
   interface must retain the complete response, including budget exhaustion.
   See [P-001](MNCS-TEST-P-001.json) and [P-006](MNCS-TEST-P-006.json).
