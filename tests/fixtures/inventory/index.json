@@ -1,0 +1,588 @@
+{
+  "schema_version": "mncs.test.inventory-vectors/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/inventory/mix.json",
+      "hits": [
+        0,
+        2,
+        3
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 5,
+      "terms": 4,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/unicode.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 2,
+      "terms": 2,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/all.json",
+      "hits": [
+        0,
+        1
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 2,
+      "terms": 0,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/matrix.json",
+      "hits": [
+        64
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 65,
+      "terms": 65,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/fragment.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 4,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/prefix.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 1,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/endpoint.json",
+      "hits": [],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 16,
+      "terms": 16,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/long.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 2,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/many.json",
+      "hits": [],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 1,
+      "terms": 1025,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/early.json",
+      "hits": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 65,
+      "terms": 1025,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/large.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 1,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/dense.json",
+      "hits": [],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 1,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/end-65536.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 1,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/end-65537.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 1,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/utf8-limit.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 1,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/utf8-split.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 1,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/terms-first.json",
+      "hits": [
+        0,
+        3
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 4,
+      "terms": 2048,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/terms-last.json",
+      "hits": [
+        0,
+        2,
+        3
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 4,
+      "terms": 2049,
+      "continuation": true
+    },
+    {
+      "path": "tests/fixtures/inventory/nul.json",
+      "hits": [
+        0,
+        3
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": false,
+      "candidates": 4,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/exact.json",
+      "hits": [
+        1,
+        2
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 4,
+      "terms": 2,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/empty.json",
+      "hits": [],
+      "missing": [],
+      "unique": false,
+      "exact": true,
+      "candidates": 1,
+      "terms": 0,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/duplicate.json",
+      "hits": [],
+      "missing": [
+        0,
+        1
+      ],
+      "unique": false,
+      "exact": true,
+      "candidates": 1,
+      "terms": 2,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/missing.json",
+      "hits": [],
+      "missing": [
+        1,
+        0
+      ],
+      "unique": true,
+      "exact": true,
+      "candidates": 1,
+      "terms": 2,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/substring.json",
+      "hits": [],
+      "missing": [
+        0
+      ],
+      "unique": true,
+      "exact": true,
+      "candidates": 1,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/reverse.json",
+      "hits": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 65,
+      "terms": 65,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/rows-first.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 2048,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/rows-last.json",
+      "hits": [
+        2048
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 2049,
+      "terms": 1,
+      "continuation": true
+    },
+    {
+      "path": "tests/fixtures/inventory/page-0.json",
+      "hits": [
+        1
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 3,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/page-1.json",
+      "hits": [
+        1
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 3,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/page-2.json",
+      "hits": [
+        1
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 3,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/page-3.json",
+      "hits": [
+        1
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 3,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/page-4.json",
+      "hits": [
+        1
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 3,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/page-5.json",
+      "hits": [
+        1
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 3,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/common.json",
+      "hits": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 16,
+      "terms": 16,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/windows.json",
+      "hits": [
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 1025,
+      "terms": 1,
+      "continuation": false
+    },
+    {
+      "path": "tests/fixtures/inventory/page-sort.json",
+      "hits": [
+        3,
+        2,
+        4,
+        1,
+        5,
+        6,
+        0
+      ],
+      "missing": [],
+      "unique": true,
+      "exact": true,
+      "candidates": 7,
+      "terms": 7,
+      "continuation": false
+    }
+  ]
+}

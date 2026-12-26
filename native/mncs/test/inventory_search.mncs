@@ -113,7 +113,7 @@ fn resolve(request: Request, row: u64) -> (result: Decision) {
     }
     return decision;
 }
-fn run(context: ApplicationContext) -> (result: ApplicationExit)
+fn evaluate(context: ApplicationContext, ordered: bool) -> (result: ApplicationExit)
     capability test_artifact
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
@@ -131,9 +131,128 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
         if old.found && old.index >= request.base { return app.failure([105,110,118,97,108,105,100,32,112,114,105,111,114,32,105,110,100,101,120], 3); }
         next output = replace(output, i, resolve(request, i));
     }
+    if ordered {
+        let result: Selection = selection(request, output[0..request.rows.len]);
+        let published: u64 = structured_write(context.argv[1], result.schema_version, result);
+        if published == 0 { return app.failure([112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 4); }
+        return app.success([]);
+    }
     let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,105,110,118,101,110,116,111,114,121,45,100,101,99,105,115,105,111,110,115,47,49];
     let result: Response = Response { schema_version: schema, decisions: output[0..request.rows.len] };
     let published: u64 = structured_write(context.argv[1], schema, result);
     if published == 0 { return app.failure([112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 4); }
     return app.success([]);
+}
+
+
+// The result retains row-aligned decisions for continuation. The two index
+// lists give the caller a ready-to-use selection and any missing requests.
+record Selection {
+    schema_version: [byte; up_to 64], decisions: [Decision; up_to 4096],
+    selected_indices: [u64; up_to 4096], missing: [u64; up_to 4096],
+    unique: bool, case_count: u64, term_count: u64, selected_count: u64
+}
+
+// UTF-8 order agrees with Unicode scalar order. A short non-final page may
+// end just before a multi-byte character. Compare that character's leading
+// byte with the following byte on the longer page before deciding order.
+fn page_before(left: Text, right: Text, i: u64) -> (result: bool) {
+    let a: [byte; up_to 4096] = left.text[i];
+    let b: [byte; up_to 4096] = right.text[i];
+    iterate j over a carrying prefix: bool = true {
+        if j >= b.len {
+            if i + 1 == right.text.len { return false; }
+            return a[j] < right.text[i + 1][0];
+        }
+        if a[j] != b[j] { return a[j] < b[j]; }
+        next prefix = true;
+    }
+    if i + 1 == left.text.len { return true; }
+    return left.text[i + 1][0] < b[a.len];
+}
+fn before(left: Text, right: Text) -> (result: bool) {
+    iterate i over left.text carrying same: bool = true {
+        if i >= right.text.len { return false; }
+        let a: [byte; up_to 4096] = left.text[i];
+        let b: [byte; up_to 4096] = right.text[i];
+        if a != b {
+            return page_before(left, right, i);
+        }
+        next same = true;
+    }
+    return left.text.len < right.text.len;
+}
+
+record Merge { order: [u64; 4096], left: u64, right: u64 }
+fn take_right(request: Request, order: [u64; 4096], available: bool, end: u64, left: u64, right: u64) -> (result: bool) {
+    if !available { return false; }
+    if left >= end { return true; }
+    return before(request.rows[order[right]], request.rows[order[left]]);
+}
+fn sorted_rows(request: Request) -> (result: [u64; 4096]) {
+    iterate i over request.rows carrying identity: [u64; 4096] = [0; 4096] {
+        next identity = replace(identity, i, i);
+    }
+    if !request.exact { return identity; }
+    let widths: [u64; 12] = [1,2,4,8,16,32,64,128,256,512,1024,2048];
+    iterate pass over widths carrying order: [u64; 4096] = identity {
+        let width: u64 = widths[pass];
+        if width >= request.rows.len { return order; }
+        iterate j over request.rows carrying merge: Merge = Merge { order: order, left: 0, right: width } {
+            let base: u64 = j / (2 * width) * (2 * width);
+            let left: u64 = select(j == base, base, merge.left);
+            let right: u64 = select(j == base, base + width, merge.right);
+            let available: bool = right < request.rows.len && right < base + 2 * width;
+            let take: bool = take_right(request, order, available, base + width, left, right);
+            let pos: u64 = select(take, right, left);
+            next merge = Merge { order: replace(merge.order, j, order[pos]),
+                left: left + select(take, 0, 1), right: right + select(take, 1, 0) };
+        }
+        next order = merge.order;
+    }
+    return order;
+}
+
+record Picks { hits: [u64; 4096], count: u64, absent: [u64; 4096], misses: u64, unique: bool }
+fn collect_pick(request: Request, state: Picks, d: Decision, row: u64, previous: u64, i: u64) -> (result: Picks) {
+    let duplicate: bool = request.exact && i > 0 && equal(request.rows[row], request.rows[previous]);
+    let updated: Picks = Picks { ..state, unique: state.unique && !duplicate };
+    if d.found {
+        return Picks { ..updated, hits: replace(state.hits, state.count, select(request.exact, d.index, row)), count: state.count + 1 };
+    }
+    if request.exact {
+        return Picks { ..updated, absent: replace(state.absent, state.misses, row), misses: state.misses + 1 };
+    }
+    return updated;
+}
+fn selection(request: Request, decisions: [Decision; up_to 4096]) -> (result: Selection) {
+    let order: [u64; 4096] = sorted_rows(request);
+    let seed: Picks = Picks { hits: [0; 4096], count: 0, absent: [0; 4096], misses: 0,
+        unique: !request.exact || request.rows.len > 0 };
+    iterate i over decisions carrying state: Picks = seed {
+        let row: u64 = order[i];
+        let d: Decision = decisions[row];
+        next state = collect_pick(request, state, d, row, order[select(i == 0, 0, i -% 1)], i);
+    }
+    let size: u64 = request.base + request.choices.len;
+    return Selection { schema_version: [109,110,99,115,46,116,101,115,116,46,105,110,118,101,110,116,111,114,121,45,115,101,108,101,99,116,105,111,110,47,49], decisions: decisions,
+        selected_indices: state.hits[0..state.count], missing: state.absent[0..state.misses],
+        unique: state.unique, selected_count: state.count,
+        case_count: select(request.exact, size, request.rows.len), term_count: select(request.exact, request.rows.len, size) };
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    return evaluate(context, false);
+}
+
+fn select_inventory(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    return evaluate(context, true);
 }

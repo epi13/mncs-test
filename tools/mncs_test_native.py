@@ -395,7 +395,7 @@ PROCESS_TRANSPORT_DECISIONS = {
 }
 
 INVENTORY_FILTER_REQUEST_SCHEMA = "mncs.test.inventory-search/1"
-INVENTORY_FILTER_RESULT_SCHEMA = "mncs.test.inventory-decisions/1"
+INVENTORY_FILTER_RESULT_SCHEMA = "mncs.test.inventory-selection/1"
 INVENTORY_FILTER_STEP_BUDGET = 128_000_000
 
 
@@ -492,11 +492,10 @@ def _validate_execution_outcome(value: object, index: int) -> dict[str, object]:
     return value
 
 
-def _inventory_decisions(rows, choices, *, exact, **transport):
-    """Transport ordered groups. Only the application updates prior decisions."""
+def inventory_selection(rows, choices, *, exact, **transport):
+    """Page native requests, carrying only row-aligned decisions between choice windows."""
     def groups(values):
-        group = []
-        size = 0
+        group, size = [], 0
         for text in values:
             if not isinstance(text, str):
                 raise NativeTransportError("Test inventory values must be text")
@@ -514,13 +513,14 @@ def _inventory_decisions(rows, choices, *, exact, **transport):
             yield group
 
     calls = 0
+    batches = list(groups(choices)) or [[]]
 
-    def resolve(subjects, items, base, previous):
+    def page(subjects, items, base, previous):
         nonlocal calls
         calls += 1
         try:
             result = run_native_app(
-                "test-inventory-search.json",
+                "test-inventory-selection.json",
                 {"schema_version": INVENTORY_FILTER_REQUEST_SCHEMA, "exact": exact,
                  "rows": subjects, "choices": items, "base": base, "previous": previous},
                 request_schema=INVENTORY_FILTER_REQUEST_SCHEMA,
@@ -528,17 +528,11 @@ def _inventory_decisions(rows, choices, *, exact, **transport):
                 step_budget=INVENTORY_FILTER_STEP_BUDGET, **transport,
             )
         except (NativeBudgetExhaustedError, NativeInputBoundError):
-            # Split only the failing transport rectangle. Choice groups
-            # continue from the application's decisions for the same rows.
-            if len(subjects) > 1:
-                mid = len(subjects) // 2
-                return (resolve(subjects[:mid], items, base, previous[:mid])
-                        + resolve(subjects[mid:], items, base, previous[mid:]))
             if len(items) <= 1:
                 raise
             mid = len(items) // 2
-            first = resolve(subjects, items[:mid], base, previous)
-            return resolve(subjects, items[mid:], base + mid, first)
+            first = page(subjects, items[:mid], base, previous)
+            return page(subjects, items[mid:], base + mid, first["decisions"])
         decisions = result.get("decisions")
         if (not isinstance(decisions, list) or len(decisions) != len(subjects)
                 or any(not isinstance(d, dict) or type(d.get("found")) is not bool
@@ -546,74 +540,46 @@ def _inventory_decisions(rows, choices, *, exact, **transport):
                        or not 0 <= d["index"] < (base + len(items) if exact and d["found"] else 1)
                        for d in decisions)):
             raise NativeTransportError("malformed native inventory decisions")
-        return decisions
+        count, terms = (base + len(items), len(subjects)) if exact else (len(subjects), base + len(items))
+        hits, missing = result.get("selected_indices"), result.get("missing")
+        if (result.get("case_count") != count or result.get("term_count") != terms
+                or not isinstance(hits, list) or result.get("selected_count") != len(hits)
+                or not isinstance(missing, list) or type(result.get("unique")) is not bool
+                or any(type(i) is not int or not 0 <= i < count for i in hits)
+                or any(type(i) is not int or not 0 <= i < len(subjects) for i in missing)
+                or (exact and len(hits) + len(missing) != len(subjects))
+                or (not exact and missing)):
+            raise NativeTransportError("malformed native inventory selection")
+        return result
 
-    selected = []
-    batches = list(groups(choices)) or [[]]
+    def resolve(subjects, offset):
+        previous, base = [], 0
+        try:
+            for items in batches:
+                result = page(subjects, items, base, previous)
+                previous = result["decisions"]
+                base += len(items)
+        except (NativeBudgetExhaustedError, NativeInputBoundError):
+            if len(subjects) <= 1:
+                raise
+            mid = len(subjects) // 2
+            yield from resolve(subjects[:mid], offset)
+            yield from resolve(subjects[mid:], offset + mid)
+            return
+        yield offset, result
+
+    hits, missing = [], []
+    offset = 0
     for subjects in groups(rows):
-        decisions = []
-        base = 0
-        for items in batches:
-            decisions = resolve(subjects, items, base, decisions)
-            base += len(items)
-        selected.extend(decisions)
-    return selected, calls
-
-
-def run_test_inventory_filter(
-    search_texts: list[str],
-    filters: list[str],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-    timeout_seconds: float = 120.0,
-) -> dict[str, object]:
-    if not isinstance(search_texts, list) or not isinstance(filters, list):
-        raise NativeTransportError("Test inventory filters and search text must be lists")
-    rows, calls = _inventory_decisions(
-        search_texts, filters, exact=False, mncs=mncs, cwd=cwd,
-        environment=environment, timeout_seconds=timeout_seconds,
-    )
-    indices = [i for i, row in enumerate(rows) if row["found"]]
-    return {"selected_indices": indices, "calls": calls, "case_count": len(search_texts),
-            "filter_count": len(filters), "selected_count": len(indices)}
-
-
-def run_exact_test_identity_selection(
-    candidate_identities: list[str],
-    requested_identities: list[str],
-    *,
-    candidate_indices: list[int] | None = None,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-    timeout_seconds: float = 120.0,
-) -> dict[str, object]:
-    """Map native last-match decisions back to the caller's inventory indices."""
-    if (not isinstance(candidate_identities, list)
-            or not isinstance(requested_identities, list)):
-        raise NativeTransportError("Test identities and requests must be lists")
-    if candidate_indices is None:
-        normalized_indices = list(range(len(candidate_identities)))
-    elif (not isinstance(candidate_indices, list)
-          or len(candidate_indices) != len(candidate_identities)
-          or any(type(index) is not int or index < 0 for index in candidate_indices)
-          or len(set(candidate_indices)) != len(candidate_indices)):
-        raise NativeTransportError("Test identity candidate indices are malformed")
-    else:
-        normalized_indices = list(candidate_indices)
-
-    rows, calls = _inventory_decisions(
-        requested_identities, candidate_identities, exact=True, mncs=mncs, cwd=cwd,
-        environment=environment, timeout_seconds=timeout_seconds,
-    )
-    selected = [normalized_indices[row["index"]] if row["found"] else None for row in rows]
-    missing = selected.count(None)
-    return {
-        "selected_indices": selected, "calls": calls, "case_count": len(candidate_identities),
-        "identity_count": len(rows), "selected_count": len(rows) - missing, "missing_count": missing,
-    }
+        for start, result in resolve(subjects, offset):
+            hits.extend(i if exact else start + i for i in result["selected_indices"])
+            missing.extend(rows[start + i] for i in result["missing"])
+        offset += len(subjects)
+    # Only cross-page transport needs to merge independently ordered streams.
+    if exact and offset and result["term_count"] != offset:
+        hits.sort(key=choices.__getitem__)
+        missing.sort()
+    return hits, missing, calls
 
 
 def run_execution_adjudication(

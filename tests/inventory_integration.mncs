@@ -1,0 +1,81 @@
+mncs 0.19;
+module tests.inventory_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+record Vector {
+    path: [byte; up_to 1024], hits: [u64; up_to 4096], missing: [u64; up_to 4096],
+    unique: bool, exact: bool, candidates: u64, terms: u64, continuation: bool
+}
+record Cases { cases: [Vector; up_to 64] }
+record Decision { found: bool, index: u64 }
+record Continuation { previous: [Decision; up_to 4096], base: u64 }
+record Answer {
+    decisions: [Decision; up_to 4096], selected_indices: [u64; up_to 4096],
+    missing: [u64; up_to 4096], unique: bool, case_count: u64, term_count: u64, selected_count: u64
+}
+
+fn check_previous(input: Continuation, answer: Answer, exact: bool) -> (result: bool) {
+    if input.base != select(exact, answer.case_count, answer.term_count)
+        || input.previous.len != answer.decisions.len { return false; }
+    iterate i over input.previous carrying valid: bool = true {
+        let d: Decision = input.previous[i];
+        let old: Decision = answer.decisions[i];
+        next valid = valid && d.index == old.index && d.found == old.found;
+    }
+    return valid;
+}
+
+fn same_indices(actual: [u64; up_to 4096], expected: [u64; up_to 4096]) -> (result: bool) {
+    if actual.len != expected.len { return false; }
+    iterate i over actual carrying valid: bool = true {
+        next valid = valid && actual[i] == expected[i];
+    }
+    return valid;
+}
+
+fn check(context: ApplicationContext, item: Vector) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    let output: [byte; up_to 1024] = [46,109,110,99,115,47,105,110,118,101,110,116,111,114,121,45,115,101,108,101,99,116,105,111,110,45,111,117,116,112,117,116,46,106,115,111,110];
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,105,110,118,101,110,116,111,114,121,45,115,101,108,101,99,116,105,111,110,47,49];
+    if item.continuation {
+        let previous: Answer = structured_read(output, schema);
+        let input: Continuation = structured_read(item.path, [109,110,99,115,46,116,101,115,116,46,105,110,118,101,110,116,111,114,121,45,115,101,97,114,99,104,47,49]);
+        if !check_previous(input, previous, item.exact) { return false; }
+    }
+    let limits: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    let args: [[byte; up_to 1024]; up_to 256] = [[114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,105,110,118,101,110,116,111,114,121,45,115,101,108,101,99,116,105,111,110,46,106,115,111,110],
+        [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116], [45,45,115,116,101,112,45,98,117,100,103,101,116], [49,50,56,48,48,48,48,48,48], [45,45], item.path, output];
+    let obs: ProcessCapture = process_run(ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: args, argv_count: args.len, environment: [], environment_count: 0,
+        resources: limits, stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 120000
+    });
+    if !obs.has_exit_code || obs.exit_code != 0 || obs.timed_out || obs.stderr_truncated { return false; }
+    let answer: Answer = structured_read(output, schema);
+    return answer.unique == item.unique && answer.case_count == item.candidates
+        && answer.term_count == item.terms && answer.selected_count == item.hits.len
+        && answer.decisions.len == select(item.exact, item.terms, item.candidates)
+        && same_indices(answer.selected_indices, item.hits) && same_indices(answer.missing, item.missing);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let vectors: Cases = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,110,118,101,110,116,111,114,121,47,105,110,100,101,120,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,105,110,118,101,110,116,111,114,121,45,118,101,99,116,111,114,115,47,49]);
+    if vectors.cases.len != 36 { return app.failure([105,110,118,101,110,116,111,114,121,32,102,105,120,116,117,114,101,32,99,111,117,110,116], 1); }
+    iterate i over vectors.cases carrying valid: bool = true {
+        if !check(context, vectors.cases[i]) { return app.failure(vectors.cases[i].path, 1); }
+        next valid = true;
+    }
+    return app.success([51,54,32,105,110,118,101,110,116,111,114,121,32,115,101,108,101,99,116,105,111,110,32,99,104,101,99,107,115,32,112,97,115,115,101,100]);
+}

@@ -1,0 +1,1 @@
+{"schema_version":"mncs.test.inventory-search/1","exact":true,"base":0,"previous":[],"rows":[{"text":"tests.math::zeta"},{"text":"tests.math::alpha"}],"choices":[{"text":"tests.math::zeta"},{"text":"tests.math::alpha"},{"text":"tests.math::zeta"},{"text":"tests.math::alphabet"}]}

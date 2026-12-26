@@ -28,6 +28,7 @@ With Language 95465e1 or newer, run the selector directly from this checkout.
 
 ```bash
 bin/mncs-test-inventory-search tests/fixtures/structured/search-substring.json .mncs/hits.json
+bin/mncs-test-inventory-selection tests/fixtures/inventory/exact.json .mncs/selected.json
 ```
 
 The `mncs.test.inventory-search/1` input contains two arrays of records
@@ -43,6 +44,26 @@ processed and pass the previous decisions in row order. Each array admits
 4096 records subject to the structured document limits of 4 MiB, 32768
 values and 1 MiB per string. The compiler projects strings to UTF-8 pages.
 The MNCS kernel compares their live bytes without normalization.
+
+The selection command accepts the same input and publishes
+`mncs.test.inventory-selection/1`. It keeps the decisions in input order
+for continuation. For substring searches, `selected_indices` lists matching
+rows in inventory order. For exact searches, it lists candidate indices in
+UTF-8 identity order. The `missing` array gives the original request indices
+of absent identities in that same order. Reject an exact request if
+`unique` is false (empty or repeated identities) or `missing` is nonempty.
+
+Run the 36 native checks from the repository root with the compiler path
+set in `MNCS`.
+
+```bash
+"$MNCS" run-app native-applications/test-inventory-integration.json --grant-process compiler="$MNCS" --grant-structured results --step-budget 8000000 -- "$MNCS"
+```
+
+The fixture index records the expected indices and counts independently
+of the selector. Each continuation fixture must match the preceding
+application's decisions and offset. The compatibility adapter still groups
+large requests and merges results when request rows span multiple groups.
 
 ## Public JSON
 

@@ -42,7 +42,7 @@ from mncs_test_native import (
     NativeInputBoundError,
     NativeTransportError,
     normalize_native_result_projection,
-    run_exact_test_identity_selection,
+    inventory_selection,
     run_execution_adjudication,
     run_execution_batch_envelope_adjudication,
     run_execution_envelope_adjudication,
@@ -50,7 +50,6 @@ from mncs_test_native import (
     run_native_app,
     run_process_transport_adjudication,
     run_runner_policy,
-    run_test_inventory_filter,
     toolchain_cache_dir,
 )
 
@@ -7650,119 +7649,49 @@ def print_cli_json(
     sys.stdout.write(payload.decode("utf-8"))
 
 
-def select_tests(
-    tests: list[dict[str, Any]],
-    filters: list[str],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-    timeout_seconds: float,
-    selection_summary: dict[str, Any],
-) -> list[dict[str, Any]]:
-    """Select inventory records through the MNCS substring-filter kernel."""
+def select_tests(tests, filters, *, selection_summary, **transport):
+    """No search or compiler is required when the manifest selects all tests."""
     if not filters:
-        selection_summary.update({
-            "authority": "manifest_default",
-            "mode": "all",
-            "status": "not_required",
-            "calls": 0,
-            "case_count": len(tests),
-            "filter_count": 0,
-            "selected_count": len(tests),
-        })
-        return tests
-    search_fields = (
-        "id", "entry", "qualified_name", "declaration_identity", "test_case_identity",
-    )
-    search_texts = [
-        " ".join(str(test.get(field, "")) for field in search_fields)
-        for test in tests
-    ]
-    try:
-        selected = run_test_inventory_filter(
-            search_texts,
-            filters,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            timeout_seconds=timeout_seconds,
+        selection_summary.update(
+            authority="manifest_default", mode="all", status="not_required", calls=0,
+            case_count=len(tests), filter_count=0, selected_count=len(tests),
         )
+        return tests
+    fields = ("id", "entry", "qualified_name", "declaration_identity", "test_case_identity")
+    rows = [" ".join(str(test.get(field, "")) for field in fields) for test in tests]
+    try:
+        indices, _, calls = inventory_selection(rows, filters, exact=False, **transport)
     except NativeTransportError as error:
         raise ManifestError(f"native Test inventory filter failed: {error}") from error
-    indices = selected["selected_indices"]
-    if not isinstance(indices, list):
-        raise ManifestError("native Test inventory filter returned malformed selection indices")
-    selection_summary.update({
-        "authority": "mncs.test.inventory_search",
-        "mode": "substring_any",
-        "status": "returned" if selected["calls"] else "not_run",
-        "calls": selected["calls"],
-        "case_count": selected["case_count"],
-        "filter_count": selected["filter_count"],
-        "selected_count": selected["selected_count"],
-    })
-    return [tests[index] for index in indices]
+    selection_summary.update(
+        authority="mncs.test.inventory_search", mode="substring_any",
+        status="returned" if calls else "not_run", calls=calls,
+        case_count=len(tests), filter_count=len(filters), selected_count=len(indices),
+    )
+    return [tests[i] for i in indices]
 
 
-def select_exact_test_identities(
-    tests: list[dict[str, Any]],
-    requested: list[str],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-    timeout_seconds: float,
-    selection_summary: dict[str, Any],
-) -> list[dict[str, Any]]:
-    """Select exact compiler identities through the MNCS Test kernel."""
-
-    expected = sorted(set(requested))
-    if not expected or len(expected) != len(requested):
+def select_exact_test_identities(tests, requested, *, selection_summary, **transport):
+    if not requested or len(set(requested)) != len(requested):
         raise ManifestError("family check test identities must be a non-empty unique list")
-
-    candidate_pairs = [
-        (index, str(test.get("id")))
-        for index, test in enumerate(tests)
-        if test.get("id")
-    ]
+    candidates = [test for test in tests if test.get("id")]
     try:
-        selection = run_exact_test_identity_selection(
-            [identity for _, identity in candidate_pairs],
-            expected,
-            candidate_indices=[index for index, _ in candidate_pairs],
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            timeout_seconds=timeout_seconds,
+        indices, missing, calls = inventory_selection(
+            requested, [str(test["id"]) for test in candidates], exact=True, **transport,
         )
     except NativeTransportError as error:
         raise ManifestError(f"native Test identity selection failed: {error}") from error
-
-    indices = selection.get("selected_indices")
-    if not isinstance(indices, list) or len(indices) != len(expected):
-        raise ManifestError("native Test identity selection returned malformed indices")
-    missing = [identity for identity, index in zip(expected, indices, strict=True) if index is None]
     if missing:
         raise ManifestError(
             "family check names tests absent from the current compiler inventory: "
             + ", ".join(missing)
         )
-    selected = []
-    for index in indices:
-        if type(index) is not int or index < 0 or index >= len(tests):
-            raise ManifestError("native Test identity selection returned an out-of-range test index")
-        selected.append(tests[index])
-    selection_summary.update({
-        "authority": "mncs.test.inventory_search",
-        "mode": "exact_test_identity",
-        "status": "returned" if selection["calls"] else "not_run",
-        "calls": selection["calls"],
-        "case_count": selection["case_count"],
-        "identity_count": selection["identity_count"],
-        "selected_count": selection["selected_count"],
-    })
-    return selected
+    selection_summary.update(
+        authority="mncs.test.inventory_search", mode="exact_test_identity",
+        status="returned" if calls else "not_run", calls=calls,
+        case_count=len(candidates), identity_count=len(requested), selected_count=len(indices),
+    )
+    return [candidates[i] for i in indices]
 
 
 def run_manifest(args: argparse.Namespace) -> int:

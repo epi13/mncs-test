@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.inventory-integration",
+  "source": "../tests/inventory_integration.mncs",
+  "module": "tests.inventory_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "824ffd2f808666a4fa832db912f8a2ee8cbfcb48516fcccfd7dc009de22510a7",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}

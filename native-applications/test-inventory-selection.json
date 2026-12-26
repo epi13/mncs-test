@@ -1,0 +1,16 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.inventory-selection",
+  "source": "../native/mncs/test/inventory_search.mncs",
+  "module": "mncs.test.inventory_search",
+  "entry_function": "select_inventory",
+  "profile": "0.19",
+  "interface_identity": "7bb6ee38599b7bcdefd2409661422d39cd4c9021060fd6fcf66bd11da9088cc5",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

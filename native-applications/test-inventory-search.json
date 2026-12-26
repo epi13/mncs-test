@@ -5,7 +5,7 @@
   "module": "mncs.test.inventory_search",
   "entry_function": "run",
   "profile": "0.19",
-  "interface_identity": "9957707fc3382ad1cabf406a60161df812bb672704c53c0c5d487f5dfc737466",
+  "interface_identity": "7bb6ee38599b7bcdefd2409661422d39cd4c9021060fd6fcf66bd11da9088cc5",
   "libraries": [
     "../../mncs-stdlib/library"
   ],

@@ -84,6 +84,17 @@ class RunnerTests(unittest.TestCase):
             check=False,
         )
 
+    def test_inventory_preflight_does_not_launch_a_compiler(self):
+        tests = [{"id": "one"}, {"id": "two"}]
+        summary = {}
+        with mock.patch.object(mncs_test, "inventory_selection") as launch:
+            self.assertIs(mncs_test.select_tests(tests, [], selection_summary=summary), tests)
+            self.assertEqual((summary["calls"], summary["status"]), (0, "not_required"))
+            for requested in ([], ["one", "one"]):
+                with self.assertRaisesRegex(mncs_test.ManifestError, "non-empty unique list"):
+                    mncs_test.select_exact_test_identities(tests, requested, selection_summary={})
+            launch.assert_not_called()
+
     def test_command_env_preserves_selected_library_after_private_root(self):
         private = REPO / "native"
         selected = REPO.parent / "mncs-language" / "library"

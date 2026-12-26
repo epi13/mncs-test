@@ -1,0 +1,1 @@
+{"schema_version":"mncs.test.inventory-search/1","exact":false,"base":2048,"previous":[{"found":true,"index":0},{"found":false,"index":0},{"found":false,"index":0},{"found":true,"index":0}],"rows":[{"text":"first"},{"text":"absent"},{"text":"last"},{"text":"first last"}],"choices":[{"text":"last"}]}
