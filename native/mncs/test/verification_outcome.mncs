@@ -1,0 +1,82 @@
+mncs 0.19;
+module mncs.test.verification_outcome;
+use mncs.std.application.v1 as app;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.test.digest;
+use mncs.test.digest_transport as transport;
+
+record Declared { verdict: [byte; up_to 64] }
+record Observed {
+    schema_version: [byte; up_to 64], run_id: [byte; up_to 128], scope: DigestInputScope,
+    execution: DigestInputExecution, tests: [DigestInputTest; up_to 256], summary: Declared
+}
+record Request {
+    exit_code: i64, max_failures: u64, considered: u64, selected: u64, truncated: bool,
+    previous_verdict: [byte; up_to 64], previous_evidence_id: [byte; up_to 1024], result: Observed
+}
+record Coverage { considered: u64, selected: u64, complete: bool }
+record Decision {
+    schema_version: [byte; up_to 64], action: [byte; up_to 64], outcome: [byte; up_to 64],
+    detail: [byte; up_to 256], verdict: [byte; up_to 64], verdict_source: [byte; up_to 64],
+    coverage: Coverage, write_receipt: bool, transition: [byte; up_to 64],
+    previous_evidence_id: [byte; up_to 1024], digest: DigestResult
+}
+fn transition(previous: [byte; up_to 64], current: [byte; up_to 64]) -> (result: [byte; up_to 64]) {
+    if previous.len == 0 { return [110,101,119]; }
+    if previous == [70,65,73,76] && current == [80,65,83,83] { return [102,105,120,101,100]; }
+    if previous == [80,65,83,83] && current == [70,65,73,76] { return [114,101,103,114,101,115,115,105,111,110]; }
+    return [115,116,97,98,108,101];
+}
+fn decide(r: Request, folded: DigestResult) -> (result: Decision) {
+    let declared: [byte; up_to 64] = r.result.summary.verdict;
+    let passed: bool = r.exit_code == 0 && declared == [80,65,83,83] && folded.summary.verdict_code == 0;
+    let failed: bool = r.exit_code == 1 && declared == [70,65,73,76] && folded.summary.verdict_code == 1;
+    let unsupported: bool = declared == [85,78,83,85,80,80,79,82,84,69,68] && folded.summary.verdict_code == 3;
+    let coverage: Coverage = Coverage { considered: r.considered, selected: r.selected, complete: !r.truncated };
+    let seed: Decision = Decision {
+        schema_version: [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,111,117,116,99,111,109,101,45,114,101,115,117,108,116,47,49], action: [110,111,116,95,101,120,101,99,117,116,101,100],
+        outcome: [105,110,102,114,97,115,116,114,117,99,116,117,114,101], detail: [115,117,105,116,101,32,101,120,105,116,44,32,118,101,114,100,105,99,116,32,97,110,100,32,110,97,116,105,118,101,32,100,105,103,101,115,116,32,100,105,115,97,103,114,101,101],
+        verdict: [], verdict_source: [], coverage: coverage, write_receipt: false, transition: [],
+        previous_evidence_id: [], digest: folded
+    };
+    if !passed && !failed && !unsupported { return seed; }
+    if r.selected == 0 || r.selected > r.considered || folded.summary.total != r.selected {
+        return Decision { ..seed, detail: [115,117,105,116,101,32,99,111,117,110,116,32,100,105,115,97,103,114,101,101,115,32,119,105,116,104,32,116,104,101,32,115,101,108,101,99,116,101,100,32,105,110,118,101,110,116,111,114,121] };
+    }
+    let verdict: [byte; up_to 64] = select(unsupported || r.truncated, [85,78,75,78,79,87,78], declared);
+    let observed: Decision = Decision { ..seed, action: [101,120,101,99,117,116,101,100], verdict: verdict,
+        verdict_source: [101,120,101,99,117,116,101,100], outcome: select(passed, [112,97,115,115], select(failed, [102,97,105,108], [117,110,115,117,112,112,111,114,116,101,100])),
+        detail: select(unsupported, [115,117,105,116,101,32,118,101,114,100,105,99,116,32,105,115,32,85,78,83,85,80,80,79,82,84,69,68], []) };
+    if r.truncated {
+        return Decision { ..observed, verdict_source: [101,120,101,99,117,116,101,100,45,112,97,114,116,105,97,108] };
+    }
+    return Decision { ..observed, write_receipt: true, transition: transition(r.previous_verdict, verdict),
+        previous_evidence_id: r.previous_evidence_id };
+}
+fn read(path: [byte; up_to 1024]) -> (result: Request)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let request: Request = structured_project(path, [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,111,117,116,99,111,109,101,47,49], transport.request_policy());
+    return request;
+}
+fn input(r: Request) -> (result: DigestRequest) {
+    let raw: Observed = r.result;
+    return DigestRequest { schema_version: request_schema(), max_failures: r.max_failures,
+        result: DigestInputDocument { schema_version: raw.schema_version, run_id: raw.run_id,
+            scope: raw.scope, execution: raw.execution, tests: raw.tests } };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !app.context_is_bounded(context) || context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116], 2); }
+    let r: Request = read(context.argv[0]);
+    let request: DigestRequest = input(r);
+    if !digest_input_is_valid(request) { return app.failure([105,110,118,97,108,105,100,32,115,117,105,116,101,32,100,105,103,101,115,116,32,105,110,112,117,116], 2); }
+    let d: Decision = decide(r, build_digest(request));
+    if structured_write(context.argv[1], d.schema_version, d) == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,100,101,99,105,115,105,111,110], 3); }
+    return app.success([]);
+}

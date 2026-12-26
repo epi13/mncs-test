@@ -26,7 +26,6 @@ from mncs_test_verify import (  # noqa: E402
     build_coherence_row,
     evidence_envelope,
     evidence_id_for,
-    finish_execution,
     measure_closure,
     measure_obligation,
     obligation_libraries,
@@ -176,108 +175,6 @@ def test_stdlib_bundle_digest_tracks_set_unset_missing(tmp_path: Path, monkeypat
     monkeypatch.setenv("MNCS_STDLIB_BUNDLE", str(tmp_path / "absent.json"))
     with pytest.raises(Exception):
         stdlib_bundle_digest()
-
-
-def _world(*, truncated: bool, receipt=None) -> dict:
-    return {
-        "obligation": {"identity": "ob", "executor": {}},
-        "bound": {"definition_identity": "d"},
-        "libraries": [],
-        "inventory_identities": ["t1", "t2"],
-        "inventory_truncated": truncated,
-        "test_count": 70 if truncated else 2,
-        "receipt": receipt,
-    }
-
-
-def _execution() -> dict:
-    return {
-        "outcome": "pass",
-        "detail": None,
-        "exit_code": 0,
-        "result_path": "result.json",
-        "result": {
-            "schema_version": "mncs.test-result/1",
-            "run_id": "ab" * 32,
-            "scope": {"module": "m", "source": "s.mncs"},
-            "execution": {"backend": "b", "artifact_identity": "a"},
-            "tests": [
-                {
-                    "source": "s.mncs",
-                    "source_span": {"line": 1, "column": 1},
-                    "semantic": {
-                        "qualified_name": "m::t",
-                        "semantic_fingerprint": "cd" * 32,
-                    },
-                    "native_result": {
-                        "verdict": "PASS",
-                        "failure_kind": "nofailure",
-                        "assertions": 1,
-                        "failures": 0,
-                        "expected": 1,
-                        "actual": 1,
-                        "assertion_code": 7,
-                    },
-                }
-            ],
-        },
-    }
-
-
-def test_truncated_inventory_reports_partial_without_receipt(tmp_path: Path) -> None:
-    import mncs_test_verify as verify_module
-
-    digest = {
-        "schema_version": "mncs.test-digest/1",
-        "summary": {"verdict": "PASS"},
-        "failures": [],
-        "failures_omitted": 0,
-        "run": {},
-    }
-    world = _world(truncated=True)
-    entry: dict = {"identity": "ob", "notes": []}
-    stats = {"subprocesses": 0, "digest_runs": 0}
-    with mock.patch.object(verify_module, "run_native_app", return_value=digest):
-        result = finish_execution(
-            world, entry, _execution(), tmp_path / "artifacts",
-            tmp_path / "receipts", tmp_path / "store", "mncs",
-            tmp_path, 8, False, stats, ["t1", "t2"],
-        )
-    assert result["action"] == "executed"
-    assert result["verdict"] == "UNKNOWN"
-    assert result["verdict_source"] == "executed-partial"
-    assert result["coverage"] == {"considered": 70, "selected": 2, "complete": False}
-    assert any("truncated" in note for note in result["notes"])
-    assert list((tmp_path / "receipts").glob("*.json")) == [] if (
-        tmp_path / "receipts"
-    ).exists() else True
-
-
-def test_executed_entry_carries_previous_evidence_link(tmp_path: Path) -> None:
-    import mncs_test_verify as verify_module
-
-    digest = {
-        "schema_version": "mncs.test-digest/1",
-        "summary": {"verdict": "PASS"},
-        "failures": [],
-        "failures_omitted": 0,
-        "run": {"artifact_identity": ""},
-    }
-    receipt = {"verdict": "FAIL", "evidence_id": "previous-evidence"}
-    world = _world(truncated=False, receipt=receipt)
-    entry: dict = {"identity": "ob", "notes": []}
-    stats = {"subprocesses": 0, "digest_runs": 0}
-    with mock.patch.object(verify_module, "run_native_app", return_value=digest):
-        result = finish_execution(
-            world, entry, _execution(), tmp_path / "artifacts",
-            tmp_path / "receipts", tmp_path / "store", "mncs",
-            tmp_path, 8, False, stats, ["t1", "t2"],
-        )
-    assert result["verdict"] == "PASS"
-    assert result["transition"] == "fixed"
-    assert result["previous_evidence_id"] == "previous-evidence"
-    stored = json.loads(next((tmp_path / "receipts").glob("*.json")).read_text())
-    assert stored["previous_evidence_id"] == "previous-evidence"
 
 
 def _closure_repo(root: Path) -> Path:

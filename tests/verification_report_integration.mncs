@@ -1,0 +1,145 @@
+mncs 0.19;
+module tests.verification_report_integration;
+use mncs.std.application.v1 as app;
+use mncs.test.verification_report as report;
+use mncs.test.verification_actions as actions;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.test.digest;
+use mncs.test.digest as digest;
+use mncs.test.verification_outcome as outcome;
+
+record Case {
+    path: [byte; up_to 1024], summary: report.Summary, store: report.Store,
+    overall: [byte; up_to 16], exit_code: u64, text_sha256: [byte; 32]
+}
+record Index { cases: [Case; up_to 16] }
+record Stream { pages: [[byte; up_to 4096]; 1024], count: u64 }
+
+fn append(stream: Stream, rows: [report.Line; up_to 416]) -> (result: Stream) {
+    iterate i over rows carrying lines: Stream = stream {
+        let line: report.Line = rows[i];
+        iterate j over line.parts carrying parts: Stream = lines {
+            next parts = Stream { pages: replace(parts.pages, parts.count, line.parts[j]), count: parts.count + 1 };
+        }
+        next lines = Stream { pages: replace(parts.pages, parts.count, [10]), count: parts.count + 1 };
+    }
+    return lines;
+}
+fn equal(a: report.Summary, b: report.Summary) -> (result: bool) {
+    return a.obligations == b.obligations && a.tests_considered == b.tests_considered
+        && a.reused == b.reused && a.reused_closure == b.reused_closure && a.reused_recalled == b.reused_recalled
+        && a.executed == b.executed && a.would_reuse == b.would_reuse && a.would_execute == b.would_execute
+        && a.pass == b.pass && a.fail == b.fail && a.unknown == b.unknown && a.deferred == b.deferred
+        && a.not_executed == b.not_executed && a.unresolved == b.unresolved
+        && a.regressions == b.regressions && a.fixed == b.fixed;
+}
+fn actions_ok() -> (result: bool)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let input: actions.Request = actions.read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,118,101,114,105,102,105,99,97,116,105,111,110,45,114,101,112,111,114,116,47,97,99,116,105,111,110,115,46,106,115,111,110]);
+    let r: actions.Row = input.rows[0];
+    let p: [byte; up_to 128] = input.producer;
+    let closure: actions.Decision = actions.decide(r, p, false);
+    let recall: actions.Decision = actions.decide(actions.Row { ..r, recalled: true }, p, true);
+    if closure.action != [114,101,117,115,101,100] || closure.source != [114,101,117,115,101,100,45,99,108,111,115,117,114,101] || recall.action != [119,111,117,108,100,95,114,101,117,115,101]
+        || recall.source != [114,101,99,97,108,108,101,100,45,99,108,111,115,117,114,101] || recall.transition != [114,101,99,97,108,108,101,100] { return false; }
+    let unreadable: actions.Decision = actions.decide(actions.Row { ..r, presented: false }, p, false);
+    let no_proof: actions.Decision = actions.decide(actions.Row { ..r, provable: false }, p, false);
+    let absent: actions.Decision = actions.decide(actions.Row { ..r, matches: [] }, p, false);
+    if unreadable.action != [117,110,114,101,115,111,108,118,101,100] || no_proof.action != [117,110,114,101,115,111,108,118,101,100] || absent.action != [117,110,114,101,115,111,108,118,101,100] { return false; }
+    let changed: actions.Decision = actions.decide(actions.Row { ..r, matches: [false] }, p, false);
+    let outdated: actions.Decision = actions.decide(r, [110,101,119], true);
+    if !changed.use_required || changed.action != [101,120,101,99,117,116,101] || outdated.action != [119,111,117,108,100,95,101,120,101,99,117,116,101] { return false; }
+    let stale: actions.Row = actions.Row { ..r, status: [115,116,97,108,101], queued: true, resolved_count: 1 };
+    let dry: actions.Decision = actions.decide(stale, p, true);
+    if dry.affected.len != 1 || dry.action != [119,111,117,108,100,95,101,120,101,99,117,116,101] { return false; }
+    if dry.affected[0] != [99,108,111,115,117,114,101,95,105,100,101,110,116,105,116,121] { return false; }
+    let no_head: actions.Decision = actions.decide(actions.Row { ..stale, head: [] }, p, true);
+    let denied: actions.Decision = actions.decide(actions.Row { ..stale, kind: [115,104,101,108,108] }, p, false);
+    let empty: actions.Decision = actions.decide(actions.Row { ..stale, resolved_count: 0 }, p, false);
+    let multi: actions.Decision = actions.decide(actions.Row { ..stale, single_source: false }, p, false);
+    let deferred: actions.Decision = actions.decide(actions.Row { ..stale, deferred: true }, p, false);
+    let waiting: actions.Decision = actions.decide(actions.Row { ..stale, queued: false }, p, false);
+    let launch: actions.Decision = actions.decide(actions.Row { ..stale, authority: [117,110,114,101,97,100,97,98,108,101] }, p, false);
+    let external: actions.Decision = actions.decide(actions.Row { ..r, external: true }, p, false);
+    return no_head.affected[0] == [110,111,32,112,114,105,111,114,32,101,118,105,100,101,110,99,101] && denied.action == [110,111,116,95,101,120,101,99,117,116,101,100] && multi.action == [110,111,116,95,101,120,101,99,117,116,101,100]
+        && empty.action == [110,111,116,95,101,120,101,99,117,116,101,100] && deferred.action == [100,101,102,101,114,114,101,100] && waiting.action == [117,110,114,101,115,111,108,118,101,100]
+        && launch.action == [101,120,101,99,117,116,101] && launch.warn_authority && !launch.use_required && external.source == [101,120,116,101,114,110,97,108];
+}
+fn outcomes() -> (result: bool)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let r: outcome.Request = outcome.read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,118,101,114,105,102,105,99,97,116,105,111,110,45,114,101,112,111,114,116,47,114,101,103,114,101,115,115,105,111,110,46,106,115,111,110]);
+    let folded: DigestResult = digest.build_digest(outcome.input(r));
+    let failure: outcome.Decision = outcome.decide(r, folded);
+    if !failure.write_receipt || failure.verdict != [70,65,73,76] || failure.transition != [114,101,103,114,101,115,115,105,111,110]
+        || failure.previous_evidence_id != [112,114,101,118,105,111,117,115,45,101,118,105,100,101,110,99,101] || failure.digest.failures.len != 1 { return false; }
+    let selected: outcome.Observed = outcome.Observed { ..r.result, tests: r.result.tests[0..1],
+        summary: outcome.Declared { verdict: [80,65,83,83] } };
+    let pass_request: outcome.Request = outcome.Request { ..r, result: selected, selected: 1, exit_code: 0, previous_verdict: [70,65,73,76] };
+    let clean: DigestResult = digest.build_digest(outcome.input(pass_request));
+    let fixed: outcome.Decision = outcome.decide(pass_request, clean);
+    if !fixed.write_receipt || fixed.verdict != [80,65,83,83] || fixed.transition != [102,105,120,101,100]
+        || fixed.previous_evidence_id != [112,114,101,118,105,111,117,115,45,101,118,105,100,101,110,99,101] || !fixed.coverage.complete { return false; }
+    let partial: outcome.Decision = outcome.decide(outcome.Request { ..pass_request, truncated: true, considered: 70 }, clean);
+    if partial.write_receipt || partial.verdict != [85,78,75,78,79,87,78] || partial.verdict_source != [101,120,101,99,117,116,101,100,45,112,97,114,116,105,97,108]
+        || partial.coverage.complete || partial.coverage.considered != 70 || partial.coverage.selected != 1 { return false; }
+    let item: DigestInputTest = selected.tests[0];
+    let native: DigestInputNativeResult = DigestInputNativeResult { ..item.native_result,
+        verdict: Verdict.UNSUPPORTED, failure_kind: [85,110,115,117,112,112,111,114,116,101,100] };
+    let skipped: outcome.Observed = outcome.Observed { ..selected, summary: outcome.Declared { verdict: [85,78,83,85,80,80,79,82,84,69,68] },
+        tests: [DigestInputTest { ..item, native_result: native }] };
+    let unavailable: outcome.Request = outcome.Request { ..pass_request, exit_code: 3, result: skipped };
+    let unsupported: outcome.Decision = outcome.decide(unavailable, digest.build_digest(outcome.input(unavailable)));
+    if unsupported.verdict != [85,78,75,78,79,87,78] || unsupported.outcome != [117,110,115,117,112,112,111,114,116,101,100] { return false; }
+    let wrong_exit: outcome.Decision = outcome.decide(outcome.Request { ..r, exit_code: 0 }, folded);
+    let wrong_digest: outcome.Decision = outcome.decide(pass_request, folded);
+    let missing: outcome.Decision = outcome.decide(outcome.Request { ..r, selected: 1 }, folded);
+    let first: outcome.Decision = outcome.decide(outcome.Request { ..pass_request, previous_verdict: [], previous_evidence_id: [] }, clean);
+    let stable: outcome.Decision = outcome.decide(outcome.Request { ..pass_request, previous_verdict: [80,65,83,83] }, clean);
+    return !wrong_exit.write_receipt && wrong_exit.action == [110,111,116,95,101,120,101,99,117,116,101,100] && !wrong_digest.write_receipt
+        && !missing.write_receipt && missing.verdict.len == 0 && first.transition == [110,101,119] && first.previous_evidence_id.len == 0
+        && stable.transition == [115,116,97,98,108,101];
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if !actions_ok() { return app.failure([118,101,114,105,102,105,99,97,116,105,111,110,32,97,99,116,105,111,110,115], 1); }
+    if !outcomes() { return app.failure([114,101,99,101,105,112,116,32,101,108,105,103,105,98,105,108,105,116,121], 1); }
+    let index: Index = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,118,101,114,105,102,105,99,97,116,105,111,110,45,114,101,112,111,114,116,47,105,110,100,101,120,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,114,101,112,111,114,116,45,99,97,115,101,115,47,49]);
+    if index.cases.len != 8 { return app.failure([109,105,115,115,105,110,103,32,114,101,112,111,114,116,32,102,105,120,116,117,114,101,115], 1); }
+    iterate i over index.cases carrying checked: u64 = 0 {
+        let item: Case = index.cases[i];
+        let actual: report.Report = report.read(item.path);
+        let store: report.Store = actual.totals.store;
+        if !equal(actual.totals.summary, item.summary) || actual.exit_code != item.exit_code || actual.overall != item.overall
+            || store.admitted != item.store.admitted || store.duplicate != item.store.duplicate || store.skipped != item.store.skipped {
+            return app.failure(item.path, 1);
+        }
+        let empty: Stream = Stream { pages: [[]; 1024], count: 0 };
+        let text: Stream = append(append(append(empty, actual.heading), actual.body), actual.footer);
+        if sha256_pages(text.pages[0..text.count]) != item.text_sha256 { return app.failure(item.path, 1); }
+        next checked = checked + 1;
+    }
+    let base: report.Request = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,118,101,114,105,102,105,99,97,116,105,111,110,45,114,101,112,111,114,116,47,114,101,117,115,101,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,114,101,112,111,114,116,47,49]);
+    let first: report.Report = report.decide(report.Request { ..base, rows: [base.rows[0]; 32] });
+    let overflow: report.Row = report.Row { ..base.rows[0], action: [117,110,114,101,115,111,108,118,101,100], verdict: [], store_status: [] };
+    let last: report.Report = report.decide(report.Request { ..base, prior: [first.totals], rows: [overflow] });
+    if last.exit_code != 3 || last.totals.summary.obligations != 33 || last.totals.summary.pass != 32
+        || last.totals.summary.unknown != 1 || last.totals.store.admitted != 32 || last.body.len != 1 {
+        return app.failure([108,111,115,116,32,111,118,101,114,102,108,111,119,32,101,110,116,114,121], 1);
+    }
+    let missing: report.Row = report.Row { ..base.rows[0], verdict: [] };
+    let absent: report.Report = report.decide(report.Request { ..base, rows: [missing] });
+    let none: report.Report = report.decide(report.Request { ..base, rows: [] });
+    if absent.exit_code != 3 || absent.totals.summary.unknown != 1 || none.exit_code != 3 {
+        return app.failure([109,105,115,115,105,110,103,32,101,118,105,100,101,110,99,101,32,112,97,115,115,101,100], 1);
+    }
+    return app.success([56,32,114,101,112,111,114,116,32,103,111,108,100,101,110,115,44,32,111,118,101,114,102,108,111,119,44,32,109,105,115,115,105,110,103,32,118,101,114,100,105,99,116,32,97,110,100,32,101,109,112,116,121,32,105,110,118,101,110,116,111,114,121,44,32,97,99,116,105,111,110,115,32,97,110,100,32,114,101,99,101,105,112,116,32,101,108,105,103,105,98,105,108,105,116,121,32,112,97,115,115,101,100]);
+}

@@ -36,6 +36,7 @@
     "../mncs-language/target/release/mncs run-app native-applications/test-plan-selection-integration.json --grant-structured test_artifact --step-budget 128000000",
     "../mncs-language/target/release/mncs run-app native-applications/test-cargo-targets-integration.json --grant-structured test_artifact --step-budget 128000000",
     "../mncs-language/target/release/mncs run-app native-applications/test-repository-execution-integration.json --grant-structured test_artifact --step-budget 128000000",
+    "../mncs-language/target/release/mncs run-app native-applications/test-verification-report-integration.json --grant-structured test_artifact --step-budget 128000000",
     "../mncs-language/target/release/mncs run-app native-applications/test-execution-requests-integration.json --grant-structured test_artifact --step-budget 128000000",
     "../mncs-language/target/release/mncs run-app native-applications/test-grant-selection-integration.json --grant-structured test_artifact --step-budget 128000000",
     "../mncs-language/target/release/mncs run-app native-applications/test-manifest-toml-integration.json --grant-structured test_artifact --grant-process compiler=../mncs-language/target/release/mncs --step-budget 128000000 -- ../mncs-language/target/release/mncs",

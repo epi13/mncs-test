@@ -1,0 +1,72 @@
+{
+  "schema_version": "mncs.test.verification-report/1",
+  "repository": "fixture",
+  "revision": "abcdef123456789",
+  "dry_run": false,
+  "stats": {
+    "subprocesses": 21,
+    "inventory_runs": 2,
+    "suite_runs": 3,
+    "coherence_runs": 4,
+    "selection_runs": 5,
+    "lineage_runs": 6,
+    "recall_runs": 7,
+    "digest_runs": 8,
+    "store_read_opens": 1,
+    "store_write_opens": 1
+  },
+  "prior": [],
+  "rows": [
+    {
+      "identity": "fixture.0",
+      "action": "executed",
+      "verdict": "PASS",
+      "verdict_source": "external",
+      "transition": "",
+      "status": "None",
+      "reason": "None",
+      "tests_considered": 1,
+      "store_status": "admitted",
+      "complete": true,
+      "selected": 0,
+      "considered": 0,
+      "notes": [],
+      "failures": [],
+      "failures_omitted": 0
+    },
+    {
+      "identity": "fixture.1",
+      "action": "reused",
+      "verdict": "PASS",
+      "verdict_source": "reused-closure",
+      "transition": "",
+      "status": "None",
+      "reason": "None",
+      "tests_considered": 2,
+      "store_status": "duplicate",
+      "complete": true,
+      "selected": 0,
+      "considered": 0,
+      "notes": [],
+      "failures": [],
+      "failures_omitted": 0
+    },
+    {
+      "identity": "fixture.2",
+      "action": "reused",
+      "verdict": "PASS",
+      "verdict_source": "recalled-closure",
+      "transition": "fixed",
+      "status": "None",
+      "reason": "None",
+      "tests_considered": 3,
+      "store_status": "skipped",
+      "complete": true,
+      "selected": 0,
+      "considered": 0,
+      "notes": [],
+      "failures": [],
+      "failures_omitted": 0
+    }
+  ]
+}

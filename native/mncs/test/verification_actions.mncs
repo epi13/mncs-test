@@ -1,0 +1,117 @@
+mncs 0.19;
+module mncs.test.verification_actions;
+use mncs.std.application.v1 as app;
+
+record Bound {
+    definition_identity: [byte; up_to 128], subject_identity: [byte; up_to 1024],
+    subject_fingerprint: [byte; up_to 128], executor_identity: [byte; up_to 128],
+    invalidation_identity: [byte; up_to 128], toolchain_identity: [byte; up_to 128],
+    inventory_identity: [byte; up_to 128], closure_identity: [byte; up_to 128],
+    closure_trusted: bool, closure_fileset: [byte; up_to 128],
+    repository_revision: [byte; up_to 128], repository_fingerprint: [byte; up_to 128]
+}
+record Row {
+    identity: [byte; up_to 1024], status: [byte; up_to 128], reason: [byte; up_to 128],
+    queued: bool, deferred: bool, external: bool, authority: [byte; up_to 128],
+    presented: bool, producer: [byte; up_to 128], provable: bool, matches: [bool; up_to 1],
+    recalled: bool, head_verdict: [byte; up_to 64], verdict: [byte; up_to 64],
+    kind: [byte; up_to 128], single_source: bool, resolved_count: u64, required_count: u64,
+    head: [Bound; up_to 1], current: Bound
+}
+record Request { producer: [byte; up_to 128], dry_run: bool, rows: [Row; up_to 32] }
+record Decision {
+    identity: [byte; up_to 1024], action: [byte; up_to 64], source: [byte; up_to 64],
+    transition: [byte; up_to 64], use_required: bool, note: [byte; up_to 256],
+    affected: [[byte; up_to 64]; up_to 13], warn_authority: bool
+}
+record Report { schema_version: [byte; up_to 64], decisions: [Decision; up_to 32] }
+record Changes { names: [[byte; up_to 64]; 13], count: u64 }
+fn differences(row: Row) -> (result: [[byte; up_to 64]; up_to 13]) {
+    if row.head.len == 0 { return [[110,111,32,112,114,105,111,114,32,101,118,105,100,101,110,99,101]]; }
+    let a: Bound = row.head[0];
+    let b: Bound = row.current;
+    let moved: [bool; 13] = [
+        a.definition_identity != b.definition_identity, a.subject_identity != b.subject_identity,
+        a.subject_fingerprint != b.subject_fingerprint, a.executor_identity != b.executor_identity,
+        a.invalidation_identity != b.invalidation_identity, a.toolchain_identity != b.toolchain_identity,
+        a.inventory_identity != b.inventory_identity, a.closure_identity != b.closure_identity,
+        !a.closure_trusted, !b.closure_trusted, a.closure_fileset != b.closure_fileset,
+        a.repository_revision != b.repository_revision, a.repository_fingerprint != b.repository_fingerprint
+    ];
+    let keys: [[byte; up_to 64]; 13] = [
+        [100,101,102,105,110,105,116,105,111,110,95,105,100,101,110,116,105,116,121], [115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121], [115,117,98,106,101,99,116,95,102,105,110,103,101,114,112,114,105,110,116], [101,120,101,99,117,116,111,114,95,105,100,101,110,116,105,116,121],
+        [105,110,118,97,108,105,100,97,116,105,111,110,95,105,100,101,110,116,105,116,121], [116,111,111,108,99,104,97,105,110,95,105,100,101,110,116,105,116,121], [105,110,118,101,110,116,111,114,121,95,105,100,101,110,116,105,116,121], [99,108,111,115,117,114,101,95,105,100,101,110,116,105,116,121],
+        [99,108,111,115,117,114,101,95,117,110,116,114,117,115,116,101,100,95,98,101,102,111,114,101], [99,108,111,115,117,114,101,95,117,110,116,114,117,115,116,101,100,95,110,111,119], [99,108,111,115,117,114,101,95,102,105,108,101,115,101,116], [114,101,112,111,115,105,116,111,114,121,95,114,101,118,105,115,105,111,110], [114,101,112,111,115,105,116,111,114,121,95,102,105,110,103,101,114,112,114,105,110,116]
+    ];
+    iterate i over moved carrying diff: Changes = Changes { names: [[]; 13], count: 0 } {
+        next diff = Changes { names: replace(diff.names, diff.count, keys[i]), count: diff.count + select(moved[i], 1, 0) };
+    }
+    return diff.names[0..diff.count];
+}
+fn schedule(d: Decision, r: Row, dry: bool) -> (result: Decision) {
+    if dry { return Decision { ..d, action: [119,111,117,108,100,95,101,120,101,99,117,116,101] }; }
+    if r.kind != [110,97,116,105,118,101,95,102,105,114,115,116,95,99,108,97,115,115,95,116,101,115,116] {
+        return Decision { ..d, action: [110,111,116,95,101,120,101,99,117,116,101,100], note: [101,120,101,99,117,116,111,114,32,107,105,110,100,32,105,115,32,110,111,116,32,110,97,116,105,118,101,108,121,32,101,120,101,99,117,116,97,98,108,101] };
+    }
+    if !r.single_source {
+        return Decision { ..d, action: [110,111,116,95,101,120,101,99,117,116,101,100], note: [110,97,116,105,118,101,32,111,98,108,105,103,97,116,105,111,110,32,104,97,115,32,110,111,32,115,105,110,103,108,101,45,115,111,117,114,99,101,32,114,117,110,110,97,98,108,101,32,98,105,110,100,105,110,103] };
+    }
+    if select(d.use_required, r.required_count, r.resolved_count) == 0 {
+        return Decision { ..d, action: [110,111,116,95,101,120,101,99,117,116,101,100], note: [114,101,115,111,108,118,101,100,32,115,101,108,101,99,116,105,111,110,32,105,115,32,101,109,112,116,121,59,32,114,101,102,117,115,105,110,103,32,116,111,32,98,114,111,97,100,101,110,32,115,105,108,101,110,116,108,121] };
+    }
+    return Decision { ..d, action: [101,120,101,99,117,116,101] };
+}
+fn decide(r: Row, producer: [byte; up_to 128], dry: bool) -> (result: Decision) {
+    let runnable: bool = r.status == [110,101,119,95,101,120,101,99,117,116,105,111,110,95,114,101,113,117,105,114,101,100] || r.status == [115,116,97,108,101];
+    let warn: bool = (r.status == [99,117,114,114,101,110,116] || runnable) && r.authority != [111,107] && r.authority != [100,105,115,97,98,108,101,100] && r.authority != [101,109,112,116,121];
+    let d: Decision = Decision { identity: r.identity, action: [117,110,114,101,115,111,108,118,101,100], source: [], transition: [],
+        use_required: false, note: [], affected: [], warn_authority: warn };
+    if r.external && r.status == [99,117,114,114,101,110,116] && !dry {
+        return Decision { ..d, action: [101,120,101,99,117,116,101,100], source: [101,120,116,101,114,110,97,108], warn_authority: false };
+    }
+    if r.status == [99,117,114,114,101,110,116] {
+        if !r.presented { return Decision { ..d, note: [99,117,114,114,101,110,116,32,119,105,116,104,111,117,116,32,97,32,114,101,97,100,97,98,108,101,32,114,101,99,101,105,112,116,59,32,116,114,101,97,116,105,110,103,32,97,115,32,117,110,114,101,115,111,108,118,101,100] }; }
+        if !r.provable { return Decision { ..d, note: [77,78,67,83,32,99,111,117,108,100,32,110,111,116,32,112,114,111,118,101,32,116,104,101,32,114,101,113,117,105,114,101,100,32,115,101,108,101,99,116,105,111,110,59,32,108,101,97,118,105,110,103,32,117,110,114,101,115,111,108,118,101,100] }; }
+        if r.producer != producer {
+            return schedule(Decision { ..d, use_required: true, note: [114,101,99,101,105,112,116,32,112,114,111,100,117,99,101,114,32,100,105,102,102,101,114,115,32,102,114,111,109,32,116,104,105,115,32,118,101,114,105,102,105,101,114,59,32,114,101,45,101,120,101,99,117,116,105,110,103],
+                affected: [[118,101,114,105,102,105,101,114,32,99,104,97,110,103,101,100,32,115,105,110,99,101,32,116,104,101,32,114,101,99,101,105,112,116]] }, r, dry);
+        }
+        if r.matches.len == 0 { return Decision { ..d, note: [110,97,116,105,118,101,32,115,101,108,101,99,116,105,111,110,32,97,100,109,105,115,115,105,111,110,32,105,115,32,117,110,97,118,97,105,108,97,98,108,101,59,32,108,101,97,118,105,110,103,32,117,110,114,101,115,111,108,118,101,100] }; }
+        if !r.matches[0] {
+            return schedule(Decision { ..d, use_required: true, note: [77,78,67,83,32,102,111,117,110,100,32,116,104,97,116,32,116,104,101,32,114,101,99,101,105,112,116,32,100,111,101,115,32,110,111,116,32,99,111,118,101,114,32,116,104,101,32,114,101,113,117,105,114,101,100,32,115,101,108,101,99,116,105,111,110,59,32,114,101,45,101,120,101,99,117,116,105,110,103],
+                affected: [[116,101,115,116,32,115,101,108,101,99,116,105,111,110,32,99,104,97,110,103,101,100]] }, r, dry);
+        }
+        let source: [byte; up_to 64] = select(r.recalled, [114,101,99,97,108,108,101,100,45,99,108,111,115,117,114,101], select(r.reason == [99,108,111,115,117,114,101,95,99,117,114,114,101,110,116], [114,101,117,115,101,100,45,99,108,111,115,117,114,101], [114,101,117,115,101,100]));
+        return Decision { ..d, action: select(dry, [119,111,117,108,100,95,114,101,117,115,101], [114,101,117,115,101,100]), source: source,
+            transition: select(r.recalled && r.head_verdict != r.verdict, [114,101,99,97,108,108,101,100], []) };
+    }
+    if r.deferred { return Decision { ..d, action: [100,101,102,101,114,114,101,100] }; }
+    if runnable && r.queued {
+        if dry { return schedule(Decision { ..d, affected: differences(r) }, r, dry); }
+        return schedule(d, r, dry);
+    }
+    return d;
+}
+fn read(path: [byte; up_to 1024]) -> (result: Request)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let r: Request = structured_read(path, [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,97,99,116,105,111,110,115,47,49]);
+    return r;
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !app.context_is_bounded(context) || context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116], 2); }
+    let r: Request = read(context.argv[0]);
+    if r.rows.len == 0 { return app.failure([109,105,115,115,105,110,103,32,118,101,114,105,102,105,99,97,116,105,111,110,32,97,99,116,105,111,110,115], 2); }
+    let first: Decision = decide(r.rows[0], r.producer, r.dry_run);
+    iterate i over r.rows carrying rows: [Decision; 32] = [first; 32] {
+        next rows = replace(rows, i, decide(r.rows[i], r.producer, r.dry_run));
+    }
+    let reply: Report = Report { schema_version: [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,97,99,116,105,111,110,115,45,114,101,115,117,108,116,47,49], decisions: rows[0..r.rows.len] };
+    if structured_write(context.argv[1], reply.schema_version, reply) == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,97,99,116,105,111,110,115], 3); }
+    return app.success([]);
+}

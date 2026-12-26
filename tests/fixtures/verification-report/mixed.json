@@ -1,0 +1,153 @@
+{
+  "schema_version": "mncs.test.verification-report/1",
+  "repository": "fixture",
+  "revision": "abcdef123456789",
+  "dry_run": false,
+  "stats": {
+    "subprocesses": 21,
+    "inventory_runs": 2,
+    "suite_runs": 3,
+    "coherence_runs": 4,
+    "selection_runs": 5,
+    "lineage_runs": 6,
+    "recall_runs": 7,
+    "digest_runs": 8,
+    "store_read_opens": 1,
+    "store_write_opens": 1
+  },
+  "prior": [],
+  "rows": [
+    {
+      "identity": "fixture.0",
+      "action": "unresolved",
+      "verdict": "",
+      "verdict_source": "",
+      "transition": "",
+      "status": "None",
+      "reason": "None",
+      "tests_considered": 1,
+      "store_status": "",
+      "complete": true,
+      "selected": 0,
+      "considered": 0,
+      "notes": [],
+      "failures": [],
+      "failures_omitted": 0
+    },
+    {
+      "identity": "fixture.1",
+      "action": "executed",
+      "verdict": "FAIL",
+      "verdict_source": "",
+      "transition": "regression",
+      "status": "None",
+      "reason": "None",
+      "tests_considered": 2,
+      "store_status": "",
+      "complete": true,
+      "selected": 0,
+      "considered": 0,
+      "notes": [],
+      "failures": [
+        {
+          "qualified_name": "case0",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "0",
+          "source": "tests/π.mncs",
+          "line": "40"
+        },
+        {
+          "qualified_name": "case1",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "1",
+          "source": "tests/π.mncs",
+          "line": "41"
+        },
+        {
+          "qualified_name": "case2",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "2",
+          "source": "tests/π.mncs",
+          "line": "42"
+        },
+        {
+          "qualified_name": "case3",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "3",
+          "source": "tests/π.mncs",
+          "line": "43"
+        },
+        {
+          "qualified_name": "case4",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "4",
+          "source": "tests/π.mncs",
+          "line": "44"
+        },
+        {
+          "qualified_name": "case5",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "5",
+          "source": "tests/π.mncs",
+          "line": "45"
+        },
+        {
+          "qualified_name": "case6",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "6",
+          "source": "tests/π.mncs",
+          "line": "46"
+        },
+        {
+          "qualified_name": "case7",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "7",
+          "source": "tests/π.mncs",
+          "line": "47"
+        },
+        {
+          "qualified_name": "case8",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "8",
+          "source": "tests/π.mncs",
+          "line": "48"
+        },
+        {
+          "qualified_name": "case9",
+          "expected": "True",
+          "actual": "False",
+          "assertion_code": "9",
+          "source": "tests/π.mncs",
+          "line": "49"
+        }
+      ],
+      "failures_omitted": 5
+    },
+    {
+      "identity": "fixture.2",
+      "action": "executed",
+      "verdict": "PASS",
+      "verdict_source": "",
+      "transition": "fixed",
+      "status": "None",
+      "reason": "None",
+      "tests_considered": 3,
+      "store_status": "",
+      "complete": true,
+      "selected": 0,
+      "considered": 0,
+      "notes": [],
+      "failures": [],
+      "failures_omitted": 0
+    }
+  ]
+}

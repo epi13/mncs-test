@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.verification-report-integration",
+  "source": "../tests/verification_report_integration.mncs",
+  "module": "tests.verification_report_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "d12bcd20d345b89f512cb6e6f0c56aab38b6d1ad54490cc89b209b73a13aae62",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

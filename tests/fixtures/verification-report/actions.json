@@ -1,0 +1,59 @@
+{
+  "schema_version": "mncs.test.verification-actions/1",
+  "producer": "verifier",
+  "dry_run": false,
+  "rows": [
+    {
+      "identity": "suite",
+      "status": "current",
+      "reason": "closure_current",
+      "queued": false,
+      "deferred": false,
+      "external": false,
+      "authority": "ok",
+      "presented": true,
+      "producer": "verifier",
+      "provable": true,
+      "matches": [
+        true
+      ],
+      "recalled": false,
+      "head_verdict": "FAIL",
+      "verdict": "PASS",
+      "kind": "native_first_class_test",
+      "single_source": true,
+      "resolved_count": 0,
+      "required_count": 1,
+      "head": [
+        {
+          "definition_identity": "",
+          "subject_identity": "",
+          "subject_fingerprint": "",
+          "executor_identity": "",
+          "invalidation_identity": "",
+          "toolchain_identity": "",
+          "inventory_identity": "",
+          "repository_revision": "",
+          "repository_fingerprint": "",
+          "closure_identity": "old",
+          "closure_trusted": true,
+          "closure_fileset": ""
+        }
+      ],
+      "current": {
+        "definition_identity": "",
+        "subject_identity": "",
+        "subject_fingerprint": "",
+        "executor_identity": "",
+        "invalidation_identity": "",
+        "toolchain_identity": "",
+        "inventory_identity": "",
+        "repository_revision": "",
+        "repository_fingerprint": "",
+        "closure_identity": "new",
+        "closure_trusted": true,
+        "closure_fileset": ""
+      }
+    }
+  ]
+}

@@ -1,0 +1,170 @@
+mncs 0.19;
+module mncs.test.verification_report;
+use mncs.std.application.v1 as app;
+use mncs.std.json_emit.v1 as json;
+
+// The verifier measures at most 32 obligations. Subsequent pages retain
+// overflow rows and the preceding page's totals in inventory order.
+record Summary {
+    obligations: u64, tests_considered: u64, reused: u64, reused_closure: u64,
+    reused_recalled: u64, executed: u64, would_reuse: u64, would_execute: u64,
+    pass: u64, fail: u64, unknown: u64, deferred: u64, not_executed: u64,
+    unresolved: u64, regressions: u64, fixed: u64
+}
+record Store { admitted: u64, duplicate: u64, skipped: u64 }
+record Totals { summary: Summary, store: Store }
+record Stats {
+    subprocesses: u64, inventory_runs: u64, suite_runs: u64, coherence_runs: u64,
+    selection_runs: u64, lineage_runs: u64, recall_runs: u64, digest_runs: u64,
+    store_read_opens: u64, store_write_opens: u64
+}
+record Failure {
+    qualified_name: [byte; up_to 4096], expected: [byte; up_to 4096], actual: [byte; up_to 4096],
+    assertion_code: [byte; up_to 4096], source: [byte; up_to 4096], line: [byte; up_to 4096]
+}
+record Row {
+    identity: [byte; up_to 1024], action: [byte; up_to 64], verdict: [byte; up_to 64],
+    verdict_source: [byte; up_to 128], transition: [byte; up_to 64], status: [byte; up_to 128],
+    reason: [byte; up_to 4096], store_status: [byte; up_to 64], tests_considered: u64,
+    complete: bool, selected: u64, considered: u64, notes: [[byte; up_to 4096]; up_to 64],
+    failures: [Failure; up_to 64], failures_omitted: u64
+}
+record Request {
+    repository: [byte; up_to 1024], revision: [byte; up_to 128], dry_run: bool,
+    stats: Stats, prior: [Totals; up_to 1], rows: [Row; up_to 32]
+}
+record Line { parts: [[byte; up_to 4096]; up_to 40] }
+record Lines { values: [Line; 416], count: u64 }
+record Report {
+    schema_version: [byte; up_to 64], totals: Totals, overall: [byte; up_to 16], exit_code: u64,
+    heading: [Line; up_to 3], body: [Line; up_to 416], footer: [Line; up_to 2]
+}
+fn initial() -> (result: Totals) {
+    return Totals { summary: Summary {
+        obligations: 0, tests_considered: 0, reused: 0, reused_closure: 0, reused_recalled: 0,
+        executed: 0, would_reuse: 0, would_execute: 0, pass: 0, fail: 0, unknown: 0,
+        deferred: 0, not_executed: 0, unresolved: 0, regressions: 0, fixed: 0
+    }, store: Store { admitted: 0, duplicate: 0, skipped: 0 } };
+}
+fn pending(action: [byte; up_to 64]) -> (result: bool) {
+    return action == [117,110,114,101,115,111,108,118,101,100] || action == [100,101,102,101,114,114,101,100] || action == [110,111,116,95,101,120,101,99,117,116,101,100];
+}
+fn add(t: Totals, row: Row) -> (result: Totals) {
+    let s: Summary = t.summary;
+    let a: [byte; up_to 64] = row.action;
+    let reuse: bool = a == [114,101,117,115,101,100] || a == [119,111,117,108,100,95,114,101,117,115,101];
+    let known: bool = reuse || a == [101,120,101,99,117,116,101,100] || a == [119,111,117,108,100,95,101,120,101,99,117,116,101] || a == [100,101,102,101,114,114,101,100] || a == [110,111,116,95,101,120,101,99,117,116,101,100];
+    let passed: bool = row.verdict == [80,65,83,83];
+    let failed: bool = row.verdict == [70,65,73,76];
+    let unknown: bool = !passed && !failed && (row.verdict == [85,78,75,78,79,87,78] || pending(a) || reuse || a == [101,120,101,99,117,116,101,100]);
+    return Totals { summary: Summary {
+        obligations: s.obligations + 1, tests_considered: s.tests_considered + row.tests_considered,
+        reused: s.reused + select(a == [114,101,117,115,101,100], 1, 0),
+        reused_closure: s.reused_closure + select(reuse && row.verdict_source == [114,101,117,115,101,100,45,99,108,111,115,117,114,101], 1, 0),
+        reused_recalled: s.reused_recalled + select(reuse && row.verdict_source == [114,101,99,97,108,108,101,100,45,99,108,111,115,117,114,101], 1, 0),
+        executed: s.executed + select(a == [101,120,101,99,117,116,101,100], 1, 0),
+        would_reuse: s.would_reuse + select(a == [119,111,117,108,100,95,114,101,117,115,101], 1, 0),
+        would_execute: s.would_execute + select(a == [119,111,117,108,100,95,101,120,101,99,117,116,101], 1, 0),
+        pass: s.pass + select(passed, 1, 0), fail: s.fail + select(failed, 1, 0),
+        unknown: s.unknown + select(unknown, 1, 0),
+        deferred: s.deferred + select(a == [100,101,102,101,114,114,101,100], 1, 0),
+        not_executed: s.not_executed + select(a == [110,111,116,95,101,120,101,99,117,116,101,100], 1, 0),
+        unresolved: s.unresolved + select(known, 0, 1),
+        regressions: s.regressions + select(row.transition == [114,101,103,114,101,115,115,105,111,110], 1, 0),
+        fixed: s.fixed + select(row.transition == [102,105,120,101,100], 1, 0)
+    }, store: Store {
+        admitted: t.store.admitted + select(row.store_status == [97,100,109,105,116,116,101,100], 1, 0),
+        duplicate: t.store.duplicate + select(row.store_status == [100,117,112,108,105,99,97,116,101], 1, 0),
+        skipped: t.store.skipped + select(row.store_status == [115,107,105,112,112,101,100], 1, 0)
+    } };
+}
+fn num(n: u64) -> (result: [byte; up_to 64]) {
+    let w: Writer = json.put_u64(json.open(), n);
+    return w.buf[0..w.len];
+}
+fn push(lines: Lines, parts: [[byte; up_to 4096]; up_to 40]) -> (result: Lines) {
+    return Lines { values: replace(lines.values, lines.count, Line { parts: parts }), count: lines.count + 1 };
+}
+fn details(lines: Lines, row: Row) -> (result: Lines) {
+    let verdict: [byte; up_to 64] = select(row.verdict.len == 0, [226,128,148], row.verdict);
+    let source: [byte; up_to 128] = select(row.verdict_source.len == 0, row.action, row.verdict_source);
+    let change: [byte; up_to 32] = select(row.transition == [114,101,103,114,101,115,115,105,111,110], [32,42,42,42,32,82,69,71,82,69,83,83,73,79,78,32,42,42,42], select(row.transition == [102,105,120,101,100], [32,42,42,42,32,70,73,88,69,68,32,42,42,42], []));
+    let show: bool = pending(row.action);
+    let first: Lines = push(lines, [[32,32,91], row.action, [93,32], row.identity, [58,32], verdict, [32,40], source, [41], change,
+        select(show, [32,91], []), select(show, row.status, []), select(show, [47], []), select(show, row.reason, []), select(show, [93], []),
+        select(row.complete, [], [32,91,112,97,114,116,105,97,108,32]), select(row.complete, [], num(row.selected)), select(row.complete, [], [47]),
+        select(row.complete, [], num(row.considered)), select(row.complete, [], [93])]);
+    let notes: u64 = select(row.notes.len > 3, 3, row.notes.len);
+    let failures: u64 = select(row.failures.len > 8, 8, row.failures.len);
+    iterate i over row.notes[0..notes] carrying annotated: Lines = first {
+        next annotated = push(annotated, [[32,32,32,32,110,111,116,101,58,32], row.notes[i]]);
+    }
+    iterate j over row.failures[0..failures] carrying detail: Lines = annotated {
+        let f: Failure = row.failures[j];
+        next detail = push(detail, [[32,32,32,32,70,65,73,76,32], f.qualified_name, [32,101,120,112,101,99,116,101,100,61], f.expected, [32,97,99,116,117,97,108,61], f.actual,
+            [32,99,111,100,101,61], f.assertion_code, [32], f.source, [58], f.line]);
+    }
+    if row.failures_omitted == 0 { return detail; }
+    return push(detail, [[32,32,32,32,46,46,46,32], num(row.failures_omitted), [32,102,117,114,116,104,101,114,32,102,97,105,108,117,114,101,40,115,41,32,111,109,105,116,116,101,100,32,40,100,105,103,101,115,116,32,98,111,117,110,100,41]]);
+}
+fn heading(r: Request, s: Summary, overall: [byte; up_to 16]) -> (result: [Line; up_to 3]) {
+    let dry: bool = r.dry_run;
+    let length: u64 = select(r.revision.len < 12, r.revision.len, 12);
+    let lines: [Line; 3] = [
+        Line { parts: [[109,110,99,115,45,116,101,115,116,32], select(dry, [97,102,102,101,99,116,101,100], [118,101,114,105,102,121]), [58,32], r.repository, [32,64,32], r.revision[0..length],
+            [32,40], num(s.obligations), [32,111,98,108,105,103,97,116,105,111,110,115,44,32], num(s.tests_considered), [32,116,101,115,116,115,32,99,111,110,115,105,100,101,114,101,100,41,32,45,62,32], overall] },
+        Line { parts: [select(dry, [32,32,119,111,117,108,100,45,114,101,117,115,101,58,32], [32,32,114,101,117,115,101,100,58,32]), num(select(dry, s.would_reuse, s.reused)),
+            [32,40], num(s.reused_closure), [32,99,108,111,115,117,114,101,44,32], num(s.reused_recalled), [32,114,101,99,97,108,108,101,100,41,32],
+            select(dry, [194,183,32,119,111,117,108,100,45,101,120,101,99,117,116,101,58,32], [194,183,32,101,120,101,99,117,116,101,100,58,32]), num(select(dry, s.would_execute, s.executed)),
+            [32,194,183,32,112,97,115,115,58,32], num(s.pass), [32,194,183,32,102,97,105,108,58,32], num(s.fail), [32,194,183,32,117,110,107,110,111,119,110,58,32], num(s.unknown),
+            [32,194,183,32,100,101,102,101,114,114,101,100,58,32], num(s.deferred), select(dry, [], [32,194,183,32,110,111,116,45,101,120,101,99,117,116,101,100,58,32]), select(dry, [], num(s.not_executed)),
+            [32,194,183,32,117,110,114,101,115,111,108,118,101,100,58,32], num(s.unresolved)] },
+        Line { parts: [[32,32,116,114,97,110,115,105,116,105,111,110,115,58,32], num(s.regressions), [32,114,101,103,114,101,115,115,105,111,110,40,115,41,44,32], num(s.fixed), [32,102,105,120,101,100]] }
+    ];
+    return lines[0..select(s.regressions > 0 || s.fixed > 0, 3, 2)];
+}
+fn footer(s: Store, stats: Stats) -> (result: [Line; up_to 2]) {
+    return [
+        Line { parts: [[32,32,115,116,111,114,101,58,32], num(s.admitted), [32,97,100,109,105,116,116,101,100,32,194,183,32], num(s.duplicate), [32,100,117,112,108,105,99,97,116,101,32,194,183,32], num(s.skipped), [32,115,107,105,112,112,101,100]] },
+        Line { parts: [[32,32,99,111,115,116,58,32], num(stats.subprocesses), [32,115,117,98,112,114,111,99,101,115,115,101,115,32,40], num(stats.inventory_runs), [32,105,110,118,101,110,116,111,114,121,44,32],
+            num(stats.suite_runs), [32,115,117,105,116,101,44,32], num(stats.coherence_runs), [32,99,111,104,101,114,101,110,99,101,44,32], num(stats.selection_runs),
+            [32,115,101,108,101,99,116,105,111,110,44,32], num(stats.lineage_runs), [32,108,105,110,101,97,103,101,44,32], num(stats.recall_runs), [32,114,101,99,97,108,108,44,32], num(stats.digest_runs),
+            [32,100,105,103,101,115,116,59,32], num(stats.store_read_opens + stats.store_write_opens), [32,115,116,111,114,101,32,111,112,101,110,115,41]] }
+    ];
+}
+fn seed(prior: [Totals; up_to 1]) -> (result: Totals) {
+    if prior.len == 0 { return initial(); }
+    return prior[0];
+}
+fn decide(r: Request) -> (result: Report) {
+    let empty: Lines = Lines { values: [Line { parts: [] }; 416], count: 0 };
+    iterate i over r.rows carrying totals: Totals = seed(r.prior) {
+        next totals = add(totals, r.rows[i]);
+    }
+    iterate j over r.rows carrying lines: Lines = empty {
+        next lines = details(lines, r.rows[j]);
+    }
+    let s: Summary = totals.summary;
+    let incomplete: bool = s.obligations == 0 || s.unknown > 0 || s.unresolved > 0 || s.would_execute > 0;
+    let code: u64 = select(s.fail > 0, 1, select(incomplete, 3, 0));
+    let overall: [byte; up_to 16] = select(code == 1, [70,65,73,76], select(code == 3, [73,78,67,79,77,80,76,69,84,69], [80,65,83,83]));
+    return Report { schema_version: [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,114,101,112,111,114,116,45,114,101,115,117,108,116,47,49], totals: totals, overall: overall,
+        exit_code: code, heading: heading(r, s, overall), body: lines.values[0..lines.count], footer: footer(totals.store, r.stats) };
+}
+fn read(path: [byte; up_to 1024]) -> (result: Report)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let r: Request = structured_read(path, [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,114,101,112,111,114,116,47,49]);
+    return decide(r);
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !app.context_is_bounded(context) || context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116], 2); }
+    let report: Report = read(context.argv[0]);
+    if structured_write(context.argv[1], report.schema_version, report) == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,114,101,112,111,114,116], 3); }
+    return app.success([]);
+}

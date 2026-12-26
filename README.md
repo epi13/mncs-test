@@ -667,16 +667,28 @@ mncs-test verify: mncs-test @ 157903ab14d7 (3 obligations, 7 tests considered) -
   ...
 ```
 
-The host measures the world (git, content digests, compiler
-`test-inventory` without execution); the native coherence policy decides
-current/queued/deferred/excluded; queued native suites execute
-identity-bound through `mncs test`; the native digest renders each
-outcome; receipts bind world to verdict content-addressed and atomically;
-and the repo-local Store vaults the timeless evidence core. Unmeasurable
-is UNKNOWN (never queued blindly, never green); only single-source
-native obligations execute; a recorded FAIL stays a FAIL; selection
-changes re-execute. Exit codes are `0` pass, `1` fail, `3` incomplete,
-`2` harness error.
+The adapter measures Git state, file content and compiler inventory. Native
+coherence and selection checks supply evidence and identities to the action
+policy. That policy chooses reuse, recall, execution or deferral, and lists
+changed fields for dry runs. The adapter launches only a bound single-source
+suite. The outcome application checks its exit code, declared verdict and
+selected count against the folded test results before authorizing a receipt.
+Truncated inventory produces UNKNOWN and no receipt. The adapter admits
+authorized evidence to Store and atomically writes its local projection.
+
+The report application accumulates inventory pages of up to 32 rows. Pass
+the preceding response's `totals` as the only element of `prior` for a
+continuation. Concatenate the last heading, all bodies in order and the
+last footer. Join each line's parts and append one newline. Exit codes are
+0 for pass, 1 for failure, 3 for incomplete and 2 for a harness error.
+A failure takes precedence over incomplete entries.
+
+```bash
+bin/mncs-test-verification-actions tests/fixtures/verification-report/actions.json .mncs/actions.json
+bin/mncs-test-verification-outcome tests/fixtures/verification-report/regression.json .mncs/outcome.json
+bin/mncs-test-verification-report tests/fixtures/verification-report/mixed.json .mncs/report.json
+../mncs-language/target/release/mncs run-app native-applications/test-verification-report-integration.json --grant-structured test_artifact --step-budget 128000000
+```
 
 From an entered MNCS session the same operation is one command:
 

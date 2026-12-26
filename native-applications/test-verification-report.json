@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.verification-report",
+  "source": "../native/mncs/test/verification_report.mncs",
+  "module": "mncs.test.verification_report",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "ff9d47fe88358efb531f155acff56df8820ca5a11a3133b4e596ffa0e7ec1838",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

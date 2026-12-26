@@ -1,0 +1,43 @@
+{
+  "schema_version": "mncs.test.verification-report/1",
+  "repository": "fixture",
+  "revision": "abcdef123456789",
+  "dry_run": false,
+  "stats": {
+    "subprocesses": 21,
+    "inventory_runs": 2,
+    "suite_runs": 3,
+    "coherence_runs": 4,
+    "selection_runs": 5,
+    "lineage_runs": 6,
+    "recall_runs": 7,
+    "digest_runs": 8,
+    "store_read_opens": 1,
+    "store_write_opens": 1
+  },
+  "prior": [],
+  "rows": [
+    {
+      "identity": "fixture.0",
+      "action": "executed",
+      "verdict": "UNKNOWN",
+      "verdict_source": "executed-partial",
+      "transition": "",
+      "status": "None",
+      "reason": "None",
+      "tests_considered": 1,
+      "store_status": "",
+      "complete": false,
+      "selected": 64,
+      "considered": 129,
+      "notes": [
+        "inventory truncated",
+        "π",
+        "third",
+        "hidden"
+      ],
+      "failures": [],
+      "failures_omitted": 0
+    }
+  ]
+}

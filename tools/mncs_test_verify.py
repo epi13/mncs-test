@@ -247,7 +247,12 @@ def verifier_key() -> str:
     members = [
         "tools/mncs_test_verify.py",
         "native/mncs/test/digest_transport.mncs",
-        "native-applications/test-digest-project.json",
+        "native/mncs/test/verification_actions.mncs",
+        "native/mncs/test/verification_outcome.mncs",
+        "native/mncs/test/verification_report.mncs",
+        "native-applications/test-verification-actions.json",
+        "native-applications/test-verification-outcome.json",
+        "native-applications/test-verification-report.json",
         "tools/mncs_test_native.py",
         "native/mncs/test/digest.mncs",
         "native/mncs/test/verification_coherence.mncs",
@@ -1599,20 +1604,6 @@ def execute_suite(
         record["outcome"] = "infrastructure"
         record["detail"] = "suite returned an invalid result schema"
         return record
-    summary = result.get("summary", {})
-    verdict = summary.get("verdict") if isinstance(summary, dict) else None
-    if completed.returncode == 0 and verdict == "PASS":
-        record["outcome"] = "pass"
-    elif completed.returncode == 1 and verdict == "FAIL":
-        record["outcome"] = "fail"
-    elif verdict == "UNSUPPORTED":
-        record["outcome"] = "unsupported"
-        record["detail"] = "suite verdict is UNSUPPORTED"
-    else:
-        record["outcome"] = "infrastructure"
-        record["detail"] = (
-            f"exit {completed.returncode} disagrees with verdict {verdict!r}"
-        )
     record["result"] = result
     return record
 
@@ -1668,18 +1659,19 @@ def verify_repository(
     (opened lazily, closed explicitly even on failure), and measures
     each distinct source closure once. See RunStores.
     """
+    return _verify_with_output(
+        repo, mncs=mncs, max_executions=max_executions, suite_timeout=suite_timeout,
+        inventory_timeout=inventory_timeout, coherence_timeout=coherence_timeout,
+        max_failures=max_failures, admit_store=admit_store, dry_run=dry_run,
+    )[0]
+
+
+def _verify_with_output(repo: Path, **options) -> tuple[dict, str, int]:
     stores = RunStores()
     try:
         return _verify_repository_inner(
             repo,
-            mncs=mncs,
-            max_executions=max_executions,
-            suite_timeout=suite_timeout,
-            inventory_timeout=inventory_timeout,
-            coherence_timeout=coherence_timeout,
-            max_failures=max_failures,
-            admit_store=admit_store,
-            dry_run=dry_run,
+            **options,
             stores=stores,
         )
     finally:
@@ -1698,7 +1690,7 @@ def _verify_repository_inner(
     admit_store: bool = True,
     dry_run: bool = False,
     stores: RunStores | None = None,
-) -> dict:
+) -> tuple[dict, str, int]:
     repo = repo.resolve()
     receipts_dir = repo / ".mncs" / "test-receipts"
     artifacts_root = repo / ".mncs" / "test-artifacts"
@@ -1977,6 +1969,11 @@ def _verify_repository_inner(
         except (OSError, subprocess.SubprocessError, ValueError, VerifyError) as error:
             world["external_error"] = str(error)[:MAX_STDERR_TEXT]
 
+    actions = verification_actions(
+        [_action_row(measured[key], verdicts[key], key in run_queue)
+         for key in row_order if key in verdicts],
+        mncs, repo, base_environment, dry_run, stats,
+    )
     for identity in row_order:
         world = measured[identity]
         verdict = verdicts.get(identity)
@@ -1992,7 +1989,7 @@ def _verify_repository_inner(
         entries[identity] = act_on_verdict(
             world,
             verdict,
-            identity in run_queue,
+            actions[identity],
             repo,
             mncs,
             receipts_dir,
@@ -2012,6 +2009,7 @@ def _verify_repository_inner(
         stats["store_write_opens"] = stores.write_opens
     removed = 0 if dry_run else collect_garbage(artifacts_root)
     return assemble_report(
+        mncs, repo, base_environment,
         repository,
         revision,
         obligations,
@@ -2177,41 +2175,54 @@ def _read_world_evidence(
     }
 
 
-def bound_diff(world: dict) -> list[str]:
-    """Name the bound fields that differ from the recorded receipt.
+def _action_row(world: dict, verdict: dict, queued: bool) -> dict:
+    receipt = world.get("presented")
+    head = world.get("receipt")
+    admission = world.get("selection_admission") or {}
+    required = admission.get("required_test_identities")
+    matches = admission.get("head_matches")
+    executor = world["obligation"].get("executor", {})
+    sources = executor.get("source_paths")
+    return {
+        "identity": world["obligation"]["identity"],
+        "status": verdict.get("status", "unknown"),
+        "reason": verdict.get("reason", "unknown"),
+        "queued": queued, "deferred": verdict.get("deferred", False),
+        "external": world.get("external_execution", False),
+        "authority": world.get("authority", {}).get("status") or "",
+        "presented": receipt is not None, "producer": (receipt or {}).get("producer") or "",
+        "provable": admission.get("provable") is True and isinstance(required, list),
+        "matches": [matches] if type(matches) is bool else [],
+        "recalled": world.get("recall") is not None,
+        "head_verdict": (head or {}).get("verdict") or "",
+        "verdict": (receipt or {}).get("verdict") or "",
+        "kind": executor.get("kind") or "",
+        "single_source": isinstance(sources, list) and len(sources) == 1 and isinstance(sources[0], str),
+        "resolved_count": len([item for item in verdict.get("resolved_test_identities", []) if item]),
+        "required_count": len(required or []),
+        "head": [{**empty_evidence(), **head["bound"]}] if head else [],
+        "current": world["bound"],
+    }
 
-    Obligation-level affected-ness only: the system can prove WHICH
-    obligation would rerun and WHICH identity moved, not which test
-    inside the suite is affected (that needs the compiler-resolved
-    closure of MNCS-TEST-P-014).
-    """
-    receipt = world.get("receipt")
-    if receipt is None:
-        return ["no prior evidence"]
-    stored = receipt.get("bound", {})
-    current = world.get("bound", {})
-    fields = (
-        "definition_identity",
-        "subject_identity",
-        "subject_fingerprint",
-        "executor_identity",
-        "invalidation_identity",
-        "toolchain_identity",
-        "inventory_identity",
-        "closure_identity",
-    )
-    moved = [key for key in fields if stored.get(key) != current.get(key)]
-    if stored.get("closure_trusted", False) is not True:
-        moved.append("closure_untrusted_before")
-    if current.get("closure_trusted", False) is not True:
-        moved.append("closure_untrusted_now")
-    if stored.get("closure_fileset") != current.get("closure_fileset"):
-        moved.append("closure_fileset")
-    if stored.get("repository_revision") != current.get("repository_revision"):
-        moved.append("repository_revision")
-    if stored.get("repository_fingerprint") != current.get("repository_fingerprint"):
-        moved.append("repository_fingerprint")
-    return moved
+
+def verification_actions(rows, mncs, repo, environment, dry_run, stats):
+    if not rows:
+        return {}
+    stats["subprocesses"] += 1
+    schema = "mncs.test.verification-actions/1"
+    try:
+        result = run_native_app(
+            "test-verification-actions.json",
+            {"schema_version": schema, "producer": VERIFY_VERSION, "dry_run": dry_run, "rows": rows},
+            request_schema=schema, result_schema="mncs.test.verification-actions-result/1",
+            mncs=mncs, cwd=repo, environment=environment, step_budget=128000000,
+        )
+    except NativeTransportError as error:
+        raise VerifyError(f"verification actions failed: {error}") from error
+    decisions = result["decisions"]
+    if [item["identity"] for item in decisions] != [item["identity"] for item in rows]:
+        raise VerifyError("verification actions returned different obligation identities")
+    return {item["identity"]: item for item in decisions}
 
 
 def repair_projection(receipts_dir: Path, world: dict) -> str | None:
@@ -2269,7 +2280,7 @@ def repair_projection(receipts_dir: Path, world: dict) -> str | None:
 def act_on_verdict(
     world: dict,
     verdict: dict,
-    queued: bool,
+    decision: dict,
     repo: Path,
     mncs: str,
     receipts_dir: Path,
@@ -2292,15 +2303,15 @@ def act_on_verdict(
         "identity": identity,
         "status": status,
         "reason": reason,
-        "action": "unresolved",
+        "action": decision["action"],
         "verdict": None,
-        "verdict_source": None,
-        "transition": None,
+        "verdict_source": decision["source"] or None,
+        "transition": decision["transition"] or None,
         "tests_considered": world["test_count"],
         "resolved_test_identities": resolved,
         "notes": [],
     }
-    if world.get("external_execution"):
+    if decision["source"] == "external":
         entry.update(action="executed", verdict=verdict["verdict"],
                      evidence_id=verdict["evidence_id"], verdict_source="external")
         return entry
@@ -2311,85 +2322,26 @@ def act_on_verdict(
         if repair_note:
             entry["notes"].append(repair_note)
     authority = world.get("authority", {})
-    if authority.get("status") not in ("ok", "disabled", "empty") and status in (
-        "current",
-        "stale",
-        "new_execution_required",
-    ):
+    if decision["warn_authority"]:
         entry["notes"].append(
             f"evidence authority {authority.get('status')}: {authority.get('detail')}"
         )
-    if status == "current":
-        receipt = world["presented"]
-        if receipt is None:  # Native policy trusts evidence we cannot read: re-check.
-            entry["notes"].append("current without a readable receipt; treating as unresolved")
-            return entry
-        # The verifier itself is trust base: a receipt from another producer
-        # version never reuses, even when the bound world matches.
-        if receipt.get("producer") != VERIFY_VERSION:
-            entry["notes"].append(
-                "receipt producer differs from this verifier; re-executing"
-            )
-            admission = world.get("selection_admission", {})
-            required = (
-                admission.get("required_test_identities")
-                if isinstance(admission, dict) and admission.get("provable") is True
-                else None
-            )
-            if required is None:
-                entry["notes"].append("MNCS could not prove the required selection; leaving unresolved")
-                return entry
-            if dry_run:
-                entry["action"] = "would_execute"
-                entry["notes"].append("affected: verifier changed since the receipt")
-                return entry
-            return execute_bound_suite(
-                world, entry, repo, mncs, receipts_dir, artifacts_root, store_dir,
-                suite_timeout, max_failures, admit_store, stats, list(required),
-                stores=stores, environment=base_environment,
-            )
-        # A `current` verdict carries no resolved selection (nothing to
-        # execute), so the native selection application supplies both the
-        # current requirement and exact receipt coverage decision.
-        admission = world.get("selection_admission", {})
-        required = (
-            admission.get("required_test_identities")
-            if isinstance(admission, dict) and admission.get("provable") is True
-            else None
+    if decision["note"]:
+        entry["notes"].append(decision["note"])
+    if decision["action"] == "would_execute":
+        entry["notes"].append("affected: " + ", ".join(decision["affected"]))
+    if decision["action"] == "execute":
+        selected = world["selection_admission"]["required_test_identities"] if decision["use_required"] else resolved
+        return execute_bound_suite(
+            world, entry, repo, mncs, receipts_dir, artifacts_root, store_dir,
+            suite_timeout, max_failures, admit_store, stats, selected,
+            stores=stores, environment=base_environment,
         )
-        if required is None:
-            entry["notes"].append(
-                "MNCS could not prove the required selection; "
-                "refusing reuse without re-execution"
-            )
-            return entry
-        if not isinstance(admission, dict) or type(admission.get("head_matches")) is not bool:
-            entry["notes"].append("native selection admission is unavailable; leaving unresolved")
-            return entry
-        if not admission["head_matches"]:
-            entry["notes"].append(
-                "MNCS found that the receipt does not cover the required selection; re-executing"
-            )
-            if dry_run:
-                entry["action"] = "would_execute"
-                entry["notes"].append("affected: test selection changed")
-                return entry
-            return execute_bound_suite(
-                world, entry, repo, mncs, receipts_dir, artifacts_root, store_dir,
-                suite_timeout, max_failures, admit_store, stats, list(required),
-                stores=stores, environment=base_environment,
-            )
-        # The receipt consulted here is already authoritative: with
-        # Store admission it is the vault head (the file is a projection
-        # repaired above when divergent), and with --no-store the
-        # operator explicitly accepts file authority. No cross-check
-        # remains: a check that fails open on unreadable authority was
-        # the P-015 hole.
+    if decision["action"] in ("reused", "would_reuse"):
+        receipt = world["presented"]
         entry["store_generation"] = world.get("authority", {}).get("generation")
-        entry["action"] = "would_reuse" if dry_run else "reused"
         entry["verdict"] = receipt["verdict"]
-        recalled = world.get("recall") is not None
-        if recalled:
+        if decision["source"] == "recalled-closure":
             head = world.get("receipt") or {}
             entry["notes"].append(
                 f"closure recall: reusing {receipt['evidence_id'][:12]} "
@@ -2397,38 +2349,15 @@ def act_on_verdict(
                 f"latest chronological evidence is {head.get('verdict')} "
                 f"({str(head.get('evidence_id', '?'))[:12]}); not executed now"
             )
-            entry["verdict_source"] = "recalled-closure"
-            if head.get("verdict") != receipt["verdict"]:
-                entry["transition"] = "recalled"
-        elif reason == "closure_current":
+        elif decision["source"] == "reused-closure":
             produced = receipt.get("bound", {}).get("repository_revision", "?")
             current = world["bound"].get("repository_revision", "?")
             entry["notes"].append(
                 f"closure reuse: produced at {str(produced)[:12]}, "
                 f"reused at {str(current)[:12]}; semantic closure identical"
             )
-            entry["verdict_source"] = "reused-closure"
-        else:
-            entry["verdict_source"] = "reused"
         entry["digest"] = receipt.get("digest")
         entry["evidence_id"] = receipt.get("evidence_id")
-        return entry
-    if status in ("new_execution_required", "stale") and queued and not verdict.get(
-        "deferred", False
-    ):
-        if dry_run:
-            entry["action"] = "would_execute"
-            moved = bound_diff(world)
-            entry["notes"].append(f"affected: {', '.join(moved)}")
-            return entry
-        return execute_bound_suite(
-            world, entry, repo, mncs, receipts_dir, artifacts_root, store_dir,
-            suite_timeout, max_failures, admit_store, stats, resolved,
-            stores=stores, environment=base_environment,
-        )
-    if verdict.get("deferred", False):
-        entry["action"] = "deferred"
-        return entry
     return entry
 
 
@@ -2509,51 +2438,52 @@ def finish_execution(
         key: execution.get(key)
         for key in ("outcome", "detail", "exit_code", "result_path")
     }
-    if outcome in ("pass", "fail", "unsupported"):
+    if "result" in execution:
         result = execution["result"]
+        previous = world["receipt"] or {}
+        previous_verdict = previous.get("verdict")
         stats["subprocesses"] += 1
         stats["digest_runs"] += 1
         try:
-            digest = run_native_app(
-                "test-digest-project.json",
+            decision = run_native_app(
+                "test-verification-outcome.json",
                 {
-                    "schema_version": "mncs.test-digest-request/1",
+                    "schema_version": "mncs.test.verification-outcome/1",
                     "max_failures": min(max_failures, 2**64 - 1),
+                    "exit_code": execution["exit_code"],
+                    "considered": world["test_count"],
+                    "selected": len(resolved),
+                    "truncated": world["inventory_truncated"],
+                    "previous_verdict": previous_verdict or "",
+                    "previous_evidence_id": previous.get("evidence_id") or "",
                     "result": result,
                 },
-                request_schema="mncs.test-digest-request/1",
-                result_schema="mncs.test-digest/1",
-                result_filename="digest.json",
-                mncs=mncs,
-                cwd=repo,
+                request_schema="mncs.test.verification-outcome/1",
+                result_schema="mncs.test.verification-outcome-result/1",
+                step_budget=128000000, mncs=mncs, cwd=repo,
                 environment=environment if environment is not None else dict(os.environ),
             )
         except (VerifyError, NativeTransportError) as error:
             entry["action"] = "unresolved"
             entry["notes"].append(f"digest failed: {error}")
             return entry
-        verdict = {"pass": "PASS", "fail": "FAIL", "unsupported": "UNKNOWN"}[outcome]
-        entry["coverage"] = {
-            "considered": world["test_count"],
-            "selected": len(resolved),
-            "complete": not world["inventory_truncated"],
-        }
-        if world["inventory_truncated"]:
-            # Native selection expresses at most 64 identities: the executed
-            # subset is a useful signal but never a verdict over the whole
-            # inventory. Report it, write no receipt, stay UNKNOWN.
-            entry["action"] = "executed"
-            entry["verdict"] = "UNKNOWN"
-            entry["verdict_source"] = "executed-partial"
-            entry["digest"] = digest
+        entry["execution"].update(outcome=decision["outcome"], detail=decision["detail"] or None)
+        entry.update(action=decision["action"], verdict=decision["verdict"] or None,
+                     verdict_source=decision["verdict_source"] or None)
+        if decision["detail"] and not decision["write_receipt"]:
+            entry["notes"].append(decision["detail"])
+        if not decision["verdict"]:
+            return entry
+        verdict = decision["verdict"]
+        digest = decision["digest"]
+        entry.update(digest=digest, coverage=decision["coverage"])
+        if not decision["write_receipt"]:
             entry["notes"].append(
                 f"inventory truncated: executed {len(resolved)} of "
                 f"{world['test_count']} tests; no receipt written"
             )
             return entry
-        previous = world["receipt"]
-        previous_verdict = previous.get("verdict") if previous else None
-        previous_evidence_id = previous.get("evidence_id") if previous else None
+        previous_evidence_id = decision["previous_evidence_id"] or None
         receipt = {
             "schema_version": RECEIPT_SCHEMA,
             "obligation_identity": identity,
@@ -2597,21 +2527,10 @@ def finish_execution(
                 "verdict stands, projection uncommitted"
             )
         write_receipt(receipts_dir, receipt)
-        entry["action"] = "executed"
-        entry["verdict"] = verdict
-        entry["verdict_source"] = "executed"
-        entry["digest"] = digest
         entry["evidence_id"] = receipt["evidence_id"]
         entry["previous_evidence_id"] = previous_evidence_id
         entry["store_generation"] = entry["store"].get("generation")
-        if previous_verdict == "PASS" and verdict == "FAIL":
-            entry["transition"] = "regression"
-        elif previous_verdict == "FAIL" and verdict == "PASS":
-            entry["transition"] = "fixed"
-        elif previous_verdict is None:
-            entry["transition"] = "new"
-        else:
-            entry["transition"] = "stable"
+        entry["transition"] = decision["transition"]
         return entry
     entry["action"] = "not_executed"
     entry["verdict"] = None
@@ -2624,7 +2543,31 @@ def finish_execution(
 # ---------------------------------------------------------------------------
 
 
+def _report_row(entry: dict, measured: dict) -> dict:
+    coverage = entry.get("coverage") or {}
+    digest = entry.get("digest") or {}
+    return {
+        **{key: entry.get(key) or "" for key in
+           ("identity", "action", "verdict", "verdict_source", "transition")},
+        "status": str(entry.get("status")),
+        "reason": str(entry.get("reason")),
+        "tests_considered": measured.get(entry["identity"], {}).get("test_count", 0),
+        "store_status": (entry.get("store") or {}).get("status") or "",
+        "complete": coverage.get("complete", True),
+        "selected": coverage.get("selected", 0),
+        "considered": coverage.get("considered", 0),
+        "notes": entry.get("notes", []),
+        "failures": [
+            {key: str(failure.get(key)) for key in
+             ("qualified_name", "expected", "actual", "assertion_code", "source", "line")}
+            for failure in digest.get("failures") or []
+        ],
+        "failures_omitted": digest.get("failures_omitted") or 0,
+    }
+
+
 def assemble_report(
+    mncs: str, repo: Path, environment: dict[str, str],
     repository: str,
     revision: str,
     obligations: list[dict],
@@ -2638,81 +2581,38 @@ def assemble_report(
     git_note: str | None,
     max_executions: int,
     dry_run: bool,
-) -> dict:
+) -> tuple[dict, str, int]:
     ordered = [entries[obligation["identity"]] for obligation in obligations]
-    tests_considered = sum(item["test_count"] for item in measured.values())
-    summary = {
-        "obligations": len(obligations),
-        "tests_considered": tests_considered,
-        "reused": 0,
-        "reused_closure": 0,
-        "reused_recalled": 0,
-        "executed": 0,
-        "would_reuse": 0,
-        "would_execute": 0,
-        "pass": 0,
-        "fail": 0,
-        "unknown": 0,
-        "deferred": 0,
-        "not_executed": 0,
-        "unresolved": 0,
-        "regressions": 0,
-        "fixed": 0,
-    }
-    store = {"admitted": 0, "duplicate": 0, "skipped": 0}
-    for entry in ordered:
-        action = entry.get("action")
-        if action == "reused":
-            summary["reused"] += 1
-            if entry.get("verdict_source") == "reused-closure":
-                summary["reused_closure"] += 1
-            elif entry.get("verdict_source") == "recalled-closure":
-                summary["reused_recalled"] += 1
-        elif action == "executed":
-            summary["executed"] += 1
-        elif action == "would_reuse":
-            summary["would_reuse"] += 1
-            if entry.get("verdict_source") == "reused-closure":
-                summary["reused_closure"] += 1
-            elif entry.get("verdict_source") == "recalled-closure":
-                summary["reused_recalled"] += 1
-        elif action == "would_execute":
-            summary["would_execute"] += 1
-        elif action == "deferred":
-            summary["deferred"] += 1
-        elif action == "not_executed":
-            summary["not_executed"] += 1
-        else:
-            summary["unresolved"] += 1
-        verdict = entry.get("verdict")
-        if verdict == "PASS":
-            summary["pass"] += 1
-        elif verdict == "FAIL":
-            summary["fail"] += 1
-        elif verdict == "UNKNOWN" or (action in ("unresolved", "deferred", "not_executed")):
-            summary["unknown"] += 1
-        if entry.get("transition") == "regression":
-            summary["regressions"] += 1
-        if entry.get("transition") == "fixed":
-            summary["fixed"] += 1
-        outcome = (entry.get("store") or {}).get("status")
-        if outcome in store:
-            store[outcome] += 1
-    if summary["fail"] > 0:
-        overall = "FAIL"
-    elif summary["unknown"] > 0 or summary["unresolved"] > 0 or summary["would_execute"] > 0:
-        overall = "INCOMPLETE"
-    else:
-        overall = "PASS"
+    schema = "mncs.test.verification-report/1"
+    prior = []
+    body = []
+    for offset in range(0, max(1, len(ordered)), MAX_OBLIGATIONS):
+        stats["subprocesses"] += 1
+        try:
+            result = run_native_app(
+                "test-verification-report.json",
+                {"schema_version": schema, "repository": repository, "revision": revision,
+                 "dry_run": dry_run, "stats": stats, "prior": prior,
+                 "rows": [_report_row(item, measured)
+                          for item in ordered[offset:offset + MAX_OBLIGATIONS]]},
+                request_schema=schema, result_schema="mncs.test.verification-report-result/1",
+                mncs=mncs, cwd=repo, environment=environment, step_budget=128000000,
+            )
+        except NativeTransportError as error:
+            raise VerifyError(f"verification report failed: {error}") from error
+        prior = [result["totals"]]
+        body.extend(result["body"])
+    text = "".join("".join(line["parts"]) + "\n"
+                   for line in result["heading"] + body + result["footer"])
     return {
         "schema_version": REPORT_SCHEMA,
         "producer": VERIFY_VERSION,
         "repository": repository,
         "revision": revision,
-        "overall": overall,
-        "summary": summary,
+        "overall": result["overall"],
+        "summary": result["totals"]["summary"],
         "coherence_summary": coherence_summary,
-        "store": store,
+        "store": result["totals"]["store"],
         "stats": dict(stats),
         "artifacts_removed": artifacts_removed,
         "toolchain_version": toolchain_version,
@@ -2721,94 +2621,7 @@ def assemble_report(
         "max_executions": max_executions,
         "dry_run": dry_run,
         "obligations": ordered,
-    }
-
-
-def render_report_text(report: dict) -> str:
-    summary = report["summary"]
-    dry_run = report.get("dry_run", False)
-    verb = "affected" if dry_run else "verify"
-    lines = [
-        (
-            f"mncs-test {verb}: {report['repository']} @ {report['revision'][:12]} "
-            f"({summary['obligations']} obligations, "
-            f"{summary['tests_considered']} tests considered) -> {report['overall']}"
-        ),
-    ]
-    if dry_run:
-        lines.append(
-            f"  would-reuse: {summary['would_reuse']} "
-            f"({summary['reused_closure']} closure, "
-            f"{summary['reused_recalled']} recalled) "
-            f"· would-execute: {summary['would_execute']} "
-            f"· pass: {summary['pass']} · fail: {summary['fail']} "
-            f"· unknown: {summary['unknown']} · deferred: {summary['deferred']} "
-            f"· unresolved: {summary['unresolved']}"
-        )
-    else:
-        lines.append(
-            f"  reused: {summary['reused']} ({summary['reused_closure']} closure, "
-            f"{summary['reused_recalled']} recalled) "
-            f"· executed: {summary['executed']} "
-            f"· pass: {summary['pass']} · fail: {summary['fail']} "
-            f"· unknown: {summary['unknown']} · deferred: {summary['deferred']} "
-            f"· not-executed: {summary['not_executed']} · unresolved: {summary['unresolved']}"
-        )
-    if summary["regressions"] or summary["fixed"]:
-        lines.append(
-            f"  transitions: {summary['regressions']} regression(s), "
-            f"{summary['fixed']} fixed"
-        )
-    for entry in report["obligations"]:
-        action = entry.get("action")
-        verdict = entry.get("verdict") or "—"
-        source = entry.get("verdict_source") or action
-        line = f"  [{action}] {entry['identity']}: {verdict} ({source})"
-        if entry.get("transition") in ("regression", "fixed"):
-            line += f" *** {entry['transition'].upper()} ***"
-        if action in ("unresolved", "not_executed", "deferred"):
-            line += f" [{entry.get('status')}/{entry.get('reason')}]"
-        coverage = entry.get("coverage") or {}
-        if coverage and not coverage.get("complete", True):
-            line += f" [partial {coverage.get('selected')}/{coverage.get('considered')}]"
-        lines.append(line)
-        for note in entry.get("notes", [])[:3]:
-            lines.append(f"    note: {note}")
-        digest = entry.get("digest") or {}
-        for failure in (digest.get("failures") or [])[:8]:
-            lines.append(
-                f"    FAIL {failure.get('qualified_name')} "
-                f"expected={failure.get('expected')} actual={failure.get('actual')} "
-                f"code={failure.get('assertion_code')} "
-                f"{failure.get('source')}:{failure.get('line')}"
-            )
-        omitted = (digest.get("failures_omitted") or 0) if isinstance(digest, dict) else 0
-        if omitted:
-            lines.append(f"    ... {omitted} further failure(s) omitted (digest bound)")
-    store = report.get("store", {})
-    lines.append(
-        f"  store: {store.get('admitted', 0)} admitted · "
-        f"{store.get('duplicate', 0)} duplicate · {store.get('skipped', 0)} skipped"
-    )
-    stats = report.get("stats", {})
-    store_opens = stats.get("store_read_opens", 0) + stats.get("store_write_opens", 0)
-    lines.append(
-        f"  cost: {stats.get('subprocesses', 0)} subprocesses "
-        f"({stats.get('inventory_runs', 0)} inventory, {stats.get('suite_runs', 0)} suite, "
-        f"{stats.get('coherence_runs', 0)} coherence, {stats.get('selection_runs', 0)} selection, "
-        f"{stats.get('lineage_runs', 0)} lineage, {stats.get('recall_runs', 0)} recall, "
-        f"{stats.get('digest_runs', 0)} digest; {store_opens} store opens)"
-    )
-    return "\n".join(lines) + "\n"
-
-
-def exit_code_for(report: dict) -> int:
-    summary = report["summary"]
-    if summary["fail"] > 0:
-        return 1
-    if summary["unknown"] > 0 or summary["unresolved"] > 0 or summary["would_execute"] > 0:
-        return 3
-    return 0
+    }, text, result["exit_code"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2835,7 +2648,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         repo = arguments.repo.resolve()
         mncs = find_mncs(arguments.mncs, repo)
-        report = verify_repository(
+        report, text, exit_code = _verify_with_output(
             repo,
             mncs=mncs,
             max_executions=arguments.max_executions,
@@ -2855,8 +2668,8 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.format == "json":
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
-        print(render_report_text(report), end="")
-    return exit_code_for(report)
+        print(text, end="")
+    return exit_code
 
 
 if __name__ == "__main__":
