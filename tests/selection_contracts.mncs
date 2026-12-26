@@ -29,7 +29,10 @@ test current_evidence_avoids_execution() -> (result: TestResult) {
     let selected: [[byte; up_to 1024]; up_to 16] = result.selected_test_identities;
     let reused: [[byte; up_to 1024]; up_to 16] = result.reused_obligation_identities;
     let run: [[byte; up_to 1024]; up_to 16] = result.new_execution_obligation_identities;
-    let ok: bool = selected.len == 1 && selection.same_identity(selected[0], b)
+    let obligations: [[byte; up_to 1024]; up_to 16] = result.selected_obligation_identities;
+    let ok: bool = obligations.len == 2 && selection.same_identity(obligations[0], [1])
+        && selection.same_identity(obligations[1], [2])
+        && selected.len == 1 && selection.same_identity(selected[0], b)
         && reused.len == 1 && selection.same_identity(reused[0], [1])
         && run.len == 1 && selection.same_identity(run[0], [2]);
     return from_assertion(equals_bool(true, ok, 9401));
@@ -56,4 +59,13 @@ test missing_and_unresolved_stay_distinct() -> (result: TestResult) {
     let ok: bool = absent.len == 1 && selection.same_identity(absent[0], x)
         && unresolved.len == 1 && selection.same_identity(unresolved[0], [6]);
     return from_assertion(equals_bool(true, ok, 9403));
+}
+
+test new_execution_without_cases_is_unresolved() -> (result: TestResult) {
+    let fresh: SelectionObligation = obligation(7, contracts.ObligationStatus.new_execution_required, []);
+    let result: SelectionResult = evaluate([fresh]);
+    let unresolved: [[byte; up_to 1024]; up_to 16] = result.selection_unresolved;
+    let ok: bool = result.selected_test_identities.len == 0 && result.missing_test_identities.len == 0
+        && unresolved.len == 1 && selection.same_identity(unresolved[0], [7]);
+    return from_assertion(equals_bool(true, ok, 9404));
 }

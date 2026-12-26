@@ -4361,44 +4361,6 @@ def apply_verification_plan(
     return selected
 
 
-def _apply_obligation_plan_oracle(
-    tests: list[dict[str, Any]], obligation_plan: dict[str, Any]
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Historical Python projection retained for explicit differential tests."""
-
-    by_id = {str(test.get("id")): test for test in tests if test.get("id")}
-    required_test_ids: set[str] = set()
-    unresolved: list[str] = []
-    for item in obligation_plan.get("obligations", []):
-        if not isinstance(item, dict) or item.get("status") == "current":
-            continue
-        identities = item.get("test_case_identities", [])
-        executor = item.get("executor")
-        executor_kind = executor.get("kind") if isinstance(executor, dict) else None
-        requires_native_test = executor_kind == "native_first_class_test" or executor is None
-        if requires_native_test and (not isinstance(identities, list) or not identities):
-            unresolved.append(str(item.get("identity", "unknown")))
-            continue
-        if isinstance(identities, list):
-            required_test_ids.update(str(identity) for identity in identities)
-    missing = sorted(required_test_ids - set(by_id))
-    if missing:
-        raise ManifestError(
-            "obligation plan names tests absent from the current compiler inventory: "
-            + ", ".join(missing)
-        )
-    selected = [test for test in tests if str(test.get("id")) in required_test_ids]
-    return selected, {
-        "selected_obligation_identities": list(obligation_plan.get("_selected_obligation_identities", [])),
-        "reused_obligation_identities": list(obligation_plan.get("_reused_obligation_identities", [])),
-        "new_execution_obligation_identities": list(obligation_plan.get("_new_execution_obligation_identities", [])),
-        "selection_unresolved": unresolved,
-        "evidence": list(obligation_plan.get("evidence", [])),
-        "sufficient_to_stop": bool(obligation_plan.get("stop", {}).get("sufficient_to_stop")),
-        "obligation_plan_id": obligation_plan.get("obligation_plan_id"),
-    }
-
-
 def _native_selection_identities(value: Any, label: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
         raise ManifestError(f"native obligation selection returned malformed {label}")
@@ -4413,18 +4375,9 @@ def apply_obligation_plan(
     cwd: Path | None = None,
     environment: dict[str, str] | None = None,
     timeout_seconds: int = 180,
-    native: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Apply an identity-bound plan through the native Test selection kernel.
+    """Apply the bound plan using the native selection kernel."""
 
-    The Python path is available only with ``native=False`` for differential
-    testing. Normal runner invocations provide the compiler binary and use the
-    MNCS application; Python retains only JSON/process transport and the
-    final inventory projection.
-    """
-
-    if not native:
-        return _apply_obligation_plan_oracle(tests, obligation_plan)
     if not mncs or cwd is None or environment is None:
         raise ManifestError("native obligation selection requires mncs, cwd, and environment")
 
