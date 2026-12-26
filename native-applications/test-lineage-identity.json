@@ -5,7 +5,7 @@
   "module": "mncs.test.lineage_identity_v1",
   "entry_function": "lineage_identity_app_v1",
   "profile": "0.18",
-  "interface_identity": "5d717a1946f380a840bb26706cb3ca37a77b82da26b12cb25bc42a4262930e34",
+  "interface_identity": "2e9656cd03994e92755c9120e0eff250f550c9617446a70881cee511eb7fd551",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

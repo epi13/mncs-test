@@ -5,7 +5,7 @@
   "module": "mncs.test.public_result_json_token_v1",
   "entry_function": "public_result_json_token_start_app_v1",
   "profile": "0.18",
-  "interface_identity": "5a8f5975f3693ccd8793e2fa978571fbc3a562ca1400e2e34c88f470f0c09576",
+  "interface_identity": "2f967dd07acc1eed9084801657ddb68b358bc09f60da91092f57a1a453d38928",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

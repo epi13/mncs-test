@@ -5,7 +5,7 @@
   "module": "mncs.test.family_check_request_native_v1",
   "entry_function": "family_check_request_native_app_v1",
   "profile": "0.18",
-  "interface_identity": "f2de520f29629e0f07f2e4626036d95dfd210168f73586a06924fcf11dee527f",
+  "interface_identity": "a4ff20543ffce5f81e376aac40e7b9bb7a7aaada2c725b657c92e53abb3a3370",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

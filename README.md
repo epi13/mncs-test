@@ -10,6 +10,19 @@ cache. The Language cache owner enforces its byte, entry, and idle-age limits;
 see `mncs-language/docs/native-application-cache.md`. Cache contents are not
 durable test evidence and may be regenerated.
 
+## Gen 9 self-check
+
+Run `bin/mncs-test-gen9` after bootstrapping the sibling Gen 9 compiler.
+It requires Bash, Python 3, jq, the release VM and the standard library.
+Override their checkout or executable paths with `MNCS_COMPILER_CHECKOUT`,
+`MNCS_VM` and `MNCS_STDLIB_ROOT`. The command emits the build and VM
+records together and checks that the executed artifact matches the build.
+
+The seven checks in `native/mncs/test/self_checks.mncs` also back the
+declarations in `tests/self_suite.mncs`. MNCS computes the suite verdict.
+A healthy run has six passes and one intentional skip. Use the existing
+test entrypoint for general test discovery and manifest execution.
+
 <!-- MNCS:generated:begin -->
 ## Project entry
 

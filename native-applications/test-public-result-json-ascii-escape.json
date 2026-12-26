@@ -5,7 +5,7 @@
   "module": "mncs.test.public_result_json_ascii_v1",
   "entry_function": "public_result_json_ascii_app_v1",
   "profile": "0.18",
-  "interface_identity": "d47242c2a00443a5b489e356540b2979b8505bcdf6102765a67f082fde01b267",
+  "interface_identity": "014a51ecce5375c6bb53becf004410ee55908957355807a593610aa6d9ff007a",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

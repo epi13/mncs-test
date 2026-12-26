@@ -5,7 +5,7 @@
   "module": "mncs.test.result_identity_v1",
   "entry_function": "result_identity_stream_app_v1",
   "profile": "0.18",
-  "interface_identity": "02c05882c68e23134a3e2c52ab89a2409eabab00a8b26ea9523dbaf86f2df53b",
+  "interface_identity": "f9886c7789751f3723656f7d21925a401f2d4785ab87ec2b2b63a6710b4def39",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

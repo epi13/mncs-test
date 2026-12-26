@@ -5,7 +5,7 @@
   "module": "mncs.test.result_summary_projection_v1",
   "entry_function": "result_summary_projection_app_v1",
   "profile": "0.18",
-  "interface_identity": "5fc21903935ff7fa6e16c2c38edd86a8934d8b166a46448255c26c958394b87d",
+  "interface_identity": "b1a02b62c13b5c1cc19234b75014e3fc77c4e0b1cb2188be0c6c268d2fe9f976",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

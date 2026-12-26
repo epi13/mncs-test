@@ -5,7 +5,7 @@
   "module": "mncs.test.replay_schema_v1",
   "entry_function": "replay_schema_app_v1",
   "profile": "0.18",
-  "interface_identity": "ffb12a497c9dacc5e15ccbd36e99a6ba538c40d026ff4b4bea3ace12bc588d63",
+  "interface_identity": "2aa11e26dcbf1023b8a577f78fa0d4f5ba315cabca2c1242390a8bf51dbfad4e",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

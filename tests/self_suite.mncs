@@ -6,40 +6,32 @@ mncs 0.18;
 module tests.self_suite;
 
 use mncs.test.assertions;
-use mncs.test.suite;
-use mncs.test.generative;
-use mncs.test.snapshot;
-use mncs.test.runner;
-use mncs.std.task.v1;
+use mncs.test.self_checks as checks;
 
 test arithmetic() -> (result: TestResult) {
-    return from_assertion(equals_i64(42, 19 +% 23, 1001));
+    return checks.arithmetic();
 }
 
 test boolean() -> (result: TestResult) {
-    return from_assertion(equals_bool(true, select(3 > 1, true, false), 1002));
+    return checks.boolean();
 }
 
 test task_lifecycle() -> (result: TestResult) {
-    return from_assertion(equals_i64(0, candidate_invalid(), 1003));
+    return checks.task_lifecycle();
 }
 
 test property_replay() -> (result: TestResult) {
-    let drawn: i64 = replay(42, 7, 97) as i64;
-    return from_assertion(equals_i64(58, drawn, 1004));
+    return checks.property_replay();
 }
 
 test snapshot_witness() -> (result: TestResult) {
-    let expected: [byte; 4] = [1, 2, 3, 4];
-    let target: Witness = Witness { length: 4, checksum: 30 };
-    return from_assertion(equals_bool(true, same(bytes(expected), target), 1005));
+    return checks.snapshot_witness();
 }
 
 test skipped() -> (result: TestResult) {
-    return skip(1006);
+    return checks.case_skipped();
 }
 
 test native_runner_policy() -> (result: TestResult) {
-    let policy: Policy = native_policy();
-    return from_assertion(equals_bool(true, is_native(policy), 1007));
+    return checks.native_runner_policy();
 }

@@ -11184,8 +11184,12 @@ def run_manifest(args: argparse.Namespace) -> int:
             obligation_selection=obligation_selection,
         )
     except ManifestError as error:
+        # Minimal error documents do not contain markers from discarded test results.
+        raw_result_fragments.clear()
         result = minimal_result(classification="invalid_invocation", message=str(error), cwd=cwd)
     except AdapterError as error:
+        # Minimal error documents do not contain markers from discarded test results.
+        raw_result_fragments.clear()
         result = minimal_result(classification="infrastructure_failure", message=str(error), cwd=cwd)
     finally:
         if artifacts is not None:

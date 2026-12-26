@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Explicit self-check. MNCS owns every check, the fold and the verdict code.
+set -euo pipefail
+if (( $# )); then echo "usage: mncs-test-gen9" >&2; exit 2; fi
+root=$(cd "$(dirname "$0")/.." && pwd)
+compiler=${MNCS_COMPILER_CHECKOUT:-"$root/../mncs-compiler"}
+vm=${MNCS_VM:-"$root/../mncs-vm/target/release/mncs-vm"}
+stdlib=${MNCS_STDLIB_ROOT:-"$root/../mncs-stdlib"}
+work=$(mktemp -d)
+trap 'rm -f "$work"/{suite,record,build}.json; rmdir "$work"' EXIT
+python3 "$compiler/tools/gen9.py" --vm "$vm" \
+    --target mncs:0.2:function:mncs.test.self_checks::self_summary \
+    --output "$work/suite.json" "$stdlib"/library/std/{application,task}.mncs \
+    "$root"/native/mncs/test/{assertions,suite,generative,snapshot,runner,self_checks}.mncs >"$work/build.json"
+"$vm" run --artifact "$work/suite.json" --callable mncs.test.self_checks::self_summary >"$work/record.json"
+jq -s '{build: .[0], execution: .[1]}' "$work/build.json" "$work/record.json"
+code=$(jq -ser '
+  if .[1].outcome.kind != "completed" or .[1].record.artifact_id != .[0].artifact_id
+  then error("incomplete execution or artifact mismatch") else
+  [.[1].record.returned[0].Record.fields[] | select(.[0]=="verdict_code") | .[1].Integer.value]
+  | if length == 1 and (.[0] == 0 or .[0] == 1 or .[0] == 3) then .[0]
+    else error("invalid native verdict") end end' "$work/build.json" "$work/record.json")
+exit "$code"

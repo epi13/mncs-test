@@ -5,7 +5,7 @@
   "module": "mncs.test.run_identity_v1",
   "entry_function": "run_identity_app_v1",
   "profile": "0.18",
-  "interface_identity": "67e59fe8d0ac5378e31a87e3fe874dd9c70c7ca76c05c7ba5b4baab3969ad8d2",
+  "interface_identity": "e2ded85aba9cc62d90bd09d6009c59a19b610b60148c59ae031655ee7535bbaa",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

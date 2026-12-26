@@ -5,7 +5,7 @@
   "module": "mncs.test.execution_envelope_adjudication_v1",
   "entry_function": "execution_envelope_adjudication_app_v1",
   "profile": "0.18",
-  "interface_identity": "ca3f29b4a44ca383286ccae7afb3c7dd5a9002ae6e9443be21ce56121650c1e9",
+  "interface_identity": "5115cad3f9bfcfacb1650d94028b928dae95fc6551bc37229b07eb0d111ffe50",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

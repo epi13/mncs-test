@@ -5,7 +5,7 @@
   "module": "mncs.test.compile_diagnostic_verdict_v1",
   "entry_function": "compile_diagnostic_verdict_app_v1",
   "profile": "0.18",
-  "interface_identity": "90041a1407a6bc9931a8baceb3b4055df60cd2c9065eba931522407214369c2e",
+  "interface_identity": "91be45faee2533ed9ca547c1db905b6ef9ea6d489bcc3e679e2ea80c9c94ccdd",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

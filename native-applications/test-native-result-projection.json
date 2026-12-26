@@ -5,7 +5,7 @@
   "module": "mncs.test.native_result_projection_v1",
   "entry_function": "native_result_projection_app_v1",
   "profile": "0.18",
-  "interface_identity": "4d3ab69ba1a1d8b14d1a07b54937c58aab7e294450bfe11f8f9f7adb61e0f5ce",
+  "interface_identity": "ac25433c74f23a87d14fa0894be93fb65e928fb2b54cbb964e366e6dd980bf62",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"
