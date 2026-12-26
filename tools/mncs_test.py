@@ -73,8 +73,8 @@ PUBLIC_RESULT_JSON_ASCII_RESULT_SCHEMA = "mncs.test.public-json-ascii-escape/1"
 PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA = "mncs.test.public-json-native-token-tape-start-request/1"
 PUBLIC_RESULT_JSON_NATIVE_TAPE_REQUEST_SCHEMA = "mncs.test.public-json-native-token-tape-request/2"
 PUBLIC_RESULT_JSON_NATIVE_TAPE_RESULT_SCHEMA = "mncs.test.public-json-native-tokenize-window/3"
-PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA = "mncs.test.public-json-source-digest-request/2"
-PUBLIC_RESULT_JSON_SOURCE_DIGEST_RESULT_SCHEMA = "mncs.test.public-json-source-digest/2"
+PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA = "mncs.test.public-json-source-digest-request/3"
+PUBLIC_RESULT_JSON_SOURCE_DIGEST_RESULT_SCHEMA = "mncs.test.public-json-source-digest/3"
 PUBLIC_RESULT_JSON_TOKEN_TAPE_REQUEST_SCHEMA = "mncs.test.public-json-token-tape-request/4"
 PUBLIC_RESULT_JSON_TOKEN_TAPE_RESULT_SCHEMA = "mncs.test.public-json-token-tape/2"
 NATIVE_RESULT_PROJECTION_REQUEST_SCHEMA = "mncs.test.native-result-projection-request/1"
@@ -105,9 +105,7 @@ PUBLIC_RESULT_JSON_KEY_ORDER_MAX_INPUT_BYTES = PUBLIC_RESULT_JSON_MAX_OUTPUT_BYT
 # This mirrors the native key-order parser bound; Python leaves value-count
 # support decisions to MNCS instead of projecting the input tree for preflight.
 PUBLIC_RESULT_JSON_KEY_ORDER_MAX_VALUES = 1024
-PUBLIC_RESULT_JSON_NATIVE_TAPE_CHUNKS_PER_WINDOW = 4
-PUBLIC_RESULT_JSON_NATIVE_TOKEN_STREAM_WINDOWED_MAX_BYTES = 7800
-PUBLIC_RESULT_JSON_SOURCE_DIGEST_CHUNKS_PER_WINDOW = 16
+PUBLIC_RESULT_JSON_NATIVE_TOKEN_STREAM_WINDOWED_MAX_BYTES = PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
 MANIFEST_SCHEMA = "mncs.test-manifest/1"
 MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA = "mncs.test.manifest-test-validation-request/2"
 MANIFEST_TEST_VALIDATION_RESULT_SCHEMA = "mncs.test.manifest-test-validation/2"
@@ -624,64 +622,6 @@ def _native_public_result_ascii_escape(
     return escaped
 
 
-def _initial_native_sha256_state() -> dict[str, Any]:
-    return {
-        "h": [
-            1779033703,
-            3144134277,
-            1013904242,
-            2773480762,
-            1359893119,
-            2600822924,
-            528734635,
-            1541459225,
-        ],
-        "total": 0,
-        "buf": [0] * 64,
-        "buffered": 0,
-    }
-
-
-def _native_byte_buffer_shape(value: Any, *, length: int = 64) -> bool:
-    """Accept the JSON string or numeric-array form of a native byte buffer."""
-    if isinstance(value, str):
-        try:
-            return len(value.encode("utf-8")) == length
-        except UnicodeEncodeError:
-            return False
-    return (
-        isinstance(value, list)
-        and len(value) == length
-        and all(
-            isinstance(byte, int)
-            and not isinstance(byte, bool)
-            and 0 <= byte <= 255
-            for byte in value
-        )
-    )
-
-
-def _native_public_result_source_digest(
-    document_request: dict[str, Any],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> bool | None:
-    """Verify the transported source digest in bounded native windows."""
-    document = document_request.get("document")
-    input_hash = document_request.get("input_sha256")
-    if not isinstance(document, dict) or not isinstance(input_hash, str):
-        return False
-    return _native_public_result_digest_document(
-        document,
-        expected_sha256=input_hash,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-
-
 def _native_public_result_output_digest(
     payload: bytes,
     *,
@@ -689,7 +629,7 @@ def _native_public_result_output_digest(
     cwd: Path,
     environment: dict[str, str],
 ) -> str | None:
-    """Hash native output bytes in bounded MNCS windows without a host digest."""
+    """Hash all output pages in a single MNCS invocation."""
     if not payload or len(payload) > PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
         return None
     chunks = _public_result_input_chunks(payload)
@@ -700,256 +640,33 @@ def _native_public_result_output_digest(
         ],
         "byte_length": len(payload),
     }
-    digest = _native_public_result_digest_document(
-        document,
-        expected_sha256=None,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    return digest if isinstance(digest, str) else None
-
-
-def _native_public_result_digest_document(
-    document: dict[str, Any],
-    *,
-    expected_sha256: str | None,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> bool | str | None:
-    """Run the native digest continuation in verification or calculation mode."""
-    if set(document) != {"chunks", "byte_length"}:
-        return False
-    chunks = document.get("chunks")
-    byte_length = document.get("byte_length")
-    if (
-        not isinstance(chunks, list)
-        or not chunks
-        or len(chunks) > PUBLIC_RESULT_JSON_INPUT_MAX_CHUNKS
-        or type(byte_length) is not int
-        or not 0 < byte_length <= PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
-        or (expected_sha256 is not None and not SHA256_HEX.fullmatch(expected_sha256))
-    ):
-        return False
-    total_bytes = 0
-    for chunk in chunks:
-        if not isinstance(chunk, dict) or set(chunk) != {"bytes", "length"}:
-            return False
-        raw = chunk.get("bytes")
-        length = chunk.get("length")
-        if (
-            not isinstance(raw, str)
-            or type(length) is not int
-            or not 0 < length <= PUBLIC_RESULT_JSON_INPUT_CHUNK_BYTES
-        ):
-            return False
-        try:
-            encoded = raw.encode("utf-8")
-        except UnicodeEncodeError:
-            return False
-        if len(encoded) != length:
-            return False
-        total_bytes += length
-    if total_bytes != byte_length:
-        return False
-
-    hash_state = _initial_native_sha256_state()
-    chunk_index = 0
-    while chunk_index < len(chunks):
-        next_expected = min(
-            chunk_index + PUBLIC_RESULT_JSON_SOURCE_DIGEST_CHUNKS_PER_WINDOW,
-            len(chunks),
+    if len(chunks) > PUBLIC_RESULT_JSON_INPUT_MAX_CHUNKS:
+        return None
+    try:
+        result = run_native_app(
+            "test-public-document-digest.json",
+            {
+                "schema_version": PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA,
+                "document": document,
+                "input_sha256": "",
+                "verify_input_sha256": False,
+            },
+            request_schema=PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA,
+            result_schema=PUBLIC_RESULT_JSON_SOURCE_DIGEST_RESULT_SCHEMA,
+            mncs=mncs,
+            cwd=cwd,
+            environment=environment,
         )
-        request = {
-            "schema_version": PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA,
-            "document": document,
-            "input_sha256": expected_sha256 or "",
-            "verify_input_sha256": expected_sha256 is not None,
-            "chunk_index": chunk_index,
-            "hash_state": hash_state,
-        }
-        try:
-            result = run_native_app(
-                "test-public-result-json-source-digest.json",
-                request,
-                request_schema=PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA,
-                result_schema=PUBLIC_RESULT_JSON_SOURCE_DIGEST_RESULT_SCHEMA,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-                step_budget=8_000_000,
-            )
-        except (NativeBudgetExhaustedError, NativeInputBoundError):
-            return None
-        except NativeTransportError as error:
-            raise AdapterError(f"MNCS public-result source digest failed: {error}") from error
-
-        if result.get("schema_version") != PUBLIC_RESULT_JSON_SOURCE_DIGEST_RESULT_SCHEMA:
-            raise AdapterError("MNCS public-result source digest returned an unsupported result schema")
-        if type(result.get("supported")) is not bool:
-            raise AdapterError("MNCS public-result source digest returned malformed support metadata")
-        if not result["supported"]:
-            return False
-
-        output_hash = result.get("hash_state")
-        output_next = result.get("next_chunk_index")
-        complete = result.get("complete")
-        if (
-            result.get("input_sha256") != (expected_sha256 or "")
-            or type(output_next) is not int
-            or output_next != next_expected
-            or type(complete) is not bool
-            or complete != (next_expected == len(chunks))
-            or not isinstance(output_hash, dict)
-        ):
-            raise AdapterError("MNCS public-result source digest returned malformed continuation state")
-        if complete:
-            digest = result.get("sha256")
-            if not isinstance(digest, str) or not SHA256_HEX.fullmatch(digest):
-                raise AdapterError("MNCS public-result source digest returned a malformed digest")
-            if expected_sha256 is not None:
-                return digest == expected_sha256
-            return digest
-        if result.get("sha256") != "":
-            raise AdapterError("MNCS public-result source digest returned an unexpected partial digest")
-
-        h = output_hash.get("h")
-        buf = output_hash.get("buf")
-        total = output_hash.get("total")
-        buffered = output_hash.get("buffered")
-        expected_offset = sum(chunk["length"] for chunk in chunks[:next_expected])
-        if (
-            not isinstance(h, list)
-            or len(h) != 8
-            or any(type(word) is not int or not 0 <= word <= 0xFFFFFFFF for word in h)
-            or not _native_byte_buffer_shape(buf)
-            or type(total) is not int
-            or type(buffered) is not int
-            or buffered >= 64
-            or total != expected_offset
-            or buffered != expected_offset % 64
-        ):
-            raise AdapterError("MNCS public-result source digest returned malformed hash state")
-        hash_state = output_hash
-        chunk_index = output_next
-
-    return False
-
-
-def _native_public_result_token_stream(
-    document: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> tuple[dict[str, Any], list[int]] | None:
-    """Return an integrity-checked token stream produced by the native cursor."""
-    if not document or len(document) > PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
+    except (NativeBudgetExhaustedError, NativeInputBoundError):
         return None
-    prepared = _native_public_result_document_request(document)
-    if prepared is None:
+    except NativeTransportError as error:
+        raise AdapterError(f"native Test public-result digest failed: {error}") from error
+    if result.get("supported") is False:
         return None
-    start_request, source_length = prepared
-    source_chunks = start_request["document"]["chunks"]
-    input_hash = start_request["input_sha256"]
-    packed_source = b"".join(chunk["bytes"].encode("utf-8") for chunk in source_chunks)
-    if (
-        packed_source != document
-        or source_length != len(document)
-        or not isinstance(input_hash, str)
-        or not SHA256_HEX.fullmatch(input_hash)
-    ):
-        raise AdapterError("MNCS public-result token source changed during transport packing")
-
-    token_words: list[int] = []
-    token_count = 0
-    next_chunk_index = 0
-    scan_state: dict[str, Any] | None = None
-    cursor_state: dict[str, Any] | None = None
-    window_chunks = PUBLIC_RESULT_JSON_NATIVE_TAPE_CHUNKS_PER_WINDOW
-    while next_chunk_index < len(source_chunks):
-        next_expected = min(next_chunk_index + window_chunks, len(source_chunks))
-        if next_chunk_index == 0:
-            application = "test-public-result-json-native-token-tape.json"
-            request_schema = PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA
-            request = {
-                "schema_version": request_schema,
-                "document": start_request["document"],
-                "input_sha256": input_hash,
-            }
-        else:
-            if scan_state is None or cursor_state is None:
-                raise AdapterError("MNCS native JSON tokenizer omitted its initialized continuation state")
-            application = "test-public-result-json-native-token-tape-window.json"
-            request_schema = PUBLIC_RESULT_JSON_NATIVE_TAPE_REQUEST_SCHEMA
-            request = {
-                "schema_version": request_schema,
-                "document": start_request["document"],
-                "input_sha256": input_hash,
-                "chunk_index": next_chunk_index,
-                "scan_state": scan_state,
-                "cursor_state": cursor_state,
-                "token_words": token_words,
-                "token_count": token_count,
-            }
-        try:
-            result = run_native_app(
-                application,
-                request,
-                request_schema=request_schema,
-                result_schema=PUBLIC_RESULT_JSON_NATIVE_TAPE_RESULT_SCHEMA,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-                step_budget=8_000_000,
-            )
-        except (NativeBudgetExhaustedError, NativeInputBoundError):
-            return None
-        except NativeTransportError as error:
-            raise AdapterError(f"MNCS native JSON tokenization failed: {error}") from error
-
-        if result.get("schema_version") != PUBLIC_RESULT_JSON_NATIVE_TAPE_RESULT_SCHEMA:
-            raise AdapterError("MNCS native JSON tokenizer returned an unsupported result schema")
-        if type(result.get("supported")) is not bool:
-            raise AdapterError("MNCS native JSON tokenizer returned malformed support metadata")
-        if not result["supported"]:
-            return None
-        output_words = result.get("token_words")
-        output_count = result.get("token_count")
-        output_next = result.get("next_chunk_index")
-        complete = result.get("complete")
-        output_scan = result.get("scan_state")
-        output_cursor = result.get("cursor_state")
-        if (
-            result.get("input_sha256") != input_hash
-            or type(output_count) is not int
-            or not 1 <= output_count <= 512
-            or not isinstance(output_words, list)
-            or len(output_words) != output_count
-            or any(type(word) is not int or not 0 <= word < 2**53 for word in output_words)
-            or output_next != next_expected
-            or type(complete) is not bool
-            or complete != (next_expected == len(source_chunks))
-            or not isinstance(output_scan, dict)
-            or not isinstance(output_cursor, dict)
-        ):
-            raise AdapterError("MNCS native JSON tokenizer returned malformed continuation state")
-        token_words = output_words
-        token_count = output_count
-        scan_state = output_scan
-        cursor_state = output_cursor
-        next_chunk_index = output_next
-
-    if _native_public_result_source_digest(
-        start_request,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    ) is not True:
-        return None
-
-    return start_request, token_words
+    digest = result.get("sha256")
+    if result.get("supported") is not True or not isinstance(digest, str) or not SHA256_HEX.fullmatch(digest):
+        raise AdapterError("MNCS public-result digest returned malformed output")
+    return digest
 
 
 def _native_public_result_token_tape_output(
@@ -996,145 +713,33 @@ def _native_public_result_token_tape(
     cwd: Path,
     environment: dict[str, str],
 ) -> tuple[bytes, str] | None:
-    """Prefer bounded fused native token streams before the windowed fallback."""
-    if document and len(document) <= 4096:
-        prepared = _native_public_result_document_request(document)
-        if prepared is not None:
-            start_request, source_length = prepared
-            input_hash = start_request["input_sha256"]
-            if (
-                source_length != len(document)
-                or not isinstance(input_hash, str)
-                or not SHA256_HEX.fullmatch(input_hash)
-            ):
-                raise AdapterError("MNCS native JSON token source changed during transport packing")
-            stream_request = {
-                "schema_version": PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA,
-                "document": start_request["document"],
-                "input_sha256": input_hash,
-            }
-            try:
-                streamed = run_native_app(
-                    "test-public-result-json-native-token-stream.json",
-                    stream_request,
-                    request_schema=PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA,
-                    result_schema=PUBLIC_RESULT_JSON_TOKEN_TAPE_RESULT_SCHEMA,
-                    mncs=mncs,
-                    cwd=cwd,
-                    environment=environment,
-                    step_budget=8_000_000,
-                )
-            except (NativeBudgetExhaustedError, NativeInputBoundError):
-                streamed = None
-            except NativeTransportError as error:
-                raise AdapterError(f"MNCS native JSON token streaming failed: {error}") from error
-
-            output = _native_public_result_token_tape_output(
-                streamed,
-                route="MNCS native JSON token stream",
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-            )
-            if output is not None:
-                return output
-
-    if 4096 < len(document) <= PUBLIC_RESULT_JSON_NATIVE_TOKEN_STREAM_WINDOWED_MAX_BYTES:
-        prepared = _native_public_result_document_request(document)
-        if prepared is not None:
-            start_request, source_length = prepared
-            input_hash = start_request["input_sha256"]
-            if (
-                source_length != len(document)
-                or not isinstance(input_hash, str)
-                or not SHA256_HEX.fullmatch(input_hash)
-            ):
-                raise AdapterError("MNCS native JSON token source changed during transport packing")
-            stream_request = {
-                "schema_version": PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA,
-                "document": start_request["document"],
-                "input_sha256": input_hash,
-            }
-            try:
-                streamed = run_native_app(
-                    "test-public-result-json-native-token-stream-windowed.json",
-                    stream_request,
-                    request_schema=PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA,
-                    result_schema=PUBLIC_RESULT_JSON_TOKEN_TAPE_RESULT_SCHEMA,
-                    mncs=mncs,
-                    cwd=cwd,
-                    environment=environment,
-                    step_budget=8_000_000,
-                )
-            except (NativeBudgetExhaustedError, NativeInputBoundError):
-                streamed = None
-            except NativeTransportError as error:
-                raise AdapterError(f"MNCS native windowed JSON token streaming failed: {error}") from error
-
-            output = _native_public_result_token_tape_output(
-                streamed,
-                route="MNCS native windowed JSON token stream",
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-            )
-            if output is not None:
-                return output
-
-    token_stream = _native_public_result_token_stream(
-        document, mncs=mncs, cwd=cwd, environment=environment,
-    )
-    if token_stream is None:
+    """Keep tokenization, validation, sorting and output in one application."""
+    prepared = _native_public_result_document_request(document)
+    if prepared is None:
         return None
-    start_request, token_words = token_stream
-    source_chunks = start_request["document"]["chunks"]
-    input_hash = start_request["input_sha256"]
-    if not isinstance(input_hash, str):
-        raise AdapterError("MNCS native JSON tokenizer lost its source digest")
-
-    tape_request = {
-        "schema_version": PUBLIC_RESULT_JSON_TOKEN_TAPE_REQUEST_SCHEMA,
-        "input_sha256": input_hash,
-        "tape": {
-            "token_words": token_words,
-            "chunks": source_chunks,
-            "byte_length": len(document),
-        },
-    }
+    request, _ = prepared
+    request["schema_version"] = PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA
+    del request["output_window_bytes"]
+    small = len(request["document"]["chunks"]) <= 4
     try:
-        formatted = run_native_app(
-            "test-public-result-json-token-tape.json",
-            tape_request,
-            request_schema=PUBLIC_RESULT_JSON_TOKEN_TAPE_REQUEST_SCHEMA,
+        streamed = run_native_app(
+            "test-public-result-json-native-token-stream.json" if small
+            else "test-public-result-json-native-token-stream-windowed.json",
+            request,
+            request_schema=PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA,
             result_schema=PUBLIC_RESULT_JSON_TOKEN_TAPE_RESULT_SCHEMA,
             mncs=mncs,
             cwd=cwd,
             environment=environment,
-            step_budget=8_000_000,
+            step_budget=128_000_000,
         )
     except (NativeBudgetExhaustedError, NativeInputBoundError):
         return None
     except NativeTransportError as error:
-        raise AdapterError(f"MNCS native JSON token formatting failed: {error}") from error
-    if formatted.get("schema_version") != PUBLIC_RESULT_JSON_TOKEN_TAPE_RESULT_SCHEMA:
-        raise AdapterError("MNCS native token formatter returned an unsupported result schema")
-    if type(formatted.get("supported")) is not bool:
-        raise AdapterError("MNCS native token formatter returned malformed support metadata")
-    if not formatted["supported"]:
-        return None
-    byte_length = formatted.get("document_length")
-    if type(byte_length) is not int or not 0 < byte_length <= PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
-        raise AdapterError("MNCS native token formatter returned malformed document metadata")
-    payload = _decode_public_result_token_tape_chunks(formatted, byte_length=byte_length)
-    digest = _native_public_result_output_digest(
-        payload,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
+        raise AdapterError(f"MNCS native JSON token streaming failed: {error}") from error
+    return _native_public_result_token_tape_output(
+        streamed, route="MNCS native JSON token stream", mncs=mncs, cwd=cwd, environment=environment
     )
-    if digest is None:
-        return None
-    return payload, digest
 
 
 def _native_public_result_payload(
@@ -1203,194 +808,32 @@ def _native_public_result_document_payload(
     )
     if prepared is None:
         return None
-    start_request, source_length = prepared
-    document = start_request["document"]
-    packed_source = b"".join(
-        item["bytes"].encode("utf-8")
-        for item in document["chunks"]
-    )
-    input_hash = start_request["input_sha256"]
-    if (
-        packed_source != source
-        or len(packed_source) != source_length
-        or not isinstance(input_hash, str)
-        or not SHA256_HEX.fullmatch(input_hash)
-    ):
-        raise AdapterError("MNCS public-result input packing changed its source bytes")
-
-    output = bytearray()
-    state: dict[str, Any] | None = None
-    maximum_windows = (PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES // output_window_bytes) + 2
-    for _ in range(maximum_windows):
-        if state is None:
-            app_name = "test-public-result-json-token.json"
-            app_request = start_request
-            request_schema = PUBLIC_RESULT_JSON_REQUEST_SCHEMA
-            window_start = 0
-        else:
-            app_name = "test-public-result-json-token-window.json"
-            app_request = {
-                "schema_version": PUBLIC_RESULT_JSON_WINDOW_REQUEST_SCHEMA,
-                "document": document,
-                "input_sha256": input_hash,
-                "source_hash": state["source_hash"],
-                "output_window_bytes": output_window_bytes,
-                "scan_state": state["scan_state"],
-                "input_offset": state["input_offset"],
-                "input_chunk_index": state["input_chunk_index"],
-                "input_chunk_offset": state["input_chunk_offset"],
-                "window_start": state["next_offset"],
-                "cursor_state": state["cursor_state"],
-                "pending_open": state["pending_open"],
-                "value_count": state["value_count"],
-                "child_counts": state["child_counts"],
-                "key_counts": state["key_counts"],
-                "hash_state": state["hash_state"],
-                "hash_buffer": state["hash_buffer"],
-                "hash_buffered": state["hash_buffered"],
-            }
-            request_schema = PUBLIC_RESULT_JSON_WINDOW_REQUEST_SCHEMA
-            window_start = state["next_offset"]
-        try:
-            result = run_native_app(
-                app_name,
-                app_request,
-                request_schema=request_schema,
-                result_schema=PUBLIC_RESULT_JSON_RESULT_SCHEMA,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-                step_budget=8_000_000,
-            )
-        except (NativeBudgetExhaustedError, NativeInputBoundError):
-            return None
-        except NativeTransportError as error:
-            raise AdapterError(f"native Test public-result JSON failed: {error}") from error
-
-        if result.get("schema_version") != PUBLIC_RESULT_JSON_RESULT_SCHEMA:
-            raise AdapterError("MNCS public-result JSON app returned an unsupported result schema")
-        if type(result.get("supported")) is not bool:
-            raise AdapterError("MNCS public-result JSON app returned malformed support metadata")
-        if not result["supported"]:
-            return None
-
-        returned_start = result.get("window_start")
-        byte_length = result.get("byte_length")
-        next_offset = result.get("next_offset")
-        input_offset = result.get("input_offset")
-        chunk_index = result.get("input_chunk_index")
-        chunk_offset = result.get("input_chunk_offset")
-        done = result.get("done")
-        if (
-            type(returned_start) is not int
-            or returned_start != window_start
-            or type(byte_length) is not int
-            or not 0 <= byte_length <= output_window_bytes
-            or type(next_offset) is not int
-            or next_offset != window_start + byte_length
-            or next_offset > PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
-            or type(input_offset) is not int
-            or not 0 <= input_offset <= source_length
-            or type(chunk_index) is not int
-            or not 0 <= chunk_index <= len(document["chunks"])
-            or type(chunk_offset) is not int
-            or type(done) is not bool
-            or result.get("input_sha256") != input_hash
-        ):
-            raise AdapterError("MNCS public-result JSON app returned malformed continuation metadata")
-
-        cursor_state = result.get("cursor_state")
-        scan_state = result.get("scan_state")
-        if (
-            not isinstance(cursor_state, dict)
-            or cursor_state.get("position") != input_offset
-            or cursor_state.get("valid") is not True
-            or not isinstance(scan_state, dict)
-            or scan_state.get("valid") is not True
-            or type(result.get("pending_open")) is not bool
-            or type(result.get("value_count")) is not int
-            or not 0 <= result["value_count"] <= PUBLIC_RESULT_JSON_MAX_VALUES
-            or not isinstance(result.get("child_counts"), list)
-            or len(result["child_counts"]) != 64
-            or not isinstance(result.get("key_counts"), list)
-            or len(result["key_counts"]) != 64
-        ):
-            raise AdapterError("MNCS public-result JSON app returned malformed token continuation state")
-
-        if done:
-            valid_input_position = chunk_index == len(document["chunks"]) and chunk_offset == 0
-        elif chunk_index < len(document["chunks"]):
-            current_chunk = document["chunks"][chunk_index]
-            valid_input_position = 0 <= chunk_offset < current_chunk["length"]
-            valid_input_position = valid_input_position and sum(
-                item["length"] for item in document["chunks"][:chunk_index]
-            ) + chunk_offset == input_offset
-        else:
-            valid_input_position = False
-        if not valid_input_position:
-            raise AdapterError("MNCS public-result JSON app returned an invalid input cursor")
-
-        returned_hash = result.get("hash_state")
-        hash_h = returned_hash.get("h") if isinstance(returned_hash, dict) else None
-        hash_buf = returned_hash.get("buf") if isinstance(returned_hash, dict) else None
-        hash_total = returned_hash.get("total") if isinstance(returned_hash, dict) else None
-        hash_buffered = returned_hash.get("buffered") if isinstance(returned_hash, dict) else None
-        buffered = result.get("hash_buffered")
-        source_hash = result.get("source_hash")
-        source_state = source_hash.get("state") if isinstance(source_hash, dict) else None
-        source_h = source_state.get("h") if isinstance(source_state, dict) else None
-        source_total = source_state.get("total") if isinstance(source_state, dict) else None
-        source_state_buffered = source_state.get("buffered") if isinstance(source_state, dict) else None
-        source_buffered = source_hash.get("buffered") if isinstance(source_hash, dict) else None
-        if (
-            not isinstance(hash_h, list)
-            or len(hash_h) != 8
-            or any(type(word) is not int or not 0 <= word <= 0xFFFFFFFF for word in hash_h)
-            or not _native_byte_buffer_shape(hash_buf)
-            or type(hash_total) is not int
-            or type(hash_buffered) is not int
-            or type(buffered) is not int
-            or hash_total + buffered != next_offset
-            or buffered != next_offset % 64
-            or hash_buffered != 0
-            or not _native_byte_buffer_shape(result.get("hash_buffer"))
-            or not isinstance(source_h, list)
-            or len(source_h) != 8
-            or any(type(word) is not int or not 0 <= word <= 0xFFFFFFFF for word in source_h)
-            or not isinstance(source_total, int)
-            or type(source_total) is bool
-            or type(source_state_buffered) is not int
-            or source_state_buffered != 0
-            or type(source_buffered) is not int
-            or not 0 <= source_buffered < 64
-            or source_total + source_buffered != input_offset
-            or source_buffered != input_offset % 64
-            or not _native_byte_buffer_shape(source_state.get("buf") if isinstance(source_state, dict) else None)
-            or not _native_byte_buffer_shape(source_hash.get("buffer") if isinstance(source_hash, dict) else None)
-        ):
-            raise AdapterError("MNCS public-result JSON app returned malformed digest continuation state")
-
-        output.extend(
-            _decode_public_result_chunks(result, byte_length=byte_length, maximum_chunks=16)
+    request, _ = prepared
+    try:
+        result = run_native_app(
+            "test-public-document.json",
+            request,
+            request_schema=PUBLIC_RESULT_JSON_REQUEST_SCHEMA,
+            result_schema="mncs.test.public-document/1",
+            mncs=mncs,
+            cwd=cwd,
+            environment=environment,
+            step_budget=128_000_000,
         )
-        if done:
-            digest = result.get("sha256")
-            document_length = result.get("document_length")
-            payload = bytes(output)
-            if (
-                input_offset != source_length
-                or document_length != len(payload)
-                or not isinstance(digest, str)
-                or not SHA256_HEX.fullmatch(digest)
-                or hashlib.sha256(payload).hexdigest() != digest
-            ):
-                raise AdapterError("MNCS public-result JSON app returned an inconsistent final document")
-            return payload, digest
-        if byte_length == 0 or next_offset <= window_start:
-            raise AdapterError("MNCS public-result JSON window made no bounded progress")
-        state = result
-
-    raise AdapterError("MNCS public-result JSON exceeded its native window count")
+    except (NativeBudgetExhaustedError, NativeInputBoundError):
+        return None
+    except NativeTransportError as error:
+        raise AdapterError(f"native Test public-result JSON failed: {error}") from error
+    if result.get("supported") is False:
+        return None
+    length = result.get("byte_length")
+    if result.get("supported") is not True or type(length) is not int or not 0 < length <= PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
+        raise AdapterError("MNCS public-result JSON app returned malformed document metadata")
+    payload = _decode_public_result_chunks(result, byte_length=length, maximum_chunks=68)
+    digest = result.get("sha256")
+    if hashlib.sha256(payload).hexdigest() != digest:
+        raise AdapterError("MNCS public-result JSON app returned an inconsistent final document")
+    return payload, digest
 
 
 def _native_replay_json_payload(

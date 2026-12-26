@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.public-document",
+  "source": "../native/mncs/test/public_document.mncs",
+  "module": "mncs.test.public_document",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "a2f3ea6f9df9a70fbb03cb138791845ce6d4c4e537c9c295d0e1cc199ae83e50",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

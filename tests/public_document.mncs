@@ -1,0 +1,56 @@
+mncs 0.19;
+module tests.public_document;
+use mncs.std.application.v1;
+use mncs.test.public_document as doc;
+use mncs.test.public_result_json_token_v1 as token;
+
+// 64 strings. The first contains 1015 or 1016 bytes and the rest contain
+// 1018. Indentation and the trailing LF bring these to 65536 and 65537.
+fn chunk(prefix: byte, n: u64, last: bool) -> (result: token.JsonTokenInputChunkV1) {
+    let fill: [byte; 1024] = [120; 1024];
+    let head: [byte; 1024] = replace(replace(fill, 0, prefix), 1, 34);
+    let quoted: [byte; 1024] = replace(head, n + 2, 34);
+    let data: [byte; 1024] = replace(quoted, n + 3, 93);
+    let length: u64 = n + select(last, 4, 3);
+    return token.JsonTokenInputChunkV1 { bytes: data[0..length], length: length };
+}
+fn fixture(overflow: bool) -> (result: token.JsonTokenStartRequestV1) {
+    let middle: token.JsonTokenInputChunkV1 = chunk(44, 1018, false);
+    let rows: [token.JsonTokenInputChunkV1; 64] = [middle; 64];
+    let first: token.JsonTokenInputChunkV1 = chunk(91, select(overflow, 1016, 1015), false);
+    let full: [token.JsonTokenInputChunkV1; 64] = replace(replace(rows, 0, first), 63, chunk(44, 1018, true));
+    let source: token.JsonTokenDocumentV1 = token.JsonTokenDocumentV1 {
+        chunks: full, byte_length: select(overflow, 65343, 65342)
+    };
+    let exact: [byte; up_to 64] = [101,55,50,51,49,100,97,51,48,51,52,55,97,50,53,55,54,102,48,53,99,54,49,100,52,97,55,56,99,48,101,55,52,50,48,97,56,55,53,56,50,97,55,48,57,100,54,102,100,55,55,99,56,50,53,50,51,55,56,57,57,57,100,48];
+    let excessive: [byte; up_to 64] = [55,54,97,52,102,55,100,97,49,100,50,50,51,54,56,100,98,53,55,55,49,100,53,48,102,52,53,101,100,49,56,51,55,54,49,55,99,101,54,101,49,51,100,98,49,49,101,101,100,99,56,57,99,49,55,102,48,51,55,48,56,102,97,102];
+    return token.JsonTokenStartRequestV1 {
+        schema_version: token.start_request_schema(), document: source,
+        input_sha256: select(overflow, excessive, exact), output_window_bytes: 4096
+    };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability results
+    effect sha256_digest authorized_by results
+{
+    let overflow: bool = context.argv_count == 1;
+    let request: token.JsonTokenStartRequestV1 = fixture(overflow);
+    let result: doc.Document = doc.render(request);
+    if overflow {
+        if result.supported || result.chunks.len != 0 || result.byte_length != 0 || result.sha256.len != 0 {
+            return failure([112,97,114,116,105,97,108,32,100,111,99,117,109,101,110,116,32,108,101,97,107,101,100], 3);
+        }
+        return success([]);
+    }
+    let expected: [byte; up_to 64] = [48,55,51,97,98,57,51,100,57,57,54,55,49,98,97,100,99,102,99,48,52,98,57,51,51,54,51,48,101,51,53,99,50,53,101,101,98,51,55,53,102,50,48,53,55,57,55,97,100,55,48,56,56,54,51,101,49,54,102,102,53,98,100,57];
+    if !result.supported || result.byte_length != 65536 || result.chunk_count != result.chunks.len
+        || !token.same_bytes(result.sha256, expected) { return failure([100,111,99,117,109,101,110,116,32,100,105,103,101,115,116,32,109,105,115,109,97,116,99,104], 4); }
+    let empty: [byte; up_to 1024] = [];
+    iterate i over result.chunks carrying pages: [[byte; up_to 1024]; 68] = [empty; 68] {
+        let part: token.JsonTokenChunkV1 = result.chunks[i];
+        next pages = replace(pages, i, part.bytes[0..part.length]);
+    }
+    let actual: [byte; up_to 64] = token.hex_digest(sha256_pages(pages[0..result.chunk_count]));
+    if !token.same_bytes(actual, expected) { return failure([105,110,99,111,114,114,101,99,116,32,111,117,116,112,117,116,32,99,104,117,110,107,115], 5); }
+    return success([]);
+}

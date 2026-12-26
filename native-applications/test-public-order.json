@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.public-order",
+  "source": "../tests/public_order.mncs",
+  "module": "tests.public_order",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "36e316b12c1e31597ba4f8eea25d8a2298821646eb494462696d1dc257487aec",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "results"
+  ]
+}

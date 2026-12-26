@@ -1,0 +1,83 @@
+mncs 0.19;
+module tests.public_order;
+use mncs.std.application.v1;
+use mncs.test.public_result_json_key_order_v1 as order;
+use mncs.test.public_result_json_token_v1 as token;
+use mncs.test.public_document as doc;
+
+record Case {
+    count: u64, mode: u64, arrays: bool,
+    source: [byte; up_to 64], compact: [byte; up_to 64], pretty: [byte; up_to 64]
+}
+record Examples { cases: [Case; up_to 32] }
+
+fn field(writer: order.JsonOrderWriterV1, c: Case, i: u64) -> (result: order.JsonOrderWriterV1) {
+    let k: u64 = select(c.mode == 0, i, select(c.mode == 1, c.count -% 1 -% i, (i *% 73) % c.count));
+    let prefix: byte = select(i == 0, 123, 44);
+    let a: byte = (48 +% k / 100) as byte;
+    let b: byte = (48 +% (k / 10) % 10) as byte;
+    let d: byte = (48 +% k % 10) as byte;
+    let key: [byte; up_to 1024] = [prefix,34,102,105,101,108,100,45,a,b,d,34,58];
+    let start: order.JsonOrderWriterV1 = order.writer_bytes(writer, key);
+    if c.arrays {
+        return order.writer_byte(order.writer_integer(order.writer_byte(start, 91), false, k), 93);
+    }
+    return order.writer_integer(start, false, k);
+}
+
+fn input(c: Case) -> (result: order.JsonTokenDocumentV1) {
+    let slots: [byte; 642] = [0; 642];
+    let members: [byte; up_to 642] = slots[0..c.count];
+    iterate i over members carrying writer: order.JsonOrderWriterV1 = order.writer_empty() {
+        next writer = field(writer, c, i);
+    }
+    let raw: order.JsonOrderResultV1 = order.order_result(true, c.source, order.writer_byte(writer, 125));
+    let blank: order.JsonTokenInputChunkV1 = order.JsonTokenInputChunkV1 { bytes: [], length: 0 };
+    iterate i over raw.chunks carrying chunks: [order.JsonTokenInputChunkV1; 64] = [blank; 64] {
+        let chunk: order.JsonOrderChunkV1 = raw.chunks[i];
+        next chunks = replace(chunks, i, order.JsonTokenInputChunkV1 {
+            bytes: chunk.bytes[0..chunk.length], length: chunk.length
+        });
+    }
+    return order.JsonTokenDocumentV1 { chunks: chunks[0..raw.chunk_count], byte_length: raw.document_length };
+}
+
+fn check(c: Case) -> (result: bool) {
+    if c.count == 0 || c.count > 642 || c.mode > 2 { return false; }
+    let source: order.JsonTokenDocumentV1 = input(c);
+    let request: order.JsonOrderRequestV1 = order.JsonOrderRequestV1 {
+        schema_version: order.request_schema_v1(), document: source, input_sha256: c.source
+    };
+    if !order.valid_order_request(request, order.document_shape(source)) { return false; }
+    let parsed: order.ParseStateV1 = order.parse_key_order_checked(source, true);
+    let sorted: order.JsonOrderResultV1 = order.order_result(parsed.valid, c.source, order.writer_for_parse(parsed, source));
+    if !sorted.supported { return false; }
+    let blank: token.JsonTokenInputChunkV1 = token.JsonTokenInputChunkV1 { bytes: [], length: 0 };
+    iterate i over sorted.chunks carrying chunks: [token.JsonTokenInputChunkV1; 64] = [blank; 64] {
+        let chunk: order.JsonOrderChunkV1 = sorted.chunks[i];
+        next chunks = replace(chunks, i, token.JsonTokenInputChunkV1 {
+            bytes: chunk.bytes[0..chunk.length], length: chunk.length
+        });
+    }
+    let ordered: token.JsonTokenDocumentV1 = token.JsonTokenDocumentV1 {
+        chunks: chunks[0..sorted.chunk_count], byte_length: sorted.document_length
+    };
+    let rendered: doc.Document = doc.render(token.JsonTokenStartRequestV1 {
+        schema_version: token.start_request_schema(), document: ordered,
+        input_sha256: c.compact, output_window_bytes: 4096
+    });
+    return rendered.supported && token.same_bytes(rendered.sha256, c.pretty);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability results
+    effect structured_read authorized_by results
+{
+    if context.argv_count != 1 { return failure([109,105,115,115,105,110,103,32,109,97,116,114,105,120], 2); }
+    let examples: Examples = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,46,111,114,100,101,114,45,101,120,97,109,112,108,101,115,47,49]);
+    iterate i over examples.cases carrying valid: bool = examples.cases.len > 0 {
+        next valid = valid && check(examples.cases[i]);
+    }
+    if !valid { return failure([111,114,100,101,114,105,110,103,32,109,97,116,114,105,120,32,109,105,115,109,97,116,99,104], 3); }
+    return success([]);
+}

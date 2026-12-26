@@ -22,13 +22,42 @@ using its embedded build receipt. Structured entries otherwise use the
 descriptor cache. Python compatibility callers retain their per-toolchain
 Git common-directory cache for older compilers.
 
+## Public JSON
+
+With Language a98684b or newer, run either structured command directly.
+
+```bash
+bin/mncs-test-public-document INPUT.json RESULT.json
+bin/mncs-test-public-document-digest DIGEST-INPUT.json DIGEST.json
+```
+
+The formatter takes a `mncs.test.public-json-token-start/3` request with
+`output_window_bytes` set to 4096. Supply a compact JSON document in the
+desired key order, its byte length and its lowercase `input_sha256`.
+The document holds up to 64 chunks with `bytes` and `length` fields, each
+at most 1024 bytes. The `mncs.test.public-document/1` result includes the
+SHA-256 of the formatted bytes. Concatenate only the live bytes of each
+output chunk. A UTF-8 character can span chunks. Rejected documents emit
+no prefix. The maximum output including the final newline is 65536 bytes.
+
+The digest command takes `mncs.test.public-json-source-digest-request/3`
+with the same document. Set `verify_input_sha256` to true to check
+`input_sha256`, or false with an empty digest to calculate it. Check
+`supported` before using either result.
+
+The native order tests regenerate 24 input documents from the counts and
+permutations in `tests/fixtures/public-order/`. The fixtures pin SHA-256
+digests of the input, sorted compact form and two-space indented output.
+Mode 0 uses increasing indices, mode 1 decreasing indices and mode 2
+multiplies each index by 73 modulo the member count.
+
 ## Native verification
 
 Run the Project entry commands from the repository root. Twenty-two suites
 exercise 150 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Sixteen MNCS applications
+skip. Each suite retains its own native result in `.mncs/`. Eighteen MNCS applications
 check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
-result projection, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
+result projection, JSON rendering and key ordering, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
 build and execution identities, paging, folds, refusal paths and VM step

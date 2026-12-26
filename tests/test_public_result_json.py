@@ -44,11 +44,11 @@ def _assert_native_raw_token_route(applications: list[str]) -> None:
     assert "test-public-result-json-value-input.json" not in applications
     if "test-public-result-json-native-token-tape.json" in applications:
         assert "test-public-result-json-token-tape.json" in applications or (
-            "test-public-result-json-token.json" in applications
+            "test-public-document.json" in applications
         )
         if "test-public-result-json-token-tape.json" in applications:
-            assert "test-public-result-json-source-digest.json" in applications
-            assert applications[-1] == "test-public-result-json-source-digest.json"
+            assert "test-public-document-digest.json" in applications
+            assert applications[-1] == "test-public-document-digest.json"
 
 
 def _assert_native_document_route(
@@ -59,7 +59,7 @@ def _assert_native_document_route(
         item if isinstance(item, str) else item[0]
         for item in observed
     ]
-    assert "test-public-result-json-token.json" in applications
+    assert "test-public-document.json" in applications
     assert not {
         "test-public-result-json-native-token-tape.json",
         "test-public-result-json-native-token-tape-window.json",
@@ -473,18 +473,23 @@ def test_native_raw_tokenizer_rejects_changed_source_between_windows(
     assert continued["scan_valid"] is True
     assert continued["cursor_valid"] is True
     assert continued["complete"] is True
-    assert mncs_test._native_public_result_source_digest(
-        start_request,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_native_environment(),
-    ) is True
-    assert mncs_test._native_public_result_source_digest(
-        {"document": document, "input_sha256": start_request["input_sha256"]},
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_native_environment(),
-    ) is False
+    for candidate, valid in [(start_request["document"], True), (document, False)]:
+        result = mncs_test.run_native_app(
+            "test-public-document-digest.json",
+            {
+                "schema_version": mncs_test.PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA,
+                "document": candidate,
+                "input_sha256": start_request["input_sha256"],
+                "verify_input_sha256": True,
+            },
+            request_schema=mncs_test.PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA,
+            result_schema=mncs_test.PUBLIC_RESULT_JSON_SOURCE_DIGEST_RESULT_SCHEMA,
+            mncs=str(MNCS),
+            cwd=tmp_path,
+            environment=_native_environment(),
+        )
+        assert result["supported"] is valid
+        assert (result["sha256"] == start_request["input_sha256"]) is valid
 
 
 def test_write_output_uses_native_json_and_matches_python_golden(tmp_path: Path) -> None:
@@ -798,7 +803,7 @@ def test_ascii_json_mode_keeps_bounded_expansion_fallback(
     assert applications[-1] == "test-public-result-json-ascii-escape.json"
 
 
-def test_native_public_result_digest_accepts_byte_array_continuation(
+def test_native_public_result_digest_processes_all_pages_in_one_call(
     tmp_path: Path,
 ) -> None:
     payload = mncs_test.json_bytes({"text": "Ω" * 11000})
@@ -814,7 +819,7 @@ def test_native_public_result_digest_accepts_byte_array_continuation(
 
     assert digest == hashlib.sha256(payload).hexdigest()
     applications = [call.args[0] for call in native_app.call_args_list]
-    assert applications.count("test-public-result-json-source-digest.json") >= 2
+    assert applications == ["test-public-document-digest.json"]
 
 
 def test_cli_json_falls_back_when_native_formatter_is_unavailable(
@@ -1068,454 +1073,50 @@ def test_native_key_order_handles_exact_value_bound_with_object_in_array(
     assert compact.call_args_list == [mock.call(value, sort_keys=False)]
 
 
-def test_native_public_result_key_order_handles_128_object_members(
-    tmp_path: Path,
-) -> None:
-    value = {f"field-{index:03d}": [index] for index in range(128)}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        result = original_run_native_app(name, request, **kwargs)
-        observed.append((name, result))
-        return result
-
-    with mock.patch.object(
-        mncs_test, "run_native_app", side_effect=observe_native_app
-    ):
-        actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    _assert_native_document_route(observed)
-
-
-def test_native_public_result_key_order_handles_129_members(
-    tmp_path: Path,
-) -> None:
-    value = {f"field-{index:03d}": [index] for index in range(129)}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        result = original_run_native_app(name, request, **kwargs)
-        observed.append((name, result))
-        return result
-
-    with mock.patch.object(
-        mncs_test, "run_native_app", side_effect=observe_native_app
-    ):
-        actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    _assert_native_document_route(observed)
-
-
+# The native matrix owns member counts, input permutations and golden
+# digests. Keep the bridge under the same inputs until the CLI is native.
 @pytest.mark.parametrize(
-    "indices",
-    [tuple(range(256)), tuple(reversed(range(256)))],
-    ids=["ascending-input", "descending-input"],
-)
-def test_native_public_result_key_order_handles_256_object_members(
-    indices: tuple[int, ...], tmp_path: Path,
-) -> None:
-    value = {f"field-{index:03d}": [index] for index in indices}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        result = original_run_native_app(name, request, **kwargs)
-        observed.append((name, result))
-        return result
-
-    with mock.patch.object(
-        mncs_test, "run_native_app", side_effect=observe_native_app
-    ):
-        actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    _assert_native_document_route(observed)
-
-
-def test_native_public_result_key_order_handles_257_members(
-    tmp_path: Path,
-) -> None:
-    value = {f"field-{index:03d}": [index] for index in range(257)}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        result = original_run_native_app(name, request, **kwargs)
-        observed.append((name, result))
-        return result
-
-    with (
-        mock.patch.object(
-            mncs_test, "run_native_app", side_effect=observe_native_app
-        ),
-        mock.patch.object(
-            mncs_test, "compact_json", wraps=mncs_test.compact_json
-        ) as compact,
-    ):
-        actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    assert compact.call_args_list == [mock.call(value, sort_keys=False)]
-    _assert_native_document_route(observed)
-@pytest.mark.parametrize(
-    "indices",
-    [tuple(range(512)), tuple(reversed(range(512)))],
-    ids=["ascending-input", "descending-input"],
-)
-def test_native_public_result_key_order_handles_512_scalar_members(
-    indices: tuple[int, ...], tmp_path: Path,
-) -> None:
-    value = {f"field-{index:03d}": index for index in indices}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        result = original_run_native_app(name, request, **kwargs)
-        observed.append((name, result))
-        return result
-
-    with (
-        mock.patch.object(
-            mncs_test, "run_native_app", side_effect=observe_native_app
-        ),
-        mock.patch.object(
-            mncs_test, "compact_json", wraps=mncs_test.compact_json
-        ) as compact,
-    ):
-        actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    assert compact.call_args_list == [mock.call(value, sort_keys=False)]
-    _assert_native_document_route(observed)
-
-
-@pytest.mark.parametrize(
-    "indices",
-    [tuple(range(640)), tuple(reversed(range(640)))],
-    ids=["ascending-input", "descending-input"],
-)
-def test_native_public_result_key_order_handles_640_scalar_members(
-    indices: tuple[int, ...], tmp_path: Path,
-) -> None:
-    value = {f"field-{index:03d}": index for index in indices}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        result = original_run_native_app(name, request, **kwargs)
-        observed.append((name, result))
-        return result
-
-    with (
-        mock.patch.object(
-            mncs_test, "run_native_app", side_effect=observe_native_app
-        ),
-        mock.patch.object(
-            mncs_test, "compact_json", wraps=mncs_test.compact_json
-        ) as compact,
-    ):
-        actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    assert compact.call_args_list == [mock.call(value, sort_keys=False)]
-    _assert_native_document_route(observed)
-
-
-@pytest.mark.parametrize(
-    "indices",
+    "case",
     [
-        tuple(range(641)),
-        tuple(reversed(range(641))),
-        tuple(range(642)),
-        tuple(reversed(range(642))),
-    ],
-    ids=[
-        "641-ascending-input",
-        "641-descending-input",
-        "642-ascending-input",
-        "642-descending-input",
+        pytest.param(row, id=f"{path.stem}-{row['count']}-{row['mode']}")
+        for path in sorted((ROOT / "tests/fixtures/public-order").glob("*.json"))
+        for row in json.loads(path.read_text())["cases"]
     ],
 )
-def test_native_public_result_key_order_handles_641_and_642_scalar_members(
-    indices: tuple[int, ...], tmp_path: Path,
-) -> None:
-    value = {f"field-{index:03d}": index for index in indices}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    original_run_native_app = mncs_test.run_native_app
+def test_native_public_result_key_order_transport(case: dict, tmp_path: Path) -> None:
+    count, mode = case["count"], case["mode"]
+    indices = (range(count), reversed(range(count)), ((i * 73) % count for i in range(count)))[mode]
+    value = {f"field-{i:03d}": [i] if case["arrays"] else i for i in indices}
+    observed = []
+    original = mncs_test.run_native_app
 
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        result = original_run_native_app(name, request, **kwargs)
-        observed.append((name, result))
-        return result
+    def observe(name, request, **kwargs):
+        response = original(name, request, **kwargs)
+        observed.append((name, response))
+        return response
 
     with (
-        mock.patch.object(
-            mncs_test, "run_native_app", side_effect=observe_native_app
-        ),
-        mock.patch.object(
-            mncs_test, "compact_json", wraps=mncs_test.compact_json
-        ) as compact,
+        mock.patch.object(mncs_test, "run_native_app", side_effect=observe) as app,
+        mock.patch.object(mncs_test, "compact_json", wraps=mncs_test.compact_json) as compact,
     ):
         actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
+            value, mncs=str(MNCS), cwd=tmp_path, environment=_native_environment(),
         )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    assert compact.call_args_list == [mock.call(value, sort_keys=False)]
-    key_order = next(
-        result for name, result in observed
-        if name == "test-public-result-json-key-order.json"
-    )
-    assert key_order["supported"] is True
+    assert actual == _python_result_bytes(value)
+    assert digest == hashlib.sha256(actual).hexdigest() == case["pretty"]
+    compact.assert_called_once_with(value, sort_keys=False)
     _assert_native_document_route(observed)
-
-
-@pytest.mark.parametrize(
-    "count", [642], ids=["maximum-bound"]
-)
-def test_native_public_result_key_order_handles_unsorted_members_at_maximum_bound(
-    count: int, tmp_path: Path,
-) -> None:
-    indices = tuple((index * 73) % count for index in range(count))
-    value = {f"field-{index:03d}": index for index in indices}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    budget_exhaustions: list[str] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        try:
-            result = original_run_native_app(name, request, **kwargs)
-        except NativeBudgetExhaustedError:
-            budget_exhaustions.append(name)
-            raise
-        observed.append((name, result))
-        return result
-
-    with (
-        mock.patch.object(
-            mncs_test, "run_native_app", side_effect=observe_native_app
-        ),
-        mock.patch.object(
-            mncs_test, "compact_json", wraps=mncs_test.compact_json
-        ) as compact,
-    ):
-        actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    assert budget_exhaustions == []
-    assert compact.call_args_list == [mock.call(value, sort_keys=False)]
-    key_order = next(
-        result for name, result in observed
-        if name == "test-public-result-json-key-order.json"
+    assert observed[0][0] == "test-public-result-json-key-order.json"
+    assert observed[0][1]["supported"] is True
+    assert [call.args[0] for call in app.call_args_list] == [
+        "test-public-result-json-key-order.json", "test-public-document.json"
+    ]
+    assert app.call_args_list[0].args[1]["input_sha256"] == case["source"]
+    ordered = app.call_args_list[1].args[1]
+    assert ordered["input_sha256"] == case["compact"]
+    assert "".join(chunk["bytes"] for chunk in ordered["document"]["chunks"]) == json.dumps(
+        value, separators=(",", ":"), sort_keys=True
     )
-    assert key_order["supported"] is True
-    _assert_native_document_route(observed)
-
-
-@pytest.mark.parametrize(
-    "count", [597, 598, 599, 600, 610, 611, 613],
-    ids=[
-        "previous-bound",
-        "new-bound",
-        "max-flat-sample",
-        "first-indexed",
-        "indexed-sample",
-        "new-native-boundary",
-        "max-indexed-sample",
-    ],
-)
-def test_native_public_result_key_order_handles_unsorted_members_within_budget(
-    count: int, tmp_path: Path,
-) -> None:
-    indices = tuple((index * 73) % count for index in range(count))
-    value = {f"field-{index:03d}": index for index in indices}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    budget_exhaustions: list[str] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        try:
-            result = original_run_native_app(name, request, **kwargs)
-        except NativeBudgetExhaustedError:
-            budget_exhaustions.append(name)
-            raise
-        observed.append((name, result))
-        return result
-
-    with (
-        mock.patch.object(
-            mncs_test, "run_native_app", side_effect=observe_native_app
-        ),
-        mock.patch.object(
-            mncs_test, "compact_json", wraps=mncs_test.compact_json
-        ) as compact,
-    ):
-        actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    assert budget_exhaustions == []
-    assert compact.call_args_list == [mock.call(value, sort_keys=False)]
-    key_order = next(
-        result for name, result in observed
-        if name == "test-public-result-json-key-order.json"
-    )
-    assert key_order["supported"] is True
-    _assert_native_document_route(observed)
-
-
-def test_native_public_result_key_order_merges_unsorted_256_members(
-    tmp_path: Path,
-) -> None:
-    indices = tuple((index * 73) % 256 for index in range(256))
-    value = {f"field-{index:03d}": index for index in indices}
-    source = json.dumps(value, separators=(",", ":"), sort_keys=False).encode()
-    expected = json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
-
-    actual = mncs_test._native_public_result_key_order(
-        source,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_native_environment(),
-    )
-
-    assert actual == expected
-
-
-def test_native_public_result_key_order_merges_unsorted_596_members(
-    tmp_path: Path,
-) -> None:
-    indices = tuple((index * 73) % 596 for index in range(596))
-    value = {f"field-{index:03d}": index for index in indices}
-    source = json.dumps(value, separators=(",", ":"), sort_keys=False).encode()
-    expected = json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
-
-    actual = mncs_test._native_public_result_key_order(
-        source,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_native_environment(),
-    )
-
-    assert actual == expected
-
-
-def test_native_public_result_key_order_handles_513_members(
-    tmp_path: Path,
-) -> None:
-    value = {f"field-{index:03d}": index for index in range(513)}
-    expected = _python_result_bytes(value)
-    observed: list[tuple[str, dict[str, object]]] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str, request: dict[str, object], **kwargs: object
-    ) -> dict[str, object]:
-        result = original_run_native_app(name, request, **kwargs)
-        observed.append((name, result))
-        return result
-
-    with (
-        mock.patch.object(
-            mncs_test, "run_native_app", side_effect=observe_native_app
-        ),
-        mock.patch.object(
-            mncs_test, "compact_json", wraps=mncs_test.compact_json
-        ) as compact,
-    ):
-        actual, digest = mncs_test._public_result_json_payload(
-            value,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == expected
-    assert digest == hashlib.sha256(expected).hexdigest()
-    assert compact.call_args_list == [mock.call(value, sort_keys=False)]
-    _assert_native_document_route(observed)
 
 
 def test_native_public_result_merge_sort_rejects_duplicate_keys_after_128_members(
@@ -1575,12 +1176,12 @@ def test_native_document_route_handles_key_order_decline_from_encoded_document(
     assert digest == hashlib.sha256(expected).hexdigest()
     applications = [call.args[0] for call in native_app.call_args_list]
     assert applications[0] == "test-public-result-json-native-token-stream.json"
-    assert "test-public-result-json-source-digest.json" in applications
+    assert "test-public-document-digest.json" in applications
     assert not {
         "test-public-result-json-native-token-tape.json",
         "test-public-result-json-native-token-tape-window.json",
         "test-public-result-json-token-tape.json",
-        "test-public-result-json-token.json",
+        "test-public-document.json",
     }.intersection(applications)
     stream_request = native_app.call_args_list[0].args[1]
     assert "token_words" not in stream_request
@@ -1616,12 +1217,12 @@ def test_native_windowed_token_stream_handles_a_medium_document_without_host_tok
     assert digest == hashlib.sha256(expected).hexdigest()
     applications = [call.args[0] for call in native_app.call_args_list]
     assert "test-public-result-json-native-token-stream-windowed.json" in applications
-    assert "test-public-result-json-source-digest.json" in applications
+    assert "test-public-document-digest.json" in applications
     assert not {
         "test-public-result-json-native-token-tape.json",
         "test-public-result-json-native-token-tape-window.json",
         "test-public-result-json-token-tape.json",
-        "test-public-result-json-token.json",
+        "test-public-document.json",
     }.intersection(applications)
     windowed_request = next(
         call.args[1]
@@ -1782,7 +1383,7 @@ def test_native_key_order_sorts_documents_larger_than_eight_kibibytes(tmp_path: 
     _assert_native_raw_token_route(calls)
 
 
-def test_native_packed_token_route_handles_a_33_kibibyte_object_after_key_order_declines(
+def test_native_stream_keeps_33_kibibyte_object_and_token_words_in_mncs(
     tmp_path: Path,
 ) -> None:
     value = {
@@ -1820,27 +1421,18 @@ def test_native_packed_token_route_handles_a_33_kibibyte_object_after_key_order_
     assert digest == hashlib.sha256(expected).hexdigest()
     calls = [call.args[0] for call in native_app.call_args_list]
     assert calls[0] == "test-public-result-json-key-order.json"
-    assert "test-public-result-json-native-token-stream-windowed.json" not in calls
-    assert native_results[0][0] == "test-public-result-json-native-token-tape.json"
-    _assert_native_raw_token_route(calls)
-    assert "test-public-result-json-token-tape.json" in [
-        name for name, _result in native_results
-    ]
-    requests = {
-        call.args[0]: call.args[1]
-        for call in native_app.call_args_list
-    }
-    continuation = requests["test-public-result-json-native-token-tape-window.json"]
-    assert isinstance(continuation["token_words"], list)
-    assert "tokens" not in continuation
-    assert all(type(word) is int and 0 <= word < 2**53 for word in continuation["token_words"])
-    tape_request = requests["test-public-result-json-token-tape.json"]
-    tape = tape_request["tape"]
-    assert isinstance(tape, dict)
-    assert "tokens" not in tape
-    assert isinstance(tape["token_words"], list)
-    assert all(type(word) is int and 0 <= word < 2**53 for word in tape["token_words"])
-    assert all(set(chunk) == {"bytes", "length"} for chunk in tape["chunks"])
+    stream = "test-public-result-json-native-token-stream-windowed.json"
+    assert calls[1:] == [stream, "test-public-document-digest.json"]
+    assert native_results[0][0] == stream
+    assert native_results[0][1]["supported"] is True
+    request = native_app.call_args_list[1].args[1]
+    assert set(request) == {"schema_version", "document", "input_sha256"}
+    assert request["input_sha256"] == hashlib.sha256(source).hexdigest()
+    chunks = request["document"]["chunks"]
+    assert len(chunks) > 16
+    assert all(set(chunk) == {"bytes", "length"} for chunk in chunks)
+    assert "".join(chunk["bytes"] for chunk in chunks).encode() == source
+    assert all("token_words" not in result and "tape" not in result for _, result in native_results)
     assert compact.call_args_list == [
         mock.call(value, sort_keys=False),
     ]
@@ -1862,7 +1454,7 @@ def test_non_string_mapping_keys_keep_python_sort_semantics(tmp_path: Path) -> N
     assert actual == expected
     assert digest == hashlib.sha256(expected).hexdigest()
     assert [call.args[0] for call in native_app.call_args_list] == [
-        "test-public-result-json-token.json",
+        "test-public-document.json",
     ]
 
 
@@ -1944,7 +1536,7 @@ def test_family_check_response_sends_nested_results_as_raw_native_tokens(
 
     expected_bytes = mncs_test.json_bytes(expected)
     assert actual == (expected_bytes, hashlib.sha256(expected_bytes).hexdigest())
-    assert observed[0][0] == "test-public-result-json-token.json"
+    assert observed[0][0] == "test-public-document.json"
     source_request = observed[0][1]
     document = source_request["document"]
     source = "".join(chunk["bytes"] for chunk in document["chunks"]).encode("utf-8")
@@ -1986,7 +1578,7 @@ def test_family_check_response_with_256_id_envelope_uses_native_formatter(
         observed.append(name)
         value_counts.append(result.get("value_count", 0))
         if name in {
-            "test-public-result-json-token.json",
+            "test-public-document.json",
             "test-public-result-json-token-window.json",
         }:
             window_limits.append(native_request["output_window_bytes"])
@@ -2039,7 +1631,7 @@ def test_family_check_response_with_256_id_envelope_uses_native_formatter(
     }
     expected_bytes = mncs_test.json_bytes(expected)
     assert actual == (expected_bytes, hashlib.sha256(expected_bytes).hexdigest())
-    assert observed[0] == "test-public-result-json-token.json"
+    assert observed[0] == "test-public-document.json"
     assert "test-public-result-json-native-token-tape.json" not in observed
     assert max(value_counts) > 512
     assert window_limits and set(window_limits) == {4096}
@@ -2158,11 +1750,9 @@ def test_results_through_expanded_native_window_use_native_json(
     assert actual == expected
     assert digest == hashlib.sha256(expected).hexdigest()
     calls = [call.args[0] for call in native_app.call_args_list]
-    assert calls[0] == "test-public-result-json-token.json"
-    assert set(calls[1:]) == {"test-public-result-json-token-window.json"}
-    assert len(calls) >= (
-        len(expected) + mncs_test.PUBLIC_RESULT_JSON_WINDOW_BYTES - 1
-    ) // mncs_test.PUBLIC_RESULT_JSON_WINDOW_BYTES
+    assert calls == ["test-public-document.json"]
+    result_size = len(expected)
+    assert result_size > mncs_test.PUBLIC_RESULT_JSON_WINDOW_BYTES
 
 
 def test_large_array_uses_native_json_without_python_typed_token_projection(
@@ -2272,13 +1862,11 @@ def test_budget_exhaustion_preserves_compatibility_json_for_single_and_window_pa
     expected_applications = [
         "test-public-result-json-key-order.json",
         "test-public-result-json-native-token-stream.json",
-        "test-public-result-json-native-token-tape.json",
-        "test-public-result-json-token.json",
+        "test-public-document.json",
         "test-public-result-json-key-order.json",
         "test-public-result-json-native-token-stream-windowed.json",
-        "test-public-result-json-native-token-tape.json",
-        "test-public-result-json-token.json",
-        "test-public-result-json-token.json",
+        "test-public-document.json",
+        "test-public-document.json",
     ]
 
     with mock.patch.object(

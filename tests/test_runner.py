@@ -406,8 +406,8 @@ class RunnerTests(unittest.TestCase):
                 [
                     "test-public-result-json-key-order.json",
                     "test-replay-schema.json",
-                    "test-public-result-json-token.json",
-                    "test-public-result-json-token.json",
+                    "test-public-document.json",
+                    "test-public-document.json",
                 ],
             )
             self.assertEqual(
@@ -803,12 +803,11 @@ class RunnerTests(unittest.TestCase):
             serializer_applications
             and set(serializer_applications)
             <= {
-                "test-public-result-json-native-token-tape.json",
-                "test-public-result-json-source-digest.json",
-                "test-public-result-json-token-tape.json",
+                "test-public-result-json-native-token-stream.json",
+                "test-public-document-digest.json",
+                "test-public-result-json-native-token-stream-windowed.json",
                 "test-public-result-json-key-order.json",
-                "test-public-result-json-token.json",
-                "test-public-result-json-token-window.json",
+                "test-public-document.json",
             }
         )
         independent_check_result = mncs_test.json_bytes(response["check_result"])
@@ -923,12 +922,11 @@ class RunnerTests(unittest.TestCase):
             auxiliary_result_names: list[tuple[str, ...]] = []
             original_run_native_app = mncs_test.run_native_app
             public_json_apps = {
-                "test-public-result-json-native-token-tape.json",
-                "test-public-result-json-source-digest.json",
-                "test-public-result-json-token-tape.json",
+                "test-public-result-json-native-token-stream.json",
+                "test-public-document-digest.json",
+                "test-public-result-json-native-token-stream-windowed.json",
                 "test-public-result-json-key-order.json",
-                "test-public-result-json-token.json",
-                "test-public-result-json-token-window.json",
+                "test-public-document.json",
             }
 
             def observe_native_app(name, native_request, **kwargs):
@@ -938,7 +936,7 @@ class RunnerTests(unittest.TestCase):
                     family_manifest_results.append(response)
                 if name == "test-public-result-json-key-order.json":
                     native_key_order_requests.append(native_request)
-                if name == "test-public-result-json-token.json":
+                if name == "test-public-document.json":
                     native_formatter_requests.append(native_request)
                 if name == "test-check-result-json-native.json":
                     # Exercise native policy success when the optional public
@@ -1131,7 +1129,7 @@ class RunnerTests(unittest.TestCase):
             native_applications,
         )
         self.assertIn("test-public-result-json-key-order.json", native_applications)
-        self.assertIn("test-public-result-json-token.json", native_applications)
+        self.assertIn("test-public-document.json", native_applications)
         self.assertEqual(
             len(raw_selection_inputs),
             1,

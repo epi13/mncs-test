@@ -1,0 +1,114 @@
+mncs 0.19;
+module mncs.test.public_document;
+use mncs.std.application.v1;
+use mncs.test.json_token_cursor_v1 as cursor;
+use mncs.test.public_result_json_token_v1 as token;
+
+// Window boundaries are private to this invocation. Preserve cursor, hash
+// and pending punctuation together. A failed window never publishes a prefix.
+record Output {
+    chunks: [token.JsonTokenChunkV1; 68],
+    count: u64
+}
+record Progress {
+    state: token.JsonTokenStateV1,
+    output: Output
+}
+record Document {
+    schema_version: [byte; up_to 64], supported: bool, value_count: u64, byte_length: u64,
+    sha256: [byte; up_to 64], chunk_count: u64, chunks: [token.JsonTokenChunkV1; up_to 68]
+}
+fn append(output: Output, chunk: token.JsonTokenChunkV1) -> (result: Output) {
+    return Output { chunks: replace(output.chunks, output.count, chunk), count: output.count + 1 };
+}
+fn step(document: token.JsonTokenDocumentV1, progress: Progress) -> (result: Progress) {
+    let state: token.JsonTokenStateV1 = progress.state;
+    if state.done || !state.valid || !state.writer.ok { return progress; }
+    let writer: token.JsonTokenWriterV1 = token.JsonTokenWriterV1 {
+        ..state.writer, bytes: [[0; 1024]; 4], length: 0, window_start: state.writer.total_length
+    };
+    let initial: token.JsonTokenStateV1 = token.JsonTokenStateV1 { ..state, writer: writer, stopped: false };
+    let after: token.JsonTokenStateV1 = token.format_window(document, initial, 4096);
+    if !after.valid || !after.writer.ok || after.input_offset <= state.input_offset
+        || after.writer.total_length != writer.window_start +% after.writer.length {
+        return Progress { ..progress, state: token.JsonTokenStateV1 { ..after, valid: false } };
+    }
+    let window: token.JsonTokenChunkBuilderV1 = token.output_chunks(after.writer);
+    let parts: [token.JsonTokenChunkV1; up_to 4] = window.chunks[0..window.count];
+    iterate i over parts carrying output: Output = progress.output {
+        next output = append(output, parts[i]);
+    }
+    return Progress { state: after, output: output };
+}
+fn schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,100,111,99,117,109,101,110,116,47,49]; }
+fn render(request: token.JsonTokenStartRequestV1) -> (result: Document) {
+    let empty: token.JsonTokenChunkV1 = token.JsonTokenChunkV1 { bytes: [0; 1024], length: 0 };
+    let initial: token.JsonTokenStateV1 = token.empty_state(0, cursor.json_scan_initial_v1(), request.input_sha256);
+    let seed: Progress = Progress {
+        state: token.JsonTokenStateV1 { ..initial, valid: initial.scan_state.valid },
+        output: Output { chunks: [empty; 68], count: 0 }
+    };
+    // Every nonfinal window writes at least 3967 of 4096 bytes.
+    let windows: [byte; 17] = [0; 17];
+    iterate i over windows carrying current: Progress = seed {
+        next current = step(request.document, current);
+    }
+    let final_state: token.JsonTokenStateV1 = current.state;
+    if !final_state.valid || !final_state.done || !final_state.writer.ok
+        || final_state.input_offset != request.document.byte_length {
+        return Document { schema_version: schema(), supported: false, value_count: 0, byte_length: 0,
+            sha256: [], chunk_count: 0, chunks: [] };
+    }
+    return Document { schema_version: schema(), supported: true, value_count: final_state.value_count, byte_length: final_state.writer.total_length,
+        sha256: token.result_digest(final_state), chunk_count: current.output.count,
+        chunks: current.output.chunks[0..current.output.count] };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !context_is_bounded(context) || context.argv_count != 2 { return failure([101,120,112,101,99,116,101,100,32,116,119,111,32,112,97,116,104,115], 2); }
+    let request: token.JsonTokenStartRequestV1 = structured_read(context.argv[0], token.start_request_schema());
+    let shape: token.JsonTokenDocumentShapeV1 = token.document_shape(request.document);
+    if !token.same_bytes(request.schema_version, token.start_request_schema()) || !shape.valid
+        || request.input_sha256.len != 64 || request.output_window_bytes != 4096 {
+        return failure([105,110,118,97,108,105,100,32,100,111,99,117,109,101,110,116], 4);
+    }
+    let published: u64 = structured_write(context.argv[1], schema(), render(request));
+    if published == 0 { return failure([100,111,99,117,109,101,110,116,32,112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 5); }
+    return success([]);
+}
+
+record DigestRequest {
+    schema_version: [byte; up_to 64], document: token.JsonTokenDocumentV1,
+    input_sha256: [byte; up_to 64], verify_input_sha256: bool
+}
+record DigestResult {
+    schema_version: [byte; up_to 64], supported: bool, sha256: [byte; up_to 64]
+}
+fn digest(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if !context_is_bounded(context) || context.argv_count != 2 { return failure([101,120,112,101,99,116,101,100,32,116,119,111,32,112,97,116,104,115], 2); }
+    let input: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,106,115,111,110,45,115,111,117,114,99,101,45,100,105,103,101,115,116,45,114,101,113,117,101,115,116,47,51];
+    let label: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,106,115,111,110,45,115,111,117,114,99,101,45,100,105,103,101,115,116,47,51];
+    let request: DigestRequest = structured_read(context.argv[0], input);
+    let shape: token.JsonTokenDocumentShapeV1 = token.document_shape(request.document);
+    let blank: [byte; up_to 4096] = [];
+    let chunks: [token.JsonTokenInputChunkV1; up_to 64] = request.document.chunks;
+    iterate i over chunks carrying pages: [[byte; up_to 4096]; 64] = [blank; 64] {
+        let page: [byte; up_to 4096] = chunks[i].bytes;
+        next pages = replace(pages, i, page);
+    }
+    let hash: [byte; up_to 64] = token.hex_digest(sha256_pages(pages[0..chunks.len]));
+    let valid: bool = shape.valid && select(request.verify_input_sha256,
+        token.same_bytes(hash, request.input_sha256), request.input_sha256.len == 0);
+    let result: DigestResult = DigestResult { schema_version: label, supported: valid, sha256: hash };
+    let published: u64 = structured_write(context.argv[1], label, result);
+    if published == 0 { return failure([100,105,103,101,115,116,32,112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 5); }
+    return success([]);
+}
