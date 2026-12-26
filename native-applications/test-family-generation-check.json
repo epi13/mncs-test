@@ -1,0 +1,19 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.family-generation-check",
+  "source": "../tests/family_generation.mncs",
+  "module": "tests.family_generation",
+  "entry_function": "run",
+  "profile": "0.19",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "compiler",
+    "manifest",
+    "artifacts"
+  ],
+  "interface_identity": "7b736c59a1e174f40c4f433178dcd3d9f20794faaec73f1d67727af07816f1b2"
+}

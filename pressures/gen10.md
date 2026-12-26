@@ -45,10 +45,11 @@ of the Python integration checks that still cover transport. The 4096-byte
 repeat in capture_contracts requires the updated Gen 10 emitter.
 
 The three selection suites add 20 declarations covering costs, admission
-and page boundaries. The six entrypoint applications in the project
-manifest use Language with structured_decode support with explicit read-page and process grants.
+and page boundaries. The eight entrypoint applications in the project
+manifest require Language 802d56a or later and explicit grants.
 They check status, launcher behavior, compatibility, structured commands and
 Gen 10 execution receipts across the integration fixtures and all 17 suites.
+Two entries check family selectors against the current inventory and a fixture.
 The coherence suite covers reuse, conflicts, external admissions, selection
 and queue limits in twelve native tests.
 

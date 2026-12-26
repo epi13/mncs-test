@@ -165,11 +165,13 @@
     "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-compat.json --step-budget 8000000 --grant-read-page compat_source=bin/mncs-test-compat",
     "../mncs-language/target/release/mncs run-app native-applications/test-structured-entries.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 1048576 -- ../mncs-language/target/release/mncs",
     "../mncs-language/target/release/mncs run-app native-applications/test-generation-runner.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000",
-    "../mncs-language/target/release/mncs run-app native-applications/test-generation-batch.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000"
+    "../mncs-language/target/release/mncs run-app native-applications/test-generation-batch.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000",
+    "../mncs-language/target/release/mncs run-app native-applications/test-family-generation.json --grant-process compiler=../mncs-language/target/release/mncs --grant-read-page manifest=mncs-test.toml --grant-structured artifacts --step-budget 8000000 -- ../mncs-language/target/release/mncs native:../mncs-stdlib/library family-verification-checks-v1.json --check",
+    "../mncs-language/target/release/mncs run-app native-applications/test-family-generation-check.json --grant-process compiler=../mncs-language/target/release/mncs --grant-read-page manifest=tests/fixtures/family-generation/sample.toml --grant-structured artifacts --step-budget 8000000 -- ../mncs-language/target/release/mncs"
   ],
   "purpose": "Native testing, verification, and conformance framework for MNCS and the broader project family: language-owned test declarations executed through the compiler-owned mncs test entrypoint, with native mncs.test.* modules owning assertion, suite, runner-policy, property, and snapshot semantics.",
   "repository": "mncs-test",
   "schema_version": "mncs.project-view/1",
-  "source_identity": "sha256:a4e3ff63b707840e16078410cf36fba05939507f4153b53f41be84d0d450483f",
+  "source_identity": "sha256:0aa98641815fc436c8a30c811c8e531feb67283d6eeb2b3d39804fc215e899b7",
   "structure": {}
 }

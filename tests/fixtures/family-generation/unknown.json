@@ -1,0 +1,32 @@
+{
+  "schema_version": "commons.mncs.family-verification-checks/v1",
+  "repository_id": "mncs-test",
+  "checks": [
+    {
+      "identity": "mncs-test:test-inventory-join",
+      "contract_identity": "mncs.compiler.test-inventory/1",
+      "runner": "mncs-test",
+      "surface": "compiler-inventory-to-runner",
+      "selector": {
+        "manifest": "tests/fixtures/family-generation/sample.toml",
+        "test_identities": [
+          "mncs:0.2:test-case:tests.family_sample::inventory::12ca295c3ab184a317fda75f29fce62c6f60d10493a51594e1a0408cae0aff40"
+        ],
+        "inventory_identity": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "identity": "mncs-test:verification-plan-contract",
+      "contract_identity": "mncs.verification-plan/1",
+      "runner": "mncs-test",
+      "surface": "selected-consumer-behavior",
+      "selector": {
+        "manifest": "tests/fixtures/family-generation/sample.toml",
+        "test_identities": [
+          "mncs:test-case:unknown"
+        ],
+        "inventory_identity": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}

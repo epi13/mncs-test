@@ -6,11 +6,13 @@
   "native_sources": {
     "mncs-test.toml": "tests/self_suite.mncs",
     "mncs-test-provider": "native/mncs/test/provider.mncs",
-    "mncs-test-obligation-selection": "native/mncs/test/obligation_selection.mncs"
+    "mncs-test-obligation-selection": "native/mncs/test/obligation_selection.mncs",
+    "mncs-test-family-generation": "native/mncs/test/family_generation.mncs"
   },
   "native_application_descriptors": {
     "mncs-test-provider": "native-applications/test-provider.json",
-    "mncs-test-obligation-selection": "native-applications/obligation-selection.json"
+    "mncs-test-obligation-selection": "native-applications/obligation-selection.json",
+    "mncs-test-family-generation": "native-applications/test-family-generation.json"
   },
   "canonical_launcher": "bin/mncs-test",
   "semantic_modules": [
@@ -38,11 +40,6 @@
     {
       "path": "tools/family_contract.py",
       "role": "external_contract_generation_utility",
-      "canonical": false
-    },
-    {
-      "path": "tools/generate_family_verification_checks.py",
-      "role": "external_metadata_generation_utility",
       "canonical": false
     }
   ],
@@ -73,7 +70,7 @@
     "obligation_selection_interface": "mncs.test.obligation_selection::selection_app",
     "provider_selection_bound": 8,
     "provider_batch_bound_reason": "execution-resource batch bound; a larger plan selection is split by the caller",
-    "provider_inventory_binding": "compiler-issued artifact callable metadata \u2192 bounded provider request projection \u2192 native receipt consistency; no MNCS identity source table",
+    "provider_inventory_binding": "compiler-issued artifact callable metadata → bounded provider request projection → native receipt consistency; no MNCS identity source table",
     "provider_revision_binding": "stable provider protocol identity + compiler artifact identity on each callable binding; per-request binding digest carried in TestResult and CheckResult"
   },
   "execution_lanes": {

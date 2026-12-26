@@ -17,11 +17,6 @@
       "path": "tools/family_contract.py",
       "class": "packaging_bootstrap",
       "reason": "Generates external family metadata; it is not invoked by the native test execution path."
-    },
-    {
-      "path": "tools/generate_family_verification_checks.py",
-      "class": "packaging_bootstrap",
-      "reason": "Generates checked-in family metadata; it is not invoked by the native test execution path."
     }
   ]
 }

@@ -1,0 +1,273 @@
+mncs 0.19;
+module mncs.test.family_generation;
+use mncs.core.sequences.v1 as seq;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.byte_writer.v1 as buf;
+use mncs.std.json_emit.v1 as json;
+use mncs.std.sha256.v1 as sha;
+
+record Callable { callable_kind: [byte; up_to 64], declaration_identity: [byte; up_to 1024] }
+record Inventory {
+    subject_identity: [byte; up_to 1024],
+    subject_fingerprint: [byte; up_to 1024],
+    callables: [Callable; up_to 256]
+}
+record Document { schema_version: [byte; up_to 64], valid: bool, inventory: Inventory }
+record Selector {
+    manifest: [byte; up_to 1024],
+    test_identities: [[byte; up_to 1024]; up_to 64]
+}
+record Intent {
+    identity: [byte; up_to 1024], contract_identity: [byte; up_to 1024],
+    runner: [byte; up_to 64], surface: [byte; up_to 1024], selector: Selector
+}
+record Checks { repository_id: [byte; up_to 64], checks: [Intent; up_to 64] }
+record BoundSelector {
+    manifest: [byte; up_to 1024], inventory_identity: [byte; up_to 64],
+    test_identities: [[byte; up_to 1024]; up_to 64]
+}
+record BoundCheck {
+    identity: [byte; up_to 1024], contract_identity: [byte; up_to 1024],
+    runner: [byte; up_to 64], surface: [byte; up_to 1024], selector: BoundSelector
+}
+record BoundChecks { repository_id: [byte; up_to 64], checks: [BoundCheck; up_to 64] }
+record Index { tests: [[byte; up_to 1024]; 256], count: u64, valid: bool }
+
+fn schema() -> (result: [byte; up_to 64]) {
+    return [99,111,109,109,111,110,115,46,109,110,99,115,46,102,97,109,105,108,121,45,118,101,114,105,102,105,99,97,116,105,111,110,45,99,104,101,99,107,115,47,118,49];
+}
+
+// The compiler's identity alphabet is raw UTF-8 without JSON escapes.
+// Refuse a future spelling that would require a different encoding.
+fn raw(value: [byte; up_to 1024]) -> (result: bool) {
+    iterate i over value carrying ok: bool = value.len > 0 {
+        next ok = ok && value[i] >= 32 && value[i] != 34 && value[i] != 92;
+    }
+    return ok;
+}
+
+fn before(left: [byte; up_to 1024], right: [byte; up_to 1024]) -> (result: bool) {
+    let limit: u64 = select(left.len < right.len, left.len, right.len);
+    let prefix: [byte; up_to 1024] = left[0..limit];
+    iterate i over prefix carrying order: u64 = 0 {
+        let cmp: u64 = select(left[i] < right[i], 1, select(left[i] > right[i], 2, 0));
+        next order = select(order == 0, cmp, order);
+    }
+    return order == 1 || (order == 0 && left.len < right.len);
+}
+
+fn is_test(item: Callable) -> (result: bool) {
+    return seq.equals_byte_view(item.callable_kind, [116,101,115,116]);
+}
+
+// Rank only tests by declaration identity. Helper declarations have no
+// test_case_identity, so project the corresponding pointer only for tests.
+fn rank(inventory: Inventory, position: u64) -> (result: u64) {
+    let key: [byte; up_to 1024] = inventory.callables[position].declaration_identity;
+    iterate i over inventory.callables carrying count: u64 = 0 {
+        let item: Callable = inventory.callables[i];
+        let earlier: bool = before(item.declaration_identity, key);
+        next count = count + select(is_test(item) && earlier, 1, 0);
+    }
+    return count;
+}
+
+fn pointer(i: u64) -> (result: [byte; up_to 1024]) {
+    let base: ByteWriter = buf.append(buf.open(), [47,105,110,118,101,110,116,111,114,121,47,99,97,108,108,97,98,108,101,115,47]);
+    return buf.finish(buf.append(buf.put_u64(base, i), [47,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,121]));
+}
+
+fn add(index: Index, at: u64, value: [byte; up_to 1024]) -> (result: Index) {
+    if at >= 256 || !raw(value) { return Index { ..index, valid: false }; }
+    if index.tests[at].len != 0 { return Index { ..index, valid: false }; }
+    return Index { ..index, tests: replace(index.tests, at, value), count: index.count + 1 };
+}
+
+fn read_case(index: Index, inventory: Inventory, position: u64, obs: ProcessCapture) -> (result: Index)
+    capability artifacts
+    effect structured_read authorized_by artifacts
+{
+    if !is_test(inventory.callables[position]) { return index; }
+    let id: [byte; up_to 1024] = structured_decode(obs.stdout, pointer(position));
+    return add(index, rank(inventory, position), id);
+}
+
+fn hex(digest: [byte; 32]) -> (result: [byte; up_to 64]) {
+    let zero: [byte; 64] = [0; 64];
+    iterate i over digest carrying text: [byte; 64] = zero {
+        let n: u64 = digest[i] as u64;
+        let hi: [byte; 64] = replace(text, i * 2, json.hexchar(n / 16));
+        next text = replace(hi, i * 2 + 1, json.hexchar(n % 16));
+    }
+    return text;
+}
+
+// Canonical UTF-8 bytes of [subject,fingerprint,[test,...]]. Stream each
+// identity separately so the full inventory need not fit one byte view.
+fn inventory_digest(inv: Inventory, index: Index) -> (result: [byte; up_to 64]) {
+    let first: DigestState = sha.update_blocks_standard(sha.init(), [91,34]);
+    let subject: DigestState = sha.update_blocks_standard(first, inv.subject_identity);
+    let comma: DigestState = sha.update_blocks_standard(subject, [34,44,34]);
+    let fingerprint: DigestState = sha.update_blocks_standard(comma, inv.subject_fingerprint);
+    let seed: DigestState = sha.update_blocks_standard(fingerprint, [34,44,91]);
+    let live: [[byte; up_to 1024]; up_to 256] = index.tests[0..index.count];
+    iterate i over live carrying state: DigestState = seed {
+        let delimiter: [byte; up_to 1024] = [44,34];
+        let begin: u64 = select(i == 0, 1, 0);
+        let start: DigestState = sha.update_blocks_standard(state, delimiter[begin..2]);
+        let content: DigestState = sha.update_blocks_standard(start, live[i]);
+        next state = sha.update_blocks_standard(content, [34]);
+    }
+    return hex(sha.finalize_standard(sha.update_blocks_standard(state, [93,93])));
+}
+
+fn known(index: Index, id: [byte; up_to 1024]) -> (result: bool) {
+    let live: [[byte; up_to 1024]; up_to 256] = index.tests[0..index.count];
+    iterate i over live carrying found: bool = false {
+        next found = found || seq.equals_byte_view(live[i], id);
+    }
+    return found && id.len > 0;
+}
+
+fn selected(index: Index, check: Intent) -> (result: bool) {
+    let ids: [[byte; up_to 1024]; up_to 64] = check.selector.test_identities;
+    iterate i over ids carrying ok: bool = ids.len > 0 {
+        next ok = ok && known(index, ids[i]);
+    }
+    return ok && seq.equals_byte_view(check.runner, [109,110,99,115,45,116,101,115,116]);
+}
+
+fn bind(item: Intent, digest: [byte; up_to 64]) -> (result: BoundCheck) {
+    let selector: BoundSelector = BoundSelector {
+        manifest: item.selector.manifest, inventory_identity: digest, test_identities: item.selector.test_identities
+    };
+    return BoundCheck { identity: item.identity, contract_identity: item.contract_identity,
+        runner: item.runner, surface: item.surface, selector: selector };
+}
+
+fn refresh(doc: Checks, digest: [byte; up_to 64]) -> (result: BoundChecks) {
+    let first: BoundCheck = bind(doc.checks[0], digest);
+    let seed: [BoundCheck; 64] = [first; 64];
+    iterate i over doc.checks carrying rows: [BoundCheck; 64] = seed {
+        next rows = replace(rows, i, bind(doc.checks[i], digest));
+    }
+    return BoundChecks { repository_id: doc.repository_id, checks: rows[0..doc.checks.len] };
+}
+
+record SourceLine { phase: u64, position: u64, quote: byte, path: ByteWriter, seen: bool }
+
+fn field(state: SourceLine, ch: byte) -> (result: SourceLine) {
+    let key: [byte; 6] = [115,111,117,114,99,101];
+    if state.phase == 9 || state.phase == 8 { return state; }
+    if ch == 10 || ch == 13 {
+        if state.phase == 3 || state.phase == 2 { return SourceLine { ..state, phase: 9 }; }
+        return SourceLine { ..state, phase: 0, position: 0 };
+    }
+    if state.phase == 3 {
+        if ch == state.quote { return SourceLine { ..state, phase: 4, seen: true }; }
+        if ch == 92 || ch < 32 { return SourceLine { ..state, phase: 9 }; }
+        return SourceLine { ..state, path: buf.put(state.path, ch) };
+    }
+    if state.phase == 5 { return state; }
+    if state.phase == 0 && state.position < 6 {
+        if state.position == 0 && (ch == 32 || ch == 9) { return state; }
+        if state.position == 0 && ch == 91 { return SourceLine { ..state, phase: 8 }; }
+        if ch != key[state.position] { return SourceLine { ..state, phase: 5 }; }
+        let n: u64 = state.position + 1;
+        return SourceLine { ..state, position: n, phase: select(n == 6, 1, 0) };
+    }
+    if ch == 32 || ch == 9 { return state; }
+    if state.phase == 1 {
+        if ch != 61 { return SourceLine { ..state, phase: 5 }; }
+        return SourceLine { ..state, phase: select(state.seen, 9, 2) };
+    }
+    if state.phase == 2 && (ch == 34 || ch == 39) {
+        return SourceLine { ..state, phase: 3, quote: ch };
+    }
+    if state.phase == 4 && ch == 35 { return SourceLine { ..state, phase: 5 }; }
+    return SourceLine { ..state, phase: 9 };
+}
+
+fn source_path(manifest: [byte; up_to 4096]) -> (result: [byte; up_to 1024]) {
+    let initial: SourceLine = SourceLine { phase: 0, position: 0, quote: 0, path: buf.open(), seen: false };
+    iterate i over manifest carrying state: SourceLine = initial {
+        next state = field(state, manifest[i]);
+    }
+    let last: SourceLine = field(state, 10);
+    if !last.seen || last.phase == 9 || !last.path.ok { return []; }
+    return buf.finish(last.path);
+}
+
+fn resolve(context: ApplicationContext, source: [byte; up_to 1024]) -> (result: [byte; up_to 1024]) {
+    if source.len == 0 { return []; }
+    if source[0] == 47 || context.argv_count == 4 { return source; }
+    let root: ByteWriter = buf.append(buf.open(), context.argv[4]);
+    return buf.finish(buf.append(buf.put(root, 47), source));
+}
+
+fn request(context: ApplicationContext, source: [byte; up_to 1024]) -> (result: ProcessRequest) {
+    let library: [byte; up_to 1024] = context.argv[1];
+    let blank: [byte; 4096] = [0; 4096];
+    let bytes: [byte; 4096] = copy_span(blank, 0, library, 0, library.len);
+    let env: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,76,73,66,82,65,82,89,95,80,65,84,72], value: bytes[0..library.len] };
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], argv: [[100,101,99,108,97,114,97,116,105,111,110,45,105,110,118,101,110,116,111,114,121], source], argv_count: 2,
+        current_dir: context.current_dir, environment: [env], environment_count: 1, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4194304, stderr_limit: 4096, deadline_ms: 60000
+    };
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler
+    capability manifest
+    capability artifacts
+    effect host_read authorized_by manifest
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by artifacts
+    effect structured_read_identity authorized_by artifacts
+    effect structured_write authorized_by artifacts
+{
+    if context.argv_count != 4 && context.argv_count != 5 { return app.failure([101,120,112,101,99,116,101,100,32,99,111,109,112,105,108,101,114,44,32,108,105,98,114,97,114,105,101,115,44,32,99,104,101,99,107,115,44,32,111,117,116,112,117,116,32,111,114,32,45,45,99,104,101,99,107], 2); }
+    let data: [byte; up_to 4096] = host_read();
+    let source: [byte; up_to 1024] = source_path(data);
+    let path: [byte; up_to 1024] = resolve(context, source);
+    if path.len == 0 { return app.failure([105,110,118,97,108,105,100,32,109,97,110,105,102,101,115,116,32,115,111,117,114,99,101], 2); }
+    let obs: ProcessCapture = process_run(request(context, path));
+    if !obs.success || !obs.has_exit_code || obs.exit_code != 0 || obs.timed_out || obs.stdout_truncated || obs.stderr_truncated {
+        return app.failure([105,110,118,101,110,116,111,114,121,32,117,110,97,118,97,105,108,97,98,108,101], 2);
+    }
+    let doc: Document = structured_decode(obs.stdout, []);
+    let inv: Inventory = doc.inventory;
+    if !doc.valid || !seq.equals_byte_view(doc.schema_version, [109,110,99,115,46,100,101,99,108,97,114,97,116,105,111,110,45,105,110,118,101,110,116,111,114,121,47,49])
+        || !raw(inv.subject_identity) || !raw(inv.subject_fingerprint) { return app.failure([105,110,118,97,108,105,100,32,105,110,118,101,110,116,111,114,121], 2); }
+    let blank: [byte; up_to 1024] = [];
+    let seed: Index = Index { tests: [blank; 256], count: 0, valid: true };
+    iterate i over inv.callables carrying index: Index = seed {
+        next index = read_case(index, inv, i, obs);
+    }
+    if !index.valid || index.count == 0 { return app.failure([105,110,118,97,108,105,100,32,116,101,115,116,32,105,100,101,110,116,105,116,105,101,115], 2); }
+    let checks: Checks = structured_read_identity(context.argv[2], schema(), [105,110,118,101,110,116,111,114,121,95,105,100,101,110,116,105,116,121]);
+    if !seq.equals_byte_view(checks.repository_id, [109,110,99,115,45,116,101,115,116]) { return app.failure([102,111,114,101,105,103,110,32,99,104,101,99,107,115], 2); }
+    iterate j over checks.checks carrying valid: bool = checks.checks.len > 0 {
+        next valid = valid && selected(index, checks.checks[j]);
+    }
+    if !valid { return app.failure([105,110,118,97,108,105,100,32,98,101,104,97,118,105,111,114,97,108,32,115,101,108,101,99,116,111,114], 2); }
+    let digest: [byte; up_to 64] = inventory_digest(inv, index);
+    if seq.equals_byte_view(context.argv[3], [45,45,99,104,101,99,107]) {
+        let existing: BoundChecks = structured_read_identity(context.argv[2], schema(), []);
+        iterate k over existing.checks carrying current: bool = existing.checks.len == checks.checks.len {
+            next current = current && seq.equals_byte_view(existing.checks[k].selector.inventory_identity, digest);
+        }
+        if !current { return app.failure([115,116,97,108,101,32,115,101,108,101,99,116,111,114,115], 1); }
+        return app.success(digest);
+    }
+    let generated: BoundChecks = refresh(checks, digest);
+    let published: u64 = structured_write(context.argv[3], schema(), generated);
+    if published == 0 { return app.failure([112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 2); }
+    return app.success(digest);
+}

@@ -1,0 +1,14 @@
+mncs 0.19;
+module tests.family_sample;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+fn helper() -> (result: bool) { return true; }
+
+test plan() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, helper(), 1));
+}
+
+test inventory() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, true, 2));
+}

@@ -25,9 +25,9 @@ Git common-directory cache for older compilers.
 
 Run the Project entry commands from the repository root. Seventeen suites
 exercise 113 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Six MNCS applications
+skip. Each suite retains its own native result in `.mncs/`. Eight MNCS applications
 check status, launcher failures, compatibility, structured commands,
-the Gen 10 runner and suite batch. The runner check requires the installed Gen 10 compiler,
+the Gen 10 runner and suite batch, and family selector generation. The runner check requires the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
 build and execution identities, paging, folds, refusal paths and VM step
@@ -40,6 +40,8 @@ VM artifact identity. It also checks the expected pass and skip counts
 for every group. After qualifying a new compiler, update the pinned digest
 from the verified stage-three executable and rerun the batch.
 
+The [family selector generator](docs/FAMILY_VERIFICATION_CHECKS.md) validates
+the checked-in inventory binding and exercises a separate fixture.
 The project manifest also retains the Python integration checks for
 launchers, the compatibility API and cross-process evidence.
 
@@ -225,6 +227,14 @@ Native testing, verification, and conformance framework for MNCS and the broader
 
 ```bash
 ../mncs-language/target/release/mncs run-app native-applications/test-generation-batch.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000
+```
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-family-generation.json --grant-process compiler=../mncs-language/target/release/mncs --grant-read-page manifest=mncs-test.toml --grant-structured artifacts --step-budget 8000000 -- ../mncs-language/target/release/mncs native:../mncs-stdlib/library family-verification-checks-v1.json --check
+```
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-family-generation-check.json --grant-process compiler=../mncs-language/target/release/mncs --grant-read-page manifest=tests/fixtures/family-generation/sample.toml --grant-structured artifacts --step-budget 8000000 -- ../mncs-language/target/release/mncs
 ```
 
 Declared capabilities (declarations do not establish execution health):

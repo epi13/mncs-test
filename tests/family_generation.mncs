@@ -1,0 +1,58 @@
+mncs 0.19;
+module tests.family_generation;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.family_generation as family;
+
+fn invocation(context: ApplicationContext, input: [byte; up_to 1024], output: [byte; up_to 1024]) -> (result: ApplicationContext) {
+    return ApplicationContext { ..context, argv_count: 5,
+        argv: [context.argv[0], [110,97,116,105,118,101,58,46,46,47,109,110,99,115,45,115,116,100,108,105,98,47,108,105,98,114,97,114,121], input, output, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,102,97,109,105,108,121,45,103,101,110,101,114,97,116,105,111,110]] };
+}
+
+fn unchanged(intent: Intent, actual: BoundCheck) -> (result: bool) {
+    if intent.selector.test_identities.len != 1 || actual.selector.test_identities.len != 1 { return false; }
+    return seq.equals_byte_view(intent.identity, actual.identity)
+        && seq.equals_byte_view(intent.contract_identity, actual.contract_identity)
+        && seq.equals_byte_view(intent.surface, actual.surface)
+        && seq.equals_byte_view(intent.runner, actual.runner)
+        && seq.equals_byte_view(intent.selector.manifest, actual.selector.manifest)
+        && seq.equals_byte_view(intent.selector.test_identities[0], actual.selector.test_identities[0]);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler
+    capability manifest
+    capability artifacts
+    effect host_read authorized_by manifest
+    effect structured_read_identity authorized_by artifacts
+    effect structured_write authorized_by artifacts
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by artifacts
+{
+    if context.argv_count != 1 { return app.failure([101,120,112,101,99,116,101,100,32,99,111,109,112,105,108,101,114], 2); }
+    let intent: [byte; up_to 1024] = [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,102,97,109,105,108,121,45,103,101,110,101,114,97,116,105,111,110,47,105,110,116,101,110,116,46,106,115,111,110];
+    let output: [byte; up_to 1024] = [46,109,110,99,115,47,102,97,109,105,108,121,45,115,97,109,112,108,101,46,106,115,111,110];
+    let generate: ApplicationExit = family.run(invocation(context, intent, output));
+    if generate.exit_code != 0 { return generate; }
+    let current: ApplicationExit = family.run(invocation(context, output, [45,45,99,104,101,99,107]));
+    let stale: ApplicationExit = family.run(invocation(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,102,97,109,105,108,121,45,103,101,110,101,114,97,116,105,111,110,47,115,116,97,108,101,46,106,115,111,110], [45,45,99,104,101,99,107]));
+    let unknown: ApplicationExit = family.run(invocation(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,102,97,109,105,108,121,45,103,101,110,101,114,97,116,105,111,110,47,117,110,107,110,111,119,110,46,106,115,111,110], output));
+    if current.exit_code != 0 || stale.exit_code != 1 || unknown.exit_code != 2 {
+        return app.failure([119,114,111,110,103,32,115,101,108,101,99,116,111,114,32,115,116,97,116,117,115], 1);
+    }
+    // A rejected refresh must leave the last successful document intact.
+    let original: Checks = structured_read(intent, family.schema());
+    let generated: BoundChecks = structured_read(output, family.schema());
+    if generated.checks.len != 2 || original.checks.len != 2 || !seq.equals_byte_view(original.repository_id, generated.repository_id) {
+        return app.failure([117,110,101,120,112,101,99,116,101,100,32,99,104,101,99,107,115], 1);
+    }
+    // Independent canonical digest for the fixture's inventory and plan.
+    let expected: [byte; up_to 64] = [100,97,49,101,48,50,99,97,51,56,54,48,57,57,53,49,54,56,50,48,101,52,56,98,51,100,98,98,52,53,52,49,53,99,102,51,101,56,97,51,99,102,102,52,101,55,99,100,55,53,57,99,98,100,56,55,57,102,55,102,55,49,51,56];
+    iterate i over original.checks carrying valid: bool = true {
+        next valid = valid && unchanged(original.checks[i], generated.checks[i])
+            && seq.equals_byte_view(generated.checks[i].selector.inventory_identity, expected);
+    }
+    if !valid { return app.failure([99,104,97,110,103,101,100,32,115,101,108,101,99,116,111,114], 1); }
+    return app.success([102,97,109,105,108,121,32,103,101,110,101,114,97,116,105,111,110,32,112,97,115,115,101,100]);
+}

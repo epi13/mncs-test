@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-test",
-  "revision": 20,
+  "revision": 21,
   "manifest_location": "in-repository",
   "authority": {
     "note": "mncs-test owns testing semantics and native provider results; Python and shell remain narrow transport and differential adapters."
@@ -758,6 +758,59 @@
             "receipts",
             "--step-budget",
             "8000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-family-generation",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "run-app",
+            "native-applications/test-family-generation.json",
+            "--grant-process",
+            "compiler=../mncs-language/target/release/mncs",
+            "--grant-read-page",
+            "manifest=mncs-test.toml",
+            "--grant-structured",
+            "artifacts",
+            "--step-budget",
+            "8000000",
+            "--",
+            "../mncs-language/target/release/mncs",
+            "native:../mncs-stdlib/library",
+            "family-verification-checks-v1.json",
+            "--check"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-family-generation-check",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "run-app",
+            "native-applications/test-family-generation-check.json",
+            "--grant-process",
+            "compiler=../mncs-language/target/release/mncs",
+            "--grant-read-page",
+            "manifest=tests/fixtures/family-generation/sample.toml",
+            "--grant-structured",
+            "artifacts",
+            "--step-budget",
+            "8000000",
+            "--",
+            "../mncs-language/target/release/mncs"
           ],
           "timeout_seconds": 600
         }

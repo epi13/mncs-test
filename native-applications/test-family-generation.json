@@ -1,0 +1,19 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.family-generation",
+  "source": "../native/mncs/test/family_generation.mncs",
+  "module": "mncs.test.family_generation",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "1d310626ef63a80352a05e51ab47e3b64980dfd948163bf6e0f7692cbba79e92",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "compiler",
+    "manifest",
+    "artifacts"
+  ]
+}
