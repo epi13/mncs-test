@@ -1,0 +1,41 @@
+mncs 0.19;
+module tests.public_json_integration;
+use mncs.test.public_json as renderer;
+use mncs.test.public_result_json_token_v1 as token;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+
+record Case { path: [byte; up_to 256], digest: [byte; up_to 64], length: u64, digest_only: bool }
+record Index { cases: [Case; up_to 96] }
+
+fn check(item: Case) -> (result: bool)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let input: renderer.Request = structured_project(item.path, [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,106,115,111,110,47,49], [123,34,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,44,34,105,110,112,117,116,95,115,104,97,50,53,54,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,125]);
+    let actual: renderer.Output = renderer.evaluate(input);
+    if actual.byte_length != item.length || !seq.equals_byte_view(actual.sha256, item.digest) { return false; }
+    if item.length == 0 { return !actual.supported && actual.pages.len == 0; }
+    if !actual.supported || actual.sha256.len != 64 { return false; }
+    if item.digest_only { return actual.pages.len == 0; }
+    iterate i over actual.pages carrying size: u64 = 0 {
+        next size = size + actual.pages[i].len;
+    }
+    return size == item.length && seq.equals_byte_view(token.hex_digest(sha256_pages(actual.pages)), item.digest);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 1 { return app.failure([101,120,112,101,99,116,101,100,32,102,105,120,116,117,114,101,32,105,110,100,101,120], 2); }
+    let index: Index = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,106,115,111,110,45,99,97,115,101,115,47,49]);
+    if index.cases.len == 0 { return app.failure([101,109,112,116,121,32,105,110,100,101,120], 1); }
+    iterate i over index.cases carrying passed: u64 = 0 {
+        if !check(index.cases[i]) { return app.failure(index.cases[i].path, 1); }
+        next passed = passed + 1;
+    }
+    return app.success([112,117,98,108,105,99,32,74,83,79,78,32,99,104,101,99,107,115,32,112,97,115,115,101,100]);
+}

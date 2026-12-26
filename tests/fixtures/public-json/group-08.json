@@ -1,0 +1,29 @@
+{
+  "schema_version": "mncs.test.public-json-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-json/sort-indexed-613-2.json",
+      "digest": "009ad571563e8e07e4ff93b2845935505308d8f1e34d58d8e0f67de52de9cff5",
+      "length": 12153,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/sort-indexed-642-2.json",
+      "digest": "91768a58661781930b44f624788b08aa076acf3a8dce39f6a41e1a89a4ce9583",
+      "length": 12733,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/sort-merge-256-2.json",
+      "digest": "543552ec34144c5b41022f95fbd51966f17821fa3fcc23199988a0f2e14a7388",
+      "length": 5013,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/sort-merge-596-2.json",
+      "digest": "8cbc64963ab90c233dbe3a08968ba33c49a957534a31ddbc3714f6b959f5a905",
+      "length": 11813,
+      "digest_only": false
+    }
+  ]
+}

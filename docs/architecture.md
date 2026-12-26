@@ -276,12 +276,22 @@ repeat of the former 18,432-byte boundary still exhausts the unchanged
 8,000,000-step cap, so Test keeps the verified 18,000-byte admission bound and
 the existing atomic compatibility path for larger documents.
 
-The public-result formatter now emits 4,096-byte windows and carries its
-source SHA-256 state between them. The final window checks the digest against
-the original input identity, avoiding a full-source rehash for every
-continuation. A 29,188-byte nested array now completes natively in ten bounded
-calls; its 37,377-byte output and digest match the independent golden under
-the existing 8,000,000-step ceiling.
+The Gen 10 public JSON command takes a UTF-8 document, an operation and an
+optional source SHA-256 in `mncs.test.public-json/1`. MNCS projects up to 64
+1,024-byte pages, validates the source binding and returns live output pages,
+byte length and SHA-256 in `mncs.test.public-json-output/1`. A 65th page
+declines the request. The limit for either document is 65,536 bytes.
+
+Use `canonical` for sorted, indented output, `order` for compact sorted JSON,
+`format` to preserve existing key order, `stream` for tape serialization,
+`ascii` for JSON string escaping and `digest` to hash the source without
+returning pages. The formatter retains cursor and digest state across its
+4,096-byte windows in one invocation. The Python adapter still handles
+unsupported values, transport and compatibility fallback.
+
+The public JSON integration groups check the live bytes and digests against
+goldens from the previous differential suite. Window tests also bind the
+complete continuation responses, including rejected changes to the input.
 
 For CLI text, `mncs.test.result_text` reads the serialized report through
 Gen 10 structured projection. MNCS produces the heading, case lines, failure

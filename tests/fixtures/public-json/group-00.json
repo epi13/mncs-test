@@ -1,0 +1,41 @@
+{
+  "schema_version": "mncs.test.public-json-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-json/ascii-json-mode-keeps-bounded-expansion-fallback.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/ascii-json-mode-keeps-escaped-unicode-compatibility.json",
+      "digest": "d745fbc7306cedfbace4bb0660dbbdacb2aef0d8cf20c5693f5b07b3a2611cf4",
+      "length": 161,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/ascii-json-escaper-handles-utf8-at-input-chunk-boundary.json",
+      "digest": "da2567ef9b23ecc10124beb4de6737bbffc03953cf99dcebe1e574a58699f429",
+      "length": 1045,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/large-array-uses-json-without-python-typed-token-projection.json",
+      "digest": "5f55b4b08a22fae492d3b56d3a1362dd8bae437f4b7b063c9440570dfecf29c4",
+      "length": 33333,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/ascii-delete.json",
+      "digest": "226453a6508483054f1ddc449c26b45077f5a45d993034f0f5f04f3f9801c32c",
+      "length": 8,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/ascii-truncated.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "schema_version": "mncs.test.public-json-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-json/results-through-expanded-window-use-json.json",
+      "digest": "9f9e1deef732d6d5d2c610fd7a482d0c10991e9cfa1b2612df1327356d28ff67",
+      "length": 37377,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/page-65.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/empty.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/unknown.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    }
+  ]
+}

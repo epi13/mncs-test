@@ -1,0 +1,1 @@
+{"schema_version": "mncs.test.public-json/1", "operation": "order", "document": "{ \"z\" : [1, 2, 3], \"a\" : true }", "input_sha256": "8e45eec1b75bc8e15a4bda9047a67439538537bd6c31ebc0f27a5934e1e4eded"}

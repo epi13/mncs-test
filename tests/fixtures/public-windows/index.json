@@ -1,0 +1,45 @@
+{
+  "schema_version": "mncs.test.public-window-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-windows/native_continuation_rejects-0.json",
+      "binding": "native-applications/test-public-result-json-token.json",
+      "digest": "24143b18714004b23f209360195c36efbbf218be8dd9ae897c0652808095d113"
+    },
+    {
+      "path": "tests/fixtures/public-windows/native_continuation_rejects-1.json",
+      "binding": "native-applications/test-public-result-json-token-window.json",
+      "digest": "33c958efbbabb4629c6e212618dc7826976d914600e3f17109c51a67598fc508"
+    },
+    {
+      "path": "tests/fixtures/public-windows/native_continuation_rejects-2.json",
+      "binding": "native-applications/test-public-result-json-token-window.json",
+      "digest": "0d2529e5c6b084816547ac54a29fb4c069cfb7e94254d89fa8d430fff2a86c31"
+    },
+    {
+      "path": "tests/fixtures/public-windows/native_raw_tokenizer_rejects-0.json",
+      "binding": "native-applications/test-public-result-json-native-token-tape.json",
+      "digest": "5379b7586931f8a73774be000351ef67275189248b4945231664555dff36a2da"
+    },
+    {
+      "path": "tests/fixtures/public-windows/native_raw_tokenizer_rejects-1.json",
+      "binding": "native-applications/test-public-result-json-native-token-tape-window.json",
+      "digest": "f9c24f4b94cce323328664d820980ddab0cdccf6dea27c8144d6f5a8151394fe"
+    },
+    {
+      "path": "tests/fixtures/public-windows/native_raw_tokenizer_rejects-2.json",
+      "binding": "native-applications/test-public-document-digest.json",
+      "digest": "5cf1de04c5d3f22a52106e69fa1980a28a563c3f69225173c387b1cd0e949d96"
+    },
+    {
+      "path": "tests/fixtures/public-windows/native_raw_tokenizer_rejects-3.json",
+      "binding": "native-applications/test-public-document-digest.json",
+      "digest": "0673c71b6cec7ec11a33fa82aa525facb043fb29c9d1edacc0edb7bb8b28229d"
+    },
+    {
+      "path": "tests/fixtures/public-windows/native_token_formatter-0.json",
+      "binding": "native-applications/test-public-result-json-token-tape.json",
+      "digest": "541c9ef4cc62f307f6d01d7d006b8694d5715b79545e0a7de38a76d94047258e"
+    }
+  ]
+}

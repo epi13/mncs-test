@@ -400,10 +400,10 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(
                 [call.args[0] for call in native_app.call_args_list],
                 [
-                    "test-public-result-json-key-order.json",
+                    "test-public-json.json",
                     "test-replay-view.json",
-                    "test-public-document.json",
-                    "test-public-document.json",
+                    "test-public-json.json",
+                    "test-public-json.json",
                 ],
             )
             self.assertEqual(
@@ -474,7 +474,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(
                 native_apps,
                 [
-                    "test-public-result-json-key-order.json",
+                    "test-public-json.json",
                     "test-replay-view.json",
                 ],
             )
@@ -795,13 +795,7 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(
             serializer_applications
             and set(serializer_applications)
-            <= {
-                "test-public-result-json-native-token-stream.json",
-                "test-public-document-digest.json",
-                "test-public-result-json-native-token-stream-windowed.json",
-                "test-public-result-json-key-order.json",
-                "test-public-document.json",
-            }
+            <= {"test-public-json.json"}
         )
         independent_check_result = mncs_test.json_bytes(response["check_result"])
         self.assertEqual(check_result_payload, independent_check_result)
@@ -914,22 +908,16 @@ class RunnerTests(unittest.TestCase):
             native_formatter_requests: list[dict] = []
             auxiliary_result_names: list[tuple[str, ...]] = []
             original_run_native_app = mncs_test.run_native_app
-            public_json_apps = {
-                "test-public-result-json-native-token-stream.json",
-                "test-public-document-digest.json",
-                "test-public-result-json-native-token-stream-windowed.json",
-                "test-public-result-json-key-order.json",
-                "test-public-document.json",
-            }
+            public_json_apps = {"test-public-json.json"}
 
             def observe_native_app(name, native_request, **kwargs):
                 response = original_run_native_app(name, native_request, **kwargs)
                 native_applications.append(name)
                 if name == "test-family-manifest.json":
                     family_manifest_results.append(response)
-                if name == "test-public-result-json-key-order.json":
+                if name == "test-public-json.json" and native_request["operation"] == "order":
                     native_key_order_requests.append(native_request)
-                if name == "test-public-document.json":
+                if name == "test-public-json.json" and native_request["operation"] == "format":
                     native_formatter_requests.append(native_request)
                 if name == "test-check-documents.json":
                     # Exercise native policy success when the optional public
@@ -1066,10 +1054,7 @@ class RunnerTests(unittest.TestCase):
             "the serializer should receive the exact native source span",
         )
         key_order_sources = [
-            b"".join(
-                chunk["bytes"].encode("utf-8")
-                for chunk in request["document"]["chunks"]
-            )
+            request["document"].encode()
             for request in native_key_order_requests
         ]
         self.assertTrue(
@@ -1077,10 +1062,7 @@ class RunnerTests(unittest.TestCase):
             "MNCS key ordering should receive the raw-selection CheckResult document",
         )
         formatter_sources = [
-            b"".join(
-                chunk["bytes"].encode("utf-8")
-                for chunk in request["document"]["chunks"]
-            )
+            request["document"].encode()
             for request in native_formatter_requests
         ]
         self.assertTrue(
@@ -1114,8 +1096,7 @@ class RunnerTests(unittest.TestCase):
             2,
             native_applications,
         )
-        self.assertIn("test-public-result-json-key-order.json", native_applications)
-        self.assertIn("test-public-document.json", native_applications)
+        self.assertIn("test-public-json.json", native_applications)
         self.assertEqual(
             len(raw_selection_inputs),
             1,

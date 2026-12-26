@@ -2,7 +2,7 @@
 
 ## Structured commands
 
-The provider, selection, inventory page, digest, summary, adjudication and both coherence executables are
+The provider, selection, inventory page, digest, public JSON, summary, adjudication and both coherence executables are
 `mncs.structured-entry/1` data files. Each selects one MNCS application,
 its positional artifact paths, structured grants and step budget. Set
 `MNCS` to the rebuilt Language compiler for direct execution on GNU env.
@@ -13,6 +13,7 @@ Run these examples from the repository root.
 export MNCS="$(realpath ../mncs-language/target/release/mncs)"
 bin/mncs-test-selection tests/fixtures/structured/selection.json .mncs/selection.json
 bin/mncs-test-summary tests/fixtures/structured/summary.json .mncs/summary.json
+bin/mncs-test-public-json tests/fixtures/public-json/json-chunks-preserve-utf8-across-boundaries.json .mncs/public.json
 "$MNCS" run-structured bin/mncs-test-digest tests/fixtures/structured/digest.json .mncs/digest.json
 ```
 

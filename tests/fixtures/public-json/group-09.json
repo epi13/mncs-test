@@ -1,0 +1,53 @@
+{
+  "schema_version": "mncs.test.public-json-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-json/sort-merge-597-2.json",
+      "digest": "73ec60358e803ee113c8666c1406a1407f7085c6dd1692758f4c7600b7cb77c5",
+      "length": 11833,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/sort-merge-598-2.json",
+      "digest": "9a1eeba256ad1e26d9a1cc6b3c848b8d75bc3c987196b7b086364dcf5b2817c6",
+      "length": 11853,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/sort-merge-599-2.json",
+      "digest": "a9d63b3675e3edd06da56ebbe51303c5abd0ccc3b3d0f12c16fc04037ed339e2",
+      "length": 11873,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/public-result-merge-sort-rejects-duplicate-keys-after-128-members.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/public-result-retires-python-typed-value-projection.json",
+      "digest": "fdc6c7228a9bbcaba0e8c2084ca4f3fa5e84a19f1cc7fe8a294838c037485e03",
+      "length": 930,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/public-result-token-route-accepts-large-python-integers.json",
+      "digest": "210757036b138a7cd9e9b260e7fd03b87117d4dbc40a70b96dd8a6b3fa451682",
+      "length": 41,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/public-result-token-route-emits-finite-floats-differentially.json",
+      "digest": "102cd7a86a4d9f425a219a5be333467bd8f55d5767109e5f0cacf782b76de7e6",
+      "length": 221,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/raw-tokenizer-reuses-transport-source-digest.json",
+      "digest": "e3b19dbd4617d61b124e86933e24ce482c6faa7b4554091119e6d01d1dd2095e",
+      "length": 47,
+      "digest_only": false
+    }
+  ]
+}

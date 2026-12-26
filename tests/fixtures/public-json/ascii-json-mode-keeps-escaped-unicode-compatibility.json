@@ -1,0 +1,1 @@
+{"schema_version": "mncs.test.public-json/1", "operation": "ascii", "document": "{\n  \"message\": \"Lúna 東京 😀\",\n  \"z\": {\n    \"a\": \"é\",\n    \"b\": \"🧭\"\n  },\n  \"🗝\": \"escaped=\\\\u03bb; control=\\n\"\n}\n", "input_sha256": "953f5643da9b97d92fa2615d0effe33e6ea0f1e78ddeb66eca02a53a7381cc6e"}

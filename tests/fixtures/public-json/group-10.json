@@ -1,0 +1,11 @@
+{
+  "schema_version": "mncs.test.public-json-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-json/stream-keeps-33-kibibyte-object-and-token-words-in-mncs.json",
+      "digest": "a190dfd9b15ff2a9accd754ef0f89dc789bf05fef994230dd414502a81235bdc",
+      "length": 33523,
+      "digest_only": false
+    }
+  ]
+}

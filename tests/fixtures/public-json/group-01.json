@@ -1,0 +1,41 @@
+{
+  "schema_version": "mncs.test.public-json-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-json/document-route-handles-key-order-decline-from-encoded-document.json",
+      "digest": "d21a9e2f50e82bca2260fb71a9abedb3e52ba0b2debf73819d70dbed074d3c3b",
+      "length": 127,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/document-serializer-reuses-transport-source-digest.json",
+      "digest": "71b84789010647dbaed0e660fde43cfaad50269598644c14d039d16eaed2c7e0",
+      "length": 24,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/json-chunks-preserve-utf8-across-boundaries.json",
+      "digest": "29b72c3e7237b0829be74870602fa2b289e82d3374e7e413f93c018ce9582f2f",
+      "length": 1120,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/json-parser-preserves-long-string-keys-and-values.json",
+      "digest": "2186e9c06a0f3b0af59da9e6210f171ad00661c209e9c86c92252fc3239468c4",
+      "length": 1131,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/json-supports-results-larger-than-legacy-window.json",
+      "digest": "3868efa19d0601b445c0a864ebc47078aa4fa9b7f8e8734e85afa3233455f37b",
+      "length": 16796,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-compacts-whitespace-around-scalar-array.json",
+      "digest": "3d0435d2471f54d43e64b580bbc981f1844cf68c0308d59ff25c95e0fda10804",
+      "length": 22,
+      "digest_only": false
+    }
+  ]
+}

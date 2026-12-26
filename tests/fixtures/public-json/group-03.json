@@ -1,0 +1,29 @@
+{
+  "schema_version": "mncs.test.public-json-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-json/key-order-sorts-documents-larger-than-eight-kibibytes.json",
+      "digest": "731f4cfc81115d0bff5c827c05a11bffcc25b976e11d92277369ee5a1536979d",
+      "length": 9819,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-sorts-documents-larger-than-legacy-bound.json",
+      "digest": "81cd6f0fe0640898f5c7fb94d0cbbce40d4c62d904a178d650a31c80e9571e18",
+      "length": 6163,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-sorts-object-descendants-in-large-arrays.json",
+      "digest": "de5821e647e0ece245f046ff3cfce4ef31bd30da1468b9f4d47a8fb04e9ae789",
+      "length": 4630,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/public-result-digest-processes-all-pages-in-one-call.json",
+      "digest": "0f707b0e25888b0a4169bf49fc33aa26605a398108a1722af2e35a2746b33ae2",
+      "length": 22017,
+      "digest_only": true
+    }
+  ]
+}

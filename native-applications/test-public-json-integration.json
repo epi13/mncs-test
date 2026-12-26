@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.public-json-integration",
+  "source": "../tests/public_json_integration.mncs",
+  "module": "tests.public_json_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "c3fc366e2c7df7c6029ff226e68f86b354b24c77500b93f16e3903c9c6689a74",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

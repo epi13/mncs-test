@@ -1,0 +1,1 @@
+{"schema_version": "mncs.test.public-json/1", "operation": "canonical", "document": "{\"whole\":1.0,\"negative_zero\":-0.0,\"fractional\":[12.375,-0.00012],\"exponents\":{\"large\":1e+20,\"small\":1e-07,\"subnormal\":5e-324,\"max_finite\":1.7976931348623157e+308}}", "input_sha256": "39cef54bcc27d126a342ddbf3edc353fd2bd62c35eeccd0e47c1fbf8ead7e651"}

@@ -1,0 +1,1 @@
+{"schema_version": "mncs.test.public-json/1", "operation": "stream", "document": "{\"nested\":{\"z\":[3,2,1],\"a\":{\"Ω\":1,\"A\":2}},\"float\":2.5}", "input_sha256": "9a136e60ad1f2c044f2797f8413fe64eb0c5b3b9ea76e2a3b579fc29daa966b6"}

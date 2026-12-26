@@ -1,0 +1,53 @@
+{
+  "schema_version": "mncs.test.public-json-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-json/key-order-handles-exact-value-bound-with-object-in-array.json",
+      "digest": "240b6047e6c40d22793506eb2532aa1bcc664bd1306a9741be7d64c822c7c5d6",
+      "length": 9135,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-handles-values-past-the-legacy-token-bound-at-native-bound.json",
+      "digest": "72df24b568e271798e3744a937903cc751586397f6e96fb87e142b539649f9d2",
+      "length": 9129,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-handles-values-past-the-legacy-token-bound-past-legacy-bound.json",
+      "digest": "a4d029e3c78df854d8b23797bfff1115f6520c361e5be774616b1e5f4d4d0422",
+      "length": 4599,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-matches-unicode-and-escaped-key-golden.json",
+      "digest": "89d3bd078fa4f59ecb1c9430276624b4f816943fdf6d1b6338338584b9c620f9",
+      "length": 190,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-prefix-matches-utf8-and-zero-padding.json",
+      "digest": "105349eab36c3adc52b47997670e86b7339caa2a4564ac82f09122ca128a59dd",
+      "length": 233,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-rejects-unverified-documents-malformed-json.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-rejects-unverified-documents-wrong-digest.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/key-order-reuses-transport-source-digest.json",
+      "digest": "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777",
+      "length": 13,
+      "digest_only": false
+    }
+  ]
+}

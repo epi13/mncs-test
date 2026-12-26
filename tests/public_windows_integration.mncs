@@ -1,0 +1,80 @@
+mncs 0.19;
+module tests.public_windows_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+
+record Case { path: [byte; up_to 1024], binding: [byte; up_to 1024], digest: [byte; up_to 64] }
+record Index { cases: [Case; up_to 64] }
+record Result { digests: [[byte; up_to 64]; up_to 1] }
+
+fn request(context: ApplicationContext, args: [[byte; up_to 1024]; up_to 256]) -> (result: ProcessRequest) {
+    let limits: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: args, argv_count: args.len, environment: [], environment_count: 0,
+        resources: limits, stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 180000
+    };
+}
+
+fn complete(obs: ProcessCapture) -> (result: bool) {
+    return obs.has_exit_code && !obs.timed_out && !obs.stdout_truncated && !obs.stderr_truncated;
+}
+
+// Check the full response, including continuation state and rejection codes.
+fn matches(context: ApplicationContext, grant: [byte; up_to 1024], expected: [byte; up_to 64]) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    let obs: ProcessCapture = process_run(request(context, [
+        [114,117,110,45,97,112,112],
+        [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,46,106,115,111,110],
+        [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100],
+        [111,117,116,112,117,116],
+        [45,45,103,114,97,110,116,45,115,104,97,50,53,54],
+        grant,
+        [45,45,115,116,101,112,45,98,117,100,103,101,116],
+        [49,48,48,48,48,48,48]]));
+    if !complete(obs) || obs.exit_code != 0 { return false; }
+    let actual: Result = structured_decode(obs.stdout, []);
+    if actual.digests.len != 1 { return false; }
+    return seq.equals_byte_view(actual.digests[0], expected);
+}
+
+fn check(context: ApplicationContext, item: Case) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    let obs: ProcessCapture = process_run(request(context, [
+        [114,117,110,45,97,112,112],
+        item.binding,
+        [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100],
+        [116,101,115,116,95,97,114,116,105,102,97,99,116],
+        [45,45,115,116,101,112,45,98,117,100,103,101,116],
+        [56,48,48,48,48,48,48],
+        [45,45],
+        item.path,
+        [46,109,110,99,115,47,112,117,98,108,105,99,45,119,105,110,100,111,119,115,45,114,101,115,117,108,116,46,106,115,111,110]]));
+    if !complete(obs) || obs.exit_code != 0 { return false; }
+    return matches(context, [105,110,112,117,116,115,61,46,109,110,99,115,47,112,117,98,108,105,99,45,119,105,110,100,111,119,115,45,114,101,115,117,108,116,46,106,115,111,110], item.digest);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let index: Index = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,112,117,98,108,105,99,45,119,105,110,100,111,119,115,47,105,110,100,101,120,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,119,105,110,100,111,119,45,99,97,115,101,115,47,49]);
+    if index.cases.len != 8 { return app.failure([117,110,101,120,112,101,99,116,101,100,32,112,117,98,108,105,99,32,119,105,110,100,111,119,32,99,97,115,101,32,99,111,117,110,116], 1); }
+    iterate i over index.cases carrying passed: u64 = 0 {
+        if !check(context, index.cases[i]) { return app.failure(index.cases[i].path, 1); }
+        next passed = passed + 1;
+    }
+    return app.success([56,32,112,117,98,108,105,99,32,119,105,110,100,111,119,32,99,104,101,99,107,115,32,112,97,115,115,101,100]);
+}

@@ -59,22 +59,8 @@ CHECK_RESULT_PROJECTION_REQUEST_SCHEMA = "mncs.test.check-input/1"
 CHECK_RESULT_PROJECTION_RESULT_SCHEMA = "mncs.test-check-result-projection/1"
 CHECK_RESULT_JSON_NATIVE_REQUEST_SCHEMA = "mncs.test.check-documents/1"
 CHECK_RESULT_JSON_NATIVE_RESULT_SCHEMA = "mncs.test-check-result-json-native/5"
-PUBLIC_RESULT_JSON_REQUEST_SCHEMA = "mncs.test.public-json-token-start/3"
 PUBLIC_RESULT_TEXT_REQUEST_SCHEMA = "mncs.test.public-result-text-request/3"
 PUBLIC_RESULT_TEXT_RESULT_SCHEMA = "mncs.test.public-result-text/3"
-PUBLIC_RESULT_JSON_RESULT_SCHEMA = "mncs.test.public-json-token/3"
-PUBLIC_RESULT_JSON_WINDOW_REQUEST_SCHEMA = "mncs.test.public-json-token-window/4"
-PUBLIC_RESULT_JSON_KEY_ORDER_REQUEST_SCHEMA = "mncs.test.public-json-key-order-request/1"
-PUBLIC_RESULT_JSON_KEY_ORDER_RESULT_SCHEMA = "mncs.test.public-json-key-order/1"
-PUBLIC_RESULT_JSON_ASCII_REQUEST_SCHEMA = "mncs.test.public-json-ascii-escape-request/1"
-PUBLIC_RESULT_JSON_ASCII_RESULT_SCHEMA = "mncs.test.public-json-ascii-escape/1"
-PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA = "mncs.test.public-json-native-token-tape-start-request/1"
-PUBLIC_RESULT_JSON_NATIVE_TAPE_REQUEST_SCHEMA = "mncs.test.public-json-native-token-tape-request/2"
-PUBLIC_RESULT_JSON_NATIVE_TAPE_RESULT_SCHEMA = "mncs.test.public-json-native-tokenize-window/3"
-PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA = "mncs.test.public-json-source-digest-request/3"
-PUBLIC_RESULT_JSON_SOURCE_DIGEST_RESULT_SCHEMA = "mncs.test.public-json-source-digest/3"
-PUBLIC_RESULT_JSON_TOKEN_TAPE_REQUEST_SCHEMA = "mncs.test.public-json-token-tape-request/4"
-PUBLIC_RESULT_JSON_TOKEN_TAPE_RESULT_SCHEMA = "mncs.test.public-json-token-tape/2"
 NATIVE_RESULT_PROJECTION_REQUEST_SCHEMA = "mncs.test.native-result-projection-request/1"
 NATIVE_RESULT_PROJECTION_RESULT_SCHEMA = "mncs.test.native-result-projection/1"
 NATIVE_RESULT_PROJECTION_MAX_ITEMS = 16
@@ -88,18 +74,9 @@ REPLAY_SCHEMA_RESULT_SCHEMA = "mncs.test.replay-view/1"
 FAMILY_CHECK_MANIFEST_NATIVE_REQUEST_SCHEMA = "mncs.test.family-manifest-input/1"
 FAMILY_CHECK_MANIFEST_NATIVE_RESULT_SCHEMA = "mncs.test.family-check-manifest/2"
 PUBLIC_RESULT_JSON_INPUT_CHUNK_BYTES = 1024
-PUBLIC_RESULT_JSON_INPUT_MAX_CHUNKS = 64
-PUBLIC_RESULT_JSON_WINDOW_BYTES = 4096
-PUBLIC_RESULT_JSON_V1_MAX_OUTPUT_BYTES = 8192
 PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES = 65536
 PUBLIC_RESULT_TEXT_MAX_INPUT_BYTES = 1_048_576
-PUBLIC_RESULT_JSON_FAMILY_WINDOW_BYTES = 4096
 CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES = 16896
-PUBLIC_RESULT_JSON_KEY_ORDER_MAX_INPUT_BYTES = PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
-# This mirrors the native key-order parser bound; Python leaves value-count
-# support decisions to MNCS instead of projecting the input tree for preflight.
-PUBLIC_RESULT_JSON_KEY_ORDER_MAX_VALUES = 1024
-PUBLIC_RESULT_JSON_NATIVE_TOKEN_STREAM_WINDOWED_MAX_BYTES = PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
 MANIFEST_SCHEMA = "mncs.test-manifest/1"
 MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA = "mncs.test.manifest-test-validation-request/2"
 MANIFEST_TEST_VALIDATION_RESULT_SCHEMA = "mncs.test.manifest-test-validation/2"
@@ -210,101 +187,6 @@ def json_bytes(value: Any) -> bytes:
     ).encode("utf-8")
 
 
-def _native_public_result_request(
-    value: Any, *, sort_keys: bool = True
-) -> tuple[dict[str, Any], int] | None:
-    """Encode one compact JSON document for bounded native token streaming."""
-    try:
-        document = compact_json(value, sort_keys=sort_keys)
-        encoded = document.encode("utf-8")
-    except (RecursionError, TypeError, ValueError, UnicodeEncodeError):
-        return None
-    return _native_public_result_document_request(encoded)
-
-
-def _native_public_result_document_request(
-    encoded: bytes,
-    *,
-    output_window_bytes: int = PUBLIC_RESULT_JSON_WINDOW_BYTES,
-) -> tuple[dict[str, Any], int] | None:
-    """Pack an existing compact JSON byte stream for native token processing."""
-    if (
-        not encoded
-        or len(encoded) > PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
-        or output_window_bytes != PUBLIC_RESULT_JSON_WINDOW_BYTES
-    ):
-        return None
-    chunks = _public_result_input_chunks(encoded)
-    if len(chunks) > PUBLIC_RESULT_JSON_INPUT_MAX_CHUNKS:
-        return None
-    return (
-        {
-            "schema_version": PUBLIC_RESULT_JSON_REQUEST_SCHEMA,
-            "document": {
-                "chunks": [
-                    {"bytes": chunk.decode("utf-8"), "length": len(chunk)}
-                    for chunk in chunks
-                ],
-                "byte_length": len(encoded),
-            },
-            "input_sha256": hashlib.sha256(encoded).hexdigest(),
-            "output_window_bytes": output_window_bytes,
-        },
-        len(encoded),
-    )
-
-
-def _decode_public_result_chunks(
-    result: dict[str, Any],
-    *,
-    byte_length: int,
-    maximum_chunks: int,
-    maximum_chunk_bytes: int = 1024,
-) -> bytes:
-    raw_chunks = result.get("chunks")
-    chunk_count = result.get("chunk_count")
-    if (
-        not isinstance(raw_chunks, list)
-        or not isinstance(chunk_count, int)
-        or isinstance(chunk_count, bool)
-        or chunk_count != len(raw_chunks)
-        or not 0 <= chunk_count <= maximum_chunks
-    ):
-        raise AdapterError("MNCS public-result JSON app returned malformed chunk metadata")
-
-    document = bytearray()
-    for chunk in raw_chunks:
-        if not isinstance(chunk, dict):
-            raise AdapterError("MNCS public-result JSON app returned a malformed chunk")
-        raw_bytes = chunk.get("bytes")
-        length = chunk.get("length")
-        if (
-            not isinstance(length, int)
-            or isinstance(length, bool)
-            or not 0 <= length <= maximum_chunk_bytes
-        ):
-            raise AdapterError("MNCS public-result JSON app returned an invalid chunk length")
-        if isinstance(raw_bytes, str):
-            try:
-                encoded = raw_bytes.encode("utf-8")
-            except UnicodeEncodeError as error:
-                raise AdapterError("MNCS public-result JSON app returned invalid UTF-8") from error
-        elif isinstance(raw_bytes, list) and all(
-            isinstance(byte, int) and not isinstance(byte, bool) and 0 <= byte <= 255
-            for byte in raw_bytes
-        ):
-            encoded = bytes(raw_bytes)
-        else:
-            raise AdapterError("MNCS public-result JSON app returned a malformed byte chunk")
-        if length > len(encoded):
-            raise AdapterError("MNCS public-result JSON app returned a short byte chunk")
-        document.extend(encoded[:length])
-
-    if len(document) != byte_length:
-        raise AdapterError("MNCS public-result JSON app returned a short document window")
-    return bytes(document)
-
-
 def _native_public_result_text_payload(
     document: bytes, *, mncs: str, cwd: Path, environment: dict[str, str],
     report: dict[str, Any] | None = None,
@@ -384,64 +266,6 @@ def _render_text_page(
     return bytes(output)
 
 
-def _decode_public_result_token_tape_chunks(
-    result: dict[str, Any],
-    *,
-    byte_length: int,
-) -> bytes:
-    groups = result.get("chunks")
-    group_count = result.get("chunk_count")
-    if (
-        not isinstance(groups, list)
-        or type(group_count) is not int
-        or group_count != len(groups)
-        or not 1 <= group_count <= 64
-    ):
-        raise AdapterError("MNCS native token-tape app returned malformed chunk metadata")
-
-    document = bytearray()
-    for group in groups:
-        if not isinstance(group, dict):
-            raise AdapterError("MNCS native token-tape app returned a malformed output group")
-        parts = group.get("parts")
-        group_length = group.get("length")
-        if (
-            not isinstance(parts, list)
-            or type(group_length) is not int
-            or not 0 < group_length <= 1024
-        ):
-            raise AdapterError("MNCS native token-tape app returned invalid output-group bounds")
-        output_group = bytearray()
-        for part in parts:
-            if not isinstance(part, dict):
-                raise AdapterError("MNCS native token-tape app returned a malformed output part")
-            raw_bytes = part.get("bytes")
-            length = part.get("length")
-            if type(length) is not int or not 0 <= length <= 64:
-                raise AdapterError("MNCS native token-tape app returned an invalid part length")
-            if isinstance(raw_bytes, str):
-                try:
-                    encoded = raw_bytes.encode("utf-8")
-                except UnicodeEncodeError as error:
-                    raise AdapterError("MNCS native token-tape app returned invalid UTF-8") from error
-            elif isinstance(raw_bytes, list) and all(
-                type(byte) is int and 0 <= byte <= 255 for byte in raw_bytes
-            ):
-                encoded = bytes(raw_bytes)
-            else:
-                raise AdapterError("MNCS native token-tape app returned malformed output bytes")
-            if length > len(encoded):
-                raise AdapterError("MNCS native token-tape app returned a short output part")
-            output_group.extend(encoded[:length])
-        if len(output_group) != group_length:
-            raise AdapterError("MNCS native token-tape app returned an incomplete output group")
-        document.extend(output_group)
-
-    if len(document) != byte_length:
-        raise AdapterError("MNCS native token-tape app returned an incomplete document")
-    return bytes(document)
-
-
 def _public_result_ordering_requirements(value: Any) -> tuple[bool, bool]:
     """Preserve Python key semantics and report whether native sorting is useful."""
     has_object = False
@@ -479,335 +303,79 @@ def _public_result_ordering_requirements(value: Any) -> tuple[bool, bool]:
     return False, has_object
 
 
-def _native_public_result_key_order(
-    document: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> bytes | None:
-    """Parse, sort, and pretty-print one bounded JSON document in MNCS."""
-    if not document or len(document) > PUBLIC_RESULT_JSON_KEY_ORDER_MAX_INPUT_BYTES:
+def _public_json(
+    document: bytes, operation: str, *, mncs: str, cwd: Path, environment: dict[str, str],
+) -> tuple[bytes, str] | None:
+    """Transport one UTF-8 source and verify the byte stream returned by MNCS."""
+    if not document or len(document) > PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
         return None
-    packed = _native_public_result_document_request(document)
-    if packed is None:
-        return None
-    start_request, source_length = packed
-    if source_length != len(document):
-        raise AdapterError("MNCS public-result key-order input packing changed its length")
-    input_hash = start_request["input_sha256"]
-    key_request = {
-        "schema_version": PUBLIC_RESULT_JSON_KEY_ORDER_REQUEST_SCHEMA,
-        "document": start_request["document"],
-        "input_sha256": input_hash,
-    }
     try:
         result = run_native_app(
-            "test-public-result-json-key-order.json",
-            key_request,
-            request_schema=PUBLIC_RESULT_JSON_KEY_ORDER_REQUEST_SCHEMA,
-            result_schema=PUBLIC_RESULT_JSON_KEY_ORDER_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            step_budget=8_000_000,
+            "test-public-json.json",
+            {"schema_version": "mncs.test.public-json/1",
+             "operation": operation, "document": document.decode("utf-8")},
+            request_schema="mncs.test.public-json/1",
+            result_schema="mncs.test.public-json-output/1",
+            mncs=mncs, cwd=cwd, environment=environment, step_budget=128_000_000,
         )
-    except (NativeBudgetExhaustedError, NativeInputBoundError):
+    except (NativeBudgetExhaustedError, NativeInputBoundError, UnicodeDecodeError):
         return None
     except NativeTransportError as error:
-        raise AdapterError(f"native Test public-result key ordering failed: {error}") from error
-
-    if result.get("schema_version") != PUBLIC_RESULT_JSON_KEY_ORDER_RESULT_SCHEMA:
-        raise AdapterError("MNCS public-result key-order app returned an unsupported result schema")
-    if type(result.get("supported")) is not bool:
-        raise AdapterError("MNCS public-result key-order app returned malformed support metadata")
-    if not result["supported"]:
+        raise AdapterError(f"native Test public JSON {operation} failed: {error}") from error
+    if result.get("supported") is False:
         return None
-    byte_length = result.get("document_length")
-    if (
-        result.get("input_sha256") != key_request["input_sha256"]
-        or type(byte_length) is not int
-        or not 0 < byte_length <= PUBLIC_RESULT_JSON_KEY_ORDER_MAX_INPUT_BYTES
-    ):
-        raise AdapterError("MNCS public-result key-order app returned malformed document metadata")
-    ordered = _decode_public_result_chunks(
-        result,
-        byte_length=byte_length,
-        maximum_chunks=64,
-        maximum_chunk_bytes=1024,
-    )
-    return ordered
+    pages = result.get("pages")
+    length = result.get("byte_length")
+    if (result.get("supported") is not True or type(length) is not int
+            or not 0 < length <= PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
+            or not isinstance(pages, list) or not 1 <= len(pages) <= 68):
+        raise AdapterError("MNCS public JSON returned malformed output metadata")
+    # A page ending inside a UTF-8 scalar crosses the wire as byte values.
+    payload = bytearray()
+    for page in pages:
+        if isinstance(page, str):
+            payload.extend(page.encode())
+        elif isinstance(page, list) and all(type(b) is int and 0 <= b <= 255 for b in page):
+            payload.extend(page)
+        else:
+            raise AdapterError("MNCS public JSON returned a malformed page")
+    digest = result.get("sha256")
+    if len(payload) != length or hashlib.sha256(payload).hexdigest() != digest:
+        raise AdapterError("MNCS public JSON returned an inconsistent document")
+    return bytes(payload), digest
+
+
+def _native_public_result_key_order(
+    document: bytes, *, mncs: str, cwd: Path, environment: dict[str, str],
+) -> bytes | None:
+    value = _public_json(document, "order", mncs=mncs, cwd=cwd, environment=environment)
+    return value[0] if value is not None else None
 
 
 def _native_public_result_ascii_escape(
-    document: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
+    document: bytes, *, mncs: str, cwd: Path, environment: dict[str, str],
 ) -> bytes | None:
-    """Escape raw Unicode in a bounded, already formatted JSON document."""
-    prepared = _native_public_result_document_request(document)
-    if prepared is None:
-        return None
-    document_request, source_length = prepared
-    request = {
-        "schema_version": PUBLIC_RESULT_JSON_ASCII_REQUEST_SCHEMA,
-        "document": document_request["document"],
-        "input_sha256": document_request["input_sha256"],
-    }
-    try:
-        result = run_native_app(
-            "test-public-result-json-ascii-escape.json",
-            request,
-            request_schema=PUBLIC_RESULT_JSON_ASCII_REQUEST_SCHEMA,
-            result_schema=PUBLIC_RESULT_JSON_ASCII_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            step_budget=8_000_000,
-        )
-    except (NativeBudgetExhaustedError, NativeInputBoundError):
-        return None
-    except NativeTransportError as error:
-        raise AdapterError(f"native Test public-result ASCII escaping failed: {error}") from error
-
-    if result.get("schema_version") != PUBLIC_RESULT_JSON_ASCII_RESULT_SCHEMA:
-        raise AdapterError("MNCS public-result ASCII app returned an unsupported result schema")
-    if type(result.get("supported")) is not bool:
-        raise AdapterError("MNCS public-result ASCII app returned malformed support metadata")
-    if not result["supported"]:
-        return None
-    byte_length = result.get("document_length")
-    if (
-        result.get("input_sha256") != request["input_sha256"]
-        or type(byte_length) is not int
-        or not 0 < byte_length <= PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
-    ):
-        raise AdapterError("MNCS public-result ASCII app returned malformed document metadata")
-    escaped = _decode_public_result_chunks(
-        result,
-        byte_length=byte_length,
-        maximum_chunks=64,
-        maximum_chunk_bytes=1024,
-    )
-    if len(document) != source_length or not escaped.isascii():
-        raise AdapterError("MNCS public-result ASCII app returned invalid escaped bytes")
-    return escaped
-
-
-def _native_public_result_output_digest(
-    payload: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> str | None:
-    """Hash all output pages in a single MNCS invocation."""
-    if not payload or len(payload) > PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
-        return None
-    chunks = _public_result_input_chunks(payload)
-    document = {
-        "chunks": [
-            {"bytes": chunk.decode("utf-8"), "length": len(chunk)}
-            for chunk in chunks
-        ],
-        "byte_length": len(payload),
-    }
-    if len(chunks) > PUBLIC_RESULT_JSON_INPUT_MAX_CHUNKS:
-        return None
-    try:
-        result = run_native_app(
-            "test-public-document-digest.json",
-            {
-                "schema_version": PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA,
-                "document": document,
-                "input_sha256": "",
-                "verify_input_sha256": False,
-            },
-            request_schema=PUBLIC_RESULT_JSON_SOURCE_DIGEST_REQUEST_SCHEMA,
-            result_schema=PUBLIC_RESULT_JSON_SOURCE_DIGEST_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-        )
-    except (NativeBudgetExhaustedError, NativeInputBoundError):
-        return None
-    except NativeTransportError as error:
-        raise AdapterError(f"native Test public-result digest failed: {error}") from error
-    if result.get("supported") is False:
-        return None
-    digest = result.get("sha256")
-    if result.get("supported") is not True or not isinstance(digest, str) or not SHA256_HEX.fullmatch(digest):
-        raise AdapterError("MNCS public-result digest returned malformed output")
-    return digest
-
-
-def _native_public_result_token_tape_output(
-    streamed: dict[str, Any] | None,
-    *,
-    route: str,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> tuple[bytes, str] | None:
-    """Validate and digest bytes emitted by a fused native token route."""
-    if streamed is None:
-        return None
-    if streamed.get("schema_version") != PUBLIC_RESULT_JSON_TOKEN_TAPE_RESULT_SCHEMA:
-        raise AdapterError(f"{route} returned an unsupported result schema")
-    if type(streamed.get("supported")) is not bool:
-        raise AdapterError(f"{route} returned malformed support metadata")
-    if not streamed["supported"]:
-        return None
-    for field in ("request_valid", "tape_shape_valid", "parse_valid", "writer_valid"):
-        if type(streamed.get(field)) is not bool or streamed[field] is not True:
-            raise AdapterError(f"{route} returned inconsistent verification metadata")
-    byte_length = streamed.get("document_length")
-    if type(byte_length) is not int or not 0 < byte_length <= PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
-        raise AdapterError(f"{route} returned malformed document metadata")
-    payload = _decode_public_result_token_tape_chunks(
-        streamed, byte_length=byte_length,
-    )
-    digest = _native_public_result_output_digest(
-        payload,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if digest is None:
-        return None
-    return payload, digest
-
-
-def _native_public_result_token_tape(
-    document: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> tuple[bytes, str] | None:
-    """Keep tokenization, validation, sorting and output in one application."""
-    prepared = _native_public_result_document_request(document)
-    if prepared is None:
-        return None
-    request, _ = prepared
-    request["schema_version"] = PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA
-    del request["output_window_bytes"]
-    small = len(request["document"]["chunks"]) <= 4
-    try:
-        streamed = run_native_app(
-            "test-public-result-json-native-token-stream.json" if small
-            else "test-public-result-json-native-token-stream-windowed.json",
-            request,
-            request_schema=PUBLIC_RESULT_JSON_NATIVE_TAPE_START_REQUEST_SCHEMA,
-            result_schema=PUBLIC_RESULT_JSON_TOKEN_TAPE_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            step_budget=128_000_000,
-        )
-    except (NativeBudgetExhaustedError, NativeInputBoundError):
-        return None
-    except NativeTransportError as error:
-        raise AdapterError(f"MNCS native JSON token streaming failed: {error}") from error
-    return _native_public_result_token_tape_output(
-        streamed, route="MNCS native JSON token stream", mncs=mncs, cwd=cwd, environment=environment
-    )
+    value = _public_json(document, "ascii", mncs=mncs, cwd=cwd, environment=environment)
+    return value[0] if value is not None else None
 
 
 def _native_public_result_payload(
-    value: Any,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
+    value: Any, *, mncs: str, cwd: Path, environment: dict[str, str],
 ) -> tuple[bytes, str] | None:
-    """Compact-encode at the API edge, then format through native JSON tokens."""
     requires_python_key_order, has_object = _public_result_ordering_requirements(value)
     try:
-        source = compact_json(value, sort_keys=requires_python_key_order).encode("utf-8")
+        source = compact_json(value, sort_keys=requires_python_key_order).encode()
     except (RecursionError, TypeError, ValueError, UnicodeEncodeError):
         return None
-
-    if not requires_python_key_order:
-        if has_object:
-            ordered = _native_public_result_key_order(
-                source,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-            )
-            if ordered is not None:
-                source = ordered
-            elif len(source) <= PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
-                token_tape = _native_public_result_token_tape(
-                    source,
-                    mncs=mncs,
-                    cwd=cwd,
-                    environment=environment,
-                )
-                if token_tape is not None:
-                    return token_tape
-                try:
-                    source = compact_json(value).encode("utf-8")
-                except (RecursionError, TypeError, ValueError, UnicodeEncodeError):
-                    return None
-            else:
-                return None
-
-    native_document = _native_public_result_document_payload(
-        source,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if native_document is not None:
-        return native_document
-    return None
+    if has_object and not requires_python_key_order:
+        return _public_json(source, "canonical", mncs=mncs, cwd=cwd, environment=environment)
+    return _native_public_result_document_payload(source, mncs=mncs, cwd=cwd, environment=environment)
 
 
 def _native_public_result_document_payload(
-    source: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-    output_window_bytes: int = PUBLIC_RESULT_JSON_WINDOW_BYTES,
+    source: bytes, *, mncs: str, cwd: Path, environment: dict[str, str],
 ) -> tuple[bytes, str] | None:
-    """Format an already encoded document without rebuilding its value tree."""
-    prepared = _native_public_result_document_request(
-        source,
-        output_window_bytes=output_window_bytes,
-    )
-    if prepared is None:
-        return None
-    request, _ = prepared
-    try:
-        result = run_native_app(
-            "test-public-document.json",
-            request,
-            request_schema=PUBLIC_RESULT_JSON_REQUEST_SCHEMA,
-            result_schema="mncs.test.public-document/1",
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            step_budget=128_000_000,
-        )
-    except (NativeBudgetExhaustedError, NativeInputBoundError):
-        return None
-    except NativeTransportError as error:
-        raise AdapterError(f"native Test public-result JSON failed: {error}") from error
-    if result.get("supported") is False:
-        return None
-    length = result.get("byte_length")
-    if result.get("supported") is not True or type(length) is not int or not 0 < length <= PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
-        raise AdapterError("MNCS public-result JSON app returned malformed document metadata")
-    payload = _decode_public_result_chunks(result, byte_length=length, maximum_chunks=68)
-    digest = result.get("sha256")
-    if hashlib.sha256(payload).hexdigest() != digest:
-        raise AdapterError("MNCS public-result JSON app returned an inconsistent final document")
-    return payload, digest
+    return _public_json(source, "format", mncs=mncs, cwd=cwd, environment=environment)
 
 
 def _native_replay_json_payload(
@@ -896,21 +464,6 @@ def _native_replay_text_commands(
                        for line in lines)):
         raise AdapterError("MNCS replay returned malformed command pages")
     return "".join(lines[0]), "".join(lines[1])
-
-
-def _public_result_input_chunks(document: bytes) -> list[bytes]:
-    """Split UTF-8 compact JSON at scalar boundaries for MNCS byte views."""
-    chunks: list[bytes] = []
-    start = 0
-    while start < len(document):
-        end = min(start + PUBLIC_RESULT_JSON_INPUT_CHUNK_BYTES, len(document))
-        while end < len(document) and document[end] & 0xC0 == 0x80:
-            end -= 1
-        if end <= start:
-            raise AdapterError("public-result input chunk cannot end on a UTF-8 boundary")
-        chunks.append(document[start:end])
-        start = end
-    return chunks
 
 
 def compact_json(value: Any, *, sort_keys: bool = True) -> str:
@@ -6582,7 +6135,6 @@ def _native_family_check_response_payload(
         mncs=mncs,
         cwd=cwd,
         environment=environment,
-        output_window_bytes=PUBLIC_RESULT_JSON_FAMILY_WINDOW_BYTES,
     )
 
 

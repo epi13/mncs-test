@@ -1,0 +1,202 @@
+mncs 0.19;
+module mncs.test.public_json;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.public_result_json_key_order_v1 as order;
+use mncs.test.public_result_json_token_v1 as token;
+use mncs.test.public_result_json_ascii_v1 as ascii;
+use mncs.test.public_result_json_token_tape_v1 as tape;
+use mncs.test.public_document as pretty;
+
+// The structured reader can produce a 65th page when a UTF-8 scalar
+// crosses a page boundary. Decline that shape before entering a 64-page fold.
+record Source { chunks: [order.JsonTokenInputChunkV1; up_to 65], byte_length: u64 }
+record Binding { kind: [byte; up_to 16], text: [byte; up_to 64] }
+record Request { operation: [byte; up_to 16], document: Source, input_sha256: Binding }
+record Output {
+    schema_version: [byte; up_to 64], supported: bool,
+    byte_length: u64, sha256: [byte; up_to 64],
+    pages: [[byte; up_to 4096]; up_to 68]
+}
+fn schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,106,115,111,110,45,111,117,116,112,117,116,47,49]; }
+fn refused() -> (result: Output) {
+    return Output { schema_version: schema(), supported: false, byte_length: 0, sha256: [], pages: [] };
+}
+
+fn finish(pages: [[byte; up_to 4096]; up_to 68], length: u64) -> (result: Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    iterate i over pages carrying size: u64 = 0 {
+        next size = size + pages[i].len;
+    }
+    if size == 0 || size != length || size > 65536 { return refused(); }
+    let digest: [byte; up_to 64] = token.hex_digest(sha256_pages(pages));
+    return Output { schema_version: schema(), supported: true, byte_length: size, sha256: digest, pages: pages };
+}
+
+fn format(doc: order.JsonTokenDocumentV1, hash: [byte; up_to 64]) -> (result: Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let empty: token.JsonTokenInputChunkV1 = token.JsonTokenInputChunkV1 { bytes: [], length: 0 };
+    iterate i over doc.chunks carrying chunks: [token.JsonTokenInputChunkV1; 64] = [empty; 64] {
+        let item: order.JsonTokenInputChunkV1 = doc.chunks[i];
+        next chunks = replace(chunks, i, token.JsonTokenInputChunkV1 { bytes: item.bytes, length: item.length });
+    }
+    let rendered: pretty.Document = pretty.render(token.JsonTokenStartRequestV1 {
+        schema_version: token.start_request_schema(), input_sha256: hash, output_window_bytes: 4096,
+        document: token.JsonTokenDocumentV1 { chunks: chunks[0..doc.chunks.len], byte_length: doc.byte_length }
+    });
+    if !rendered.supported { return refused(); }
+    let blank: [byte; up_to 4096] = [];
+    iterate i over rendered.chunks carrying pages: [[byte; up_to 4096]; 68] = [blank; 68] {
+        let chunk: token.JsonTokenChunkV1 = rendered.chunks[i];
+        let part: [byte; up_to 4096] = chunk.bytes[0..chunk.length];
+        next pages = replace(pages, i, part);
+    }
+    let output: Output = finish(pages[0..rendered.chunk_count], rendered.byte_length);
+    if !seq.equals_byte_view(output.sha256, rendered.sha256) { return refused(); }
+    return output;
+}
+
+fn escape(doc: order.JsonTokenDocumentV1, hash: [byte; up_to 64]) -> (result: Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let empty: ascii.JsonInputChunkV1 = ascii.JsonInputChunkV1 { bytes: [], length: 0 };
+    iterate i over doc.chunks carrying chunks: [ascii.JsonInputChunkV1; 64] = [empty; 64] {
+        let item: order.JsonTokenInputChunkV1 = doc.chunks[i];
+        next chunks = replace(chunks, i, ascii.JsonInputChunkV1 { bytes: item.bytes, length: item.length });
+    }
+    let request: ascii.AsciiRequestV1 = ascii.AsciiRequestV1 {
+        schema_version: ascii.request_schema_v1(), input_sha256: hash,
+        document: ascii.JsonInputDocumentV1 { chunks: chunks[0..doc.chunks.len], byte_length: doc.byte_length }
+    };
+    let state: ascii.EscapeStateV1 = ascii.transform_if_valid(request, true);
+    if !state.valid || !state.writer.ok { return refused(); }
+    let built: ascii.AsciiChunkBuilderV1 = ascii.output_chunks(state.writer);
+    let blank: [byte; up_to 4096] = [];
+    let live: [ascii.AsciiChunkV1; up_to 64] = built.chunks[0..built.count];
+    iterate i over live carrying pages: [[byte; up_to 4096]; 68] = [blank; 68] {
+        let part: [byte; up_to 4096] = live[i].bytes[0..live[i].length];
+        next pages = replace(pages, i, part);
+    }
+    return finish(pages[0..built.count], state.writer.length);
+}
+
+// Tape writers group 16 short parts per page. Copy only live bytes.
+fn flatten(group: tape.OutputResultChunkV1) -> (result: [byte; up_to 4096]) {
+    iterate i up_to 1024 carrying bytes: [byte; 1024] = [0; 1024] {
+        next bytes = replace(bytes, i, group.parts[i / 64].bytes[i % 64]);
+    }
+    return bytes[0..group.length];
+}
+fn stream(doc: order.JsonTokenDocumentV1) -> (result: Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let empty: tape.JsonInputChunkV1 = tape.JsonInputChunkV1 { bytes: [], length: 0 };
+    iterate i over doc.chunks carrying chunks: [tape.JsonInputChunkV1; 64] = [empty; 64] {
+        let item: order.JsonTokenInputChunkV1 = doc.chunks[i];
+        next chunks = replace(chunks, i, tape.JsonInputChunkV1 { bytes: item.bytes, length: item.length });
+    }
+    let input: tape.JsonInputDocumentV1 = tape.JsonInputDocumentV1 {
+        chunks: chunks[0..doc.chunks.len], byte_length: doc.byte_length
+    };
+    let scanned: tape.TokenizeStateV1 = tape.raw_cursor_document(input);
+    if !scanned.valid { return refused(); }
+    let tokens: tape.TokenTapeV1 = tape.raw_token_tape(input, scanned);
+    if tape.request_tape_shape_code(tokens) != 0 { return refused(); }
+    let parsed: tape.ParseStateV1 = tape.checked_parse(tokens, true);
+    if !parsed.valid { return refused(); }
+    let writer: tape.WriterV1 = tape.checked_writer(parsed, tokens);
+    if !writer.ok { return refused(); }
+    let built: tape.ChunkBuilderV1 = tape.output_chunks(writer);
+    let live: [tape.OutputResultChunkV1; up_to 64] = built.chunks[0..built.count];
+    let blank: [byte; up_to 4096] = [];
+    iterate i over live carrying pages: [[byte; up_to 4096]; 68] = [blank; 68] {
+        next pages = replace(pages, i, flatten(live[i]));
+    }
+    return finish(pages[0..built.count], writer.length);
+}
+
+fn ordered(doc: order.JsonTokenDocumentV1, compact: bool) -> (result: Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let scanned: order.JsonDocumentCheckV1 = order.scan_digest_document(doc);
+    if !scanned.valid { return refused(); }
+    let parsed: order.ParseStateV1 = order.parse_key_order_checked(doc, true);
+    let writer: order.JsonOrderWriterV1 = order.writer_for_parse(parsed, doc);
+    if !parsed.valid || !writer.ok {
+        if compact { return refused(); }
+        return stream(doc);
+    }
+    let built: order.JsonOrderChunkBuilderV1 = order.output_chunks(writer);
+    let live: [order.JsonOrderChunkV1; up_to 64] = built.chunks[0..built.count];
+    let blank: [byte; up_to 4096] = [];
+    iterate i over live carrying pages: [[byte; up_to 4096]; 68] = [blank; 68] {
+        let part: [byte; up_to 4096] = live[i].bytes[0..live[i].length];
+        next pages = replace(pages, i, part);
+    }
+    let result: Output = finish(pages[0..built.count], writer.length);
+    if compact || !result.supported { return result; }
+    let empty: order.JsonTokenInputChunkV1 = order.JsonTokenInputChunkV1 { bytes: [], length: 0 };
+    iterate i over live carrying sorted: [order.JsonTokenInputChunkV1; 64] = [empty; 64] {
+        let item: order.JsonOrderChunkV1 = live[i];
+        next sorted = replace(sorted, i, order.JsonTokenInputChunkV1 {
+            bytes: item.bytes[0..item.length], length: item.length
+        });
+    }
+    return format(order.JsonTokenDocumentV1 { chunks: sorted[0..built.count], byte_length: writer.length }, result.sha256);
+}
+
+fn evaluate(input: Request) -> (result: Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let source: Source = input.document;
+    if source.byte_length == 0 || source.byte_length > 65536 || source.chunks.len > 64 { return refused(); }
+    let doc: order.JsonTokenDocumentV1 = order.JsonTokenDocumentV1 {
+        chunks: source.chunks[0..source.chunks.len], byte_length: source.byte_length
+    };
+    let blank: [byte; up_to 4096] = [];
+    iterate i over doc.chunks carrying pages: [[byte; up_to 4096]; 64] = [blank; 64] {
+        let part: [byte; up_to 4096] = doc.chunks[i].bytes;
+        next pages = replace(pages, i, part);
+    }
+    let hash: [byte; up_to 64] = token.hex_digest(sha256_pages(pages[0..doc.chunks.len]));
+    if !seq.equals_byte_view(input.input_sha256.kind, [109,105,115,115,105,110,103]) {
+        if !seq.equals_byte_view(input.input_sha256.kind, [115,116,114,105,110,103]) || !seq.equals_byte_view(hash, input.input_sha256.text) { return refused(); }
+    }
+    if seq.equals_byte_view(input.operation, [100,105,103,101,115,116]) {
+        return Output { schema_version: schema(), supported: true, byte_length: doc.byte_length, sha256: hash, pages: [] };
+    }
+    if seq.equals_byte_view(input.operation, [97,115,99,105,105]) { return escape(doc, hash); }
+    if seq.equals_byte_view(input.operation, [102,111,114,109,97,116]) { return format(doc, hash); }
+    if seq.equals_byte_view(input.operation, [111,114,100,101,114]) { return ordered(doc, true); }
+    if seq.equals_byte_view(input.operation, [99,97,110,111,110,105,99,97,108]) {
+        // Large objects use the tape writer directly, avoiding a second
+        // parsing pass over the ordered document and its window boundaries.
+        if doc.byte_length > 32768 { return stream(doc); }
+        return ordered(doc, false);
+    }
+    if seq.equals_byte_view(input.operation, [115,116,114,101,97,109]) { return stream(doc); }
+    return refused();
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    // {"document":{"text_chunks":1024},"input_sha256":{"scalar":true}}
+    let input: Request = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,106,115,111,110,47,49], [123,34,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,44,34,105,110,112,117,116,95,115,104,97,50,53,54,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,125]);
+    let output: Output = evaluate(input);
+    let published: u64 = structured_write(context.argv[1], schema(), output);
+    if published == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,74,83,79,78,32,114,101,115,117,108,116], 3); }
+    return app.success([]);
+}

@@ -1,0 +1,1 @@
+{"schema_version": "mncs.test.public-json/1", "operation": "stream", "document": "{\"b\":[2,1],\"a\":\"native\"}", "input_sha256": "449cbf4b217643901e558a02bf9279b21b745318208c862ad91805a6a8946e86"}

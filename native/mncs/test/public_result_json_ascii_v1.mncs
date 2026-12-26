@@ -101,7 +101,7 @@ fn document_digest_chunk(hashed: sha256.DigestState, chunk: JsonInputChunkV1) ->
 
 fn hex_digit(value: u64) -> (result: byte) {
     if value < 10 { return (value +% 48) as byte; }
-    return (value -% 10 +% 87) as byte;
+    return (value -% 10 +% 97) as byte;
 }
 
 fn encode_digest(raw: [byte; 32]) -> (result: [byte; up_to 64]) {
@@ -213,6 +213,7 @@ fn copy_ascii(state: EscapeStateV1, value: byte) -> (result: EscapeStateV1) {
         if value == 34 {
             return EscapeStateV1 { ..state, writer: writer_byte(state.writer, value), in_string: false };
         }
+        if value == 127 { return EscapeStateV1 { ..state, writer: writer_hex4(state.writer, 127) }; }
         if value < 32 { return EscapeStateV1 { ..state, valid: false }; }
         return EscapeStateV1 { ..state, writer: writer_byte(state.writer, value) };
     }
@@ -225,7 +226,8 @@ fn copy_ascii(state: EscapeStateV1, value: byte) -> (result: EscapeStateV1) {
 fn transform_byte(state: EscapeStateV1, chunk: JsonInputChunkV1, index: u64) -> (result: EscapeStateV1) {
     let value: byte = chunk.bytes[index];
     let cursor: json_cursor.Cursor = json_cursor.feed_byte(state.cursor, value);
-    if !state.valid || !json_cursor.is_valid(cursor) {
+    // A prefix need only remain viable. Only finish the cursor at EOF.
+    if !state.valid || !cursor.valid {
         return EscapeStateV1 { ..state, cursor: cursor, valid: false };
     }
     if state.skip_bytes > 0 {

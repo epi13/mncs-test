@@ -1,0 +1,1 @@
+{"schema_version": "mncs.test.public-json/1", "operation": "canonical", "document": "{\"z\":0,\"Ω\":1,\"é\":2,\"😀\":3,\"\\n\":4,\"a\":5,\"\\\"\":6,\"\\\\\":7,\"nested\":{\"z\":[3,2],\"a\":{\"Ω\":1,\"A\":2}}}", "input_sha256": "6db76e7b466362af89248cbb4934aceff4cb52dbe7435107843ac0d9da375b6e"}

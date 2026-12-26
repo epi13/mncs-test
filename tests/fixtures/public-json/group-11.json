@@ -1,0 +1,35 @@
+{
+  "schema_version": "mncs.test.public-json-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/public-json/windowed-token-stream-handles-a-medium-document-without-host-tokens.json",
+      "digest": "12f18ff4c7278268005c501a1f6af51fec2657e4ca0f9c206dc61e7e73845cd4",
+      "length": 6873,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/windowed-token-stream-handles-extended-bound-without-host-tokens.json",
+      "digest": "ee789237695793843f5a906902bcf50e4aa847fd975e6407587d057a248fbfd5",
+      "length": 7920,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/windowed-token-stream-rejects-a-tampered-source-digest.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/windowed-token-stream-rejects-malformed-string-contents-q.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    },
+    {
+      "path": "tests/fixtures/public-json/windowed-token-stream-rejects-malformed-string-contents-uD800x.json",
+      "digest": "",
+      "length": 0,
+      "digest_only": false
+    }
+  ]
+}

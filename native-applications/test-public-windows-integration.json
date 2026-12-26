@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.public-windows-integration",
+  "source": "../tests/public_windows_integration.mncs",
+  "module": "tests.public_windows_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "c459f90e0edca72aee9ce8159ce082d45fe5c8f2d824c66003ce0aad99b59542",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}
