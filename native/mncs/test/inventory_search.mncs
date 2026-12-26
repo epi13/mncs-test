@@ -1,0 +1,139 @@
+mncs 0.19;
+module mncs.test.inventory_search;
+use mncs.std.application.v1 as app;
+
+// Each row produces one decision. Exact lookup scans the candidate inventory
+// in declaration order. Substring lookup scans the filters for each candidate.
+record Text { text: [[byte; up_to 4096]; up_to 1024] }
+record Decision { found: bool, index: u64 }
+record Request {
+    exact: bool, base: u64,
+    rows: [Text; up_to 4096], choices: [Text; up_to 4096],
+    previous: [Decision; up_to 4096]
+}
+record Response {
+    schema_version: [byte; up_to 64],
+    decisions: [Decision; up_to 4096]
+}
+record Cursor { part: u64, offset: u64 }
+
+fn equal(left: Text, right: Text) -> (result: bool) {
+    // The projection splits identical UTF-8 strings at identical boundaries.
+    if left.text.len != right.text.len { return false; }
+    iterate i over left.text carrying same: bool = true {
+        if left.text[i] != right.text[i] { return false; }
+        next same = true;
+    }
+    return true;
+}
+
+fn consume(text: Text, cursor: Cursor, part: [byte; up_to 4096]) -> (result: Cursor) {
+    let invalid: Cursor = Cursor { part: text.text.len + 1, offset: 0 };
+    if cursor.part >= text.text.len { return invalid; }
+    let page: [byte; up_to 4096] = text.text[cursor.part];
+    let available: u64 = page.len - cursor.offset;
+    if part.len < available {
+        if page[cursor.offset..cursor.offset + part.len] != part { return invalid; }
+        return Cursor { part: cursor.part, offset: cursor.offset + part.len };
+    }
+    if page[cursor.offset..page.len] != part[0..available] { return invalid; }
+    let following: u64 = cursor.part + 1;
+    if part.len == available { return Cursor { part: following, offset: 0 }; }
+    // A nonfinal UTF-8 page can be three bytes shorter than 4096.
+    // A 4096-byte needle fragment may therefore touch three pages.
+    if following >= text.text.len { return invalid; }
+    let second: [byte; up_to 4096] = text.text[following];
+    let left: u64 = part.len - available;
+    if left <= second.len {
+        if second[0..left] != part[available..part.len] { return invalid; }
+        if left == second.len { return Cursor { part: following + 1, offset: 0 }; }
+        return Cursor { part: following, offset: left };
+    }
+    if following + 1 >= text.text.len || second != part[available..available + second.len] { return invalid; }
+    let last: [byte; up_to 4096] = text.text[following + 1];
+    let rest: u64 = left - second.len;
+    if rest > last.len { return invalid; }
+    if last[0..rest] != part[available + second.len..part.len] { return invalid; }
+    if rest == last.len { return Cursor { part: following + 2, offset: 0 }; }
+    return Cursor { part: following + 1, offset: rest };
+}
+
+fn matches(text: Text, needle: Text, start: Cursor) -> (result: bool) {
+    iterate i over needle.text carrying pos: Cursor = start {
+        let after: Cursor = consume(text, pos, needle.text[i]);
+        if after.part > text.text.len { return false; }
+        next pos = after;
+    }
+    return true;
+}
+fn part_matches(text: Text, needle: Text, index: u64) -> (result: bool) {
+    let page: [byte; up_to 4096] = text.text[index];
+    let start: [byte; up_to 4096] = needle.text[0];
+    iterate i over page carrying found: bool = false {
+        if page[i] == start[0] {
+            if needle.text.len == 1 && start.len <= page.len - i {
+                if page[i..i + start.len] == start { return true; }
+            } else {
+                if matches(text, needle, Cursor { part: index, offset: i }) { return true; }
+            }
+        }
+        next found = false;
+    }
+    return false;
+}
+fn contains(text: Text, needle: Text) -> (result: bool) {
+    if needle.text.len == 0 { return true; }
+    iterate i over text.text carrying found: bool = false {
+        if part_matches(text, needle, i) { return true; }
+        next found = false;
+    }
+    return false;
+}
+fn prior(request: Request, row: u64) -> (result: Decision) {
+    if request.base == 0 { return Decision { found: false, index: 0 }; }
+    return request.previous[row];
+}
+fn resolve(request: Request, row: u64) -> (result: Decision) {
+    let initial: Decision = prior(request, row);
+    if !request.exact && (initial.found || request.choices.len == 0) {
+        return Decision { found: true, index: 0 };
+    }
+    let subject: Text = request.rows[row];
+    iterate i over request.choices carrying decision: Decision = initial {
+        let item: Text = request.choices[i];
+        if !request.exact {
+            if contains(subject, item) { return Decision { found: true, index: 0 }; }
+        } else {
+            let reverse: u64 = request.choices.len - 1 - i;
+            if equal(subject, request.choices[reverse]) {
+                return Decision { found: true, index: request.base + reverse };
+            }
+        }
+        next decision = initial;
+    }
+    return decision;
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    // {"rows.*.text":{"text_pages":true},"choices.*.text":{"text_pages":true}}
+    let request: Request = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,105,110,118,101,110,116,111,114,121,45,115,101,97,114,99,104,47,49], [123,34,114,111,119,115,46,42,46,116,101,120,116,34,58,123,34,116,101,120,116,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,99,104,111,105,99,101,115,46,42,46,116,101,120,116,34,58,123,34,116,101,120,116,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    if (request.base == 0 && request.previous.len != 0)
+        || (request.base > 0 && (request.previous.len != request.rows.len || request.choices.len == 0)) {
+        return app.failure([105,110,118,97,108,105,100,32,105,110,118,101,110,116,111,114,121,32,99,111,110,116,105,110,117,97,116,105,111,110], 3);
+    }
+    let empty: Decision = Decision { found: false, index: 0 };
+    iterate i over request.rows carrying output: [Decision; 4096] = [empty; 4096] {
+        let old: Decision = prior(request, i);
+        if old.found && old.index >= request.base { return app.failure([105,110,118,97,108,105,100,32,112,114,105,111,114,32,105,110,100,101,120], 3); }
+        next output = replace(output, i, resolve(request, i));
+    }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,105,110,118,101,110,116,111,114,121,45,100,101,99,105,115,105,111,110,115,47,49];
+    let result: Response = Response { schema_version: schema, decisions: output[0..request.rows.len] };
+    let published: u64 = structured_write(context.argv[1], schema, result);
+    if published == 0 { return app.failure([112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 4); }
+    return app.success([]);
+}

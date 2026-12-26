@@ -1,0 +1,88 @@
+mncs 0.19;
+module tests.inventory_search;
+use mncs.test.suite;
+use mncs.test.assertions;
+use mncs.test.inventory_search as search;
+
+fn one(value: [byte; up_to 4096]) -> (result: Text) {
+    return Text { text: [value] };
+}
+
+test empty_pattern_and_empty_subject() -> (result: TestResult) {
+    let empty: Text = Text { text: [] };
+    let term: Text = one([114,101,99,111,114,100]);
+    return from_assertion(equals_bool(true, search.contains(term, empty)
+        && search.contains(empty, empty) && !search.contains(empty, term), 11901));
+}
+
+test prefix_does_not_imply_identity() -> (result: TestResult) {
+    let subject: Text = one([116,101,115,116,115,46,109,97,116,104,58,58,97,114,105,116,104,109,101,116,105,99]);
+    let part: Text = one([97,114,105,116,104,109,101,116,105,99]);
+    return from_assertion(equals_bool(true, search.contains(subject, part)
+        && !search.equal(subject, part) && !search.contains(part, subject), 11902));
+}
+
+test exact_last_declaration_in_later_group() -> (result: TestResult) {
+    let term: Text = one([116,101,115,116,45,99,97,115,101]);
+    let other: Text = one([116,101,115,116,45,99,97,115,101,45,116,119,111]);
+    let before: Decision = Decision { found: true, index: 5 };
+    let request: Request = Request {
+        exact: true, base: 2048, rows: [term, other], choices: [term, term], previous: [before, before]
+    };
+    let hit: Decision = search.resolve(request, 0);
+    let kept: Decision = search.resolve(request, 1);
+    return from_assertion(equals_bool(true, hit.found && hit.index == 2049 && kept.found && kept.index == 5, 11903));
+}
+
+test suffix_mismatch_after_two_full_pages() -> (result: TestResult) {
+    let page: [byte; up_to 4096] = [97; 4096];
+    let left: Text = Text { text: [page, page, [195,169]] };
+    let right: Text = Text { text: [page, page, [195,170]] };
+    return from_assertion(equals_bool(true, search.equal(left, left) && !search.equal(left, right), 11904));
+}
+
+test three_page_fragment() -> (result: TestResult) {
+    let p: [byte; 4096] = [97; 4096];
+    let first: [byte; 4096] = replace(p, 4095, 98);
+    let last: [byte; up_to 4096] = [240,159,166,134,33];
+    let subject: Text = Text { text: [first[0..4096], p[0..4093], last] };
+    let a: [byte; 4096] = replace(replace(replace(p, 0, 98), 4094, 240), 4095, 159);
+    let needle: Text = Text { text: [a[0..4096], [166,134,33]] };
+    let broken: Text = Text { text: [a[0..4096], [166,134,34]] };
+    return from_assertion(equals_bool(true, search.contains(subject, needle)
+        && !search.contains(subject, broken), 11905));
+}
+
+test fragmented_needle_must_have_one_start() -> (result: TestResult) {
+    let page: [byte; up_to 4096] = [97; 4096];
+    let needle: Text = Text { text: [page, [195,169,122]] };
+    let valid: Text = Text { text: [page, [195,169,122,122]] };
+    let broken: Text = Text { text: [page, [98,195,169,122]] };
+    let start: Cursor = Cursor { part: 0, offset: 0 };
+    return from_assertion(equals_bool(true, search.matches(valid, needle, start)
+        && !search.matches(broken, needle, start), 11906));
+}
+
+test more_than_one_thousand_terms() -> (result: TestResult) {
+    let item: Text = one([114,101,99,111,114,100]);
+    let terms: [Text; 1025] = [one([97,98,115,101,110,116]); 1025];
+    let found: [Text; 1025] = replace(terms, 1024, one([99,111,114,100]));
+    let request: Request = Request {
+        exact: false, base: 0, rows: [item], choices: found, previous: []
+    };
+    let decision: Decision = search.resolve(request, 0);
+    return from_assertion(equals_bool(true, decision.found, 11907));
+}
+
+test carry_filter_hit_across_groups() -> (result: TestResult) {
+    let hit: Decision = Decision { found: true, index: 0 };
+    let miss: Decision = Decision { found: false, index: 0 };
+    let request: Request = Request {
+        exact: false, base: 2048, rows: [one([97,98,99]), one([120,121,122]), one([100,101,102])],
+        choices: [one([121,122])], previous: [hit, miss, miss]
+    };
+    let a: Decision = search.resolve(request, 0);
+    let b: Decision = search.resolve(request, 1);
+    let c: Decision = search.resolve(request, 2);
+    return from_assertion(equals_bool(true, a.found && b.found && !c.found, 11908));
+}

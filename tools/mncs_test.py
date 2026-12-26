@@ -98,7 +98,6 @@ PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES = 65536
 PUBLIC_RESULT_TEXT_MAX_INPUT_BYTES = PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
 PUBLIC_RESULT_TEXT_MAX_OUTPUT_BYTES = 2048
 PUBLIC_RESULT_TEXT_WINDOW_CHUNKS = 4
-PUBLIC_RESULT_JSON_MAX_VALUES = 1024
 PUBLIC_RESULT_JSON_FAMILY_WINDOW_BYTES = 4096
 CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES = 16896
 PUBLIC_RESULT_JSON_KEY_ORDER_MAX_INPUT_BYTES = PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
@@ -1034,26 +1033,6 @@ def _public_result_input_chunks(document: bytes) -> list[bytes]:
     return chunks
 
 
-def _chunk_offsets(chunks: list[bytes]) -> Iterable[tuple[int, bytes]]:
-    offset = 0
-    for chunk in chunks:
-        yield offset, chunk
-        offset += len(chunk)
-
-
-def _payload_chunk_position(chunks: list[tuple[int, bytes]], offset: int) -> tuple[int, int]:
-    if not chunks:
-        return 0, 0
-    for index, (start, chunk) in enumerate(chunks):
-        end = start + len(chunk)
-        if offset < end:
-            return index, offset - start
-        if offset == end:
-            if index + 1 < len(chunks):
-                return index + 1, 0
-            return index, len(chunk)
-    raise AdapterError("public-result token offset exceeds the packed UTF-8 payload")
-
 def compact_json(value: Any, *, sort_keys: bool = True) -> str:
     return json.dumps(value, sort_keys=sort_keys, separators=(",", ":"), ensure_ascii=False)
 
@@ -1317,44 +1296,6 @@ def compiler_location(test: dict[str, Any], source_path: Path) -> dict[str, Any]
         "symbol": test.get("entry"),
         "authority": "manifest-compatibility",
     }
-
-
-def record_fields(value: Any) -> dict[str, Any] | None:
-    if not isinstance(value, dict):
-        return None
-    record = value.get("record")
-    if not isinstance(record, dict):
-        return None
-    fields = record.get("fields")
-    if not isinstance(fields, list):
-        return None
-    output: dict[str, Any] = {}
-    for pair in fields:
-        if isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str):
-            output[pair[0]] = pair[1]
-    return output
-
-
-def integer_value(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, dict):
-        integer = value.get("integer")
-        if isinstance(integer, dict) and isinstance(integer.get("value"), int):
-            return integer["value"]
-    return None
-
-
-def boolean_value(value: Any) -> bool | None:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, dict):
-        boolean = value.get("boolean")
-        if isinstance(boolean, dict) and isinstance(boolean.get("value"), bool):
-            return boolean["value"]
-    return None
 
 
 def diagnostic_list(value: Any) -> list[dict[str, Any]]:
@@ -8125,7 +8066,7 @@ def select_tests(
     if not isinstance(indices, list):
         raise ManifestError("native Test inventory filter returned malformed selection indices")
     selection_summary.update({
-        "authority": "mncs.test.inventory_filter_v2",
+        "authority": "mncs.test.inventory_search",
         "mode": "substring_any",
         "status": "returned" if selected["calls"] else "not_run",
         "calls": selected["calls"],
@@ -8185,7 +8126,7 @@ def select_exact_test_identities(
             raise ManifestError("native Test identity selection returned an out-of-range test index")
         selected.append(tests[index])
     selection_summary.update({
-        "authority": "mncs.test.exact_identity_selection_v2",
+        "authority": "mncs.test.inventory_search",
         "mode": "exact_test_identity",
         "status": "returned" if selection["calls"] else "not_run",
         "calls": selection["calls"],

@@ -76,7 +76,7 @@ def test_native_selection_preserves_sorted_exact_identity_and_last_row_semantics
     assert selected == _reference(tests, requested)
     assert selected == [tests[1], tests[2]]
     assert summary == {
-        "authority": "mncs.test.exact_identity_selection_v2",
+        "authority": "mncs.test.inventory_search",
         "mode": "exact_test_identity",
         "status": "returned",
         "calls": 1,
@@ -115,58 +115,33 @@ def test_native_selection_batches_inventory_and_identity_requests(
     selected, summary = _select(tmp_path, tests, requested)
 
     assert selected == _reference(tests, requested)
-    assert summary["calls"] == 25
+    assert summary["calls"] == 1
     assert summary["case_count"] == 65
     assert summary["identity_count"] == 65
     assert summary["selected_count"] == 65
 
 
 def test_last_duplicate_candidate_wins_across_batch_boundary(tmp_path: Path) -> None:
-    tests = [{"id": f"candidate-{index:02d}"} for index in range(17)]
+    tests = [{"id": f"candidate-{index:02d}"} for index in range(2049)]
     tests[0] = {"id": "repeat", "entry": "first"}
     tests[-1] = {"id": "repeat", "entry": "last"}
 
     selected, summary = _select(tmp_path, tests, ["repeat"])
 
     assert selected == [tests[-1]]
-    assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
+    assert summary["authority"] == "mncs.test.inventory_search"
     assert summary["calls"] == 2
 
 
-def test_identity_over_512_bytes_executes_natively(
-    tmp_path: Path,
-) -> None:
-    long_identity = "x" * 513
-    tests = [{"id": long_identity}]
-
-    selected, summary = _select(tmp_path, tests, [long_identity])
-
-    assert selected == tests
-    assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 1
-
-
-def test_multibyte_identity_is_segmented_at_utf8_boundaries(tmp_path: Path) -> None:
-    identity = "a" * 511 + "é" * 300
-    tests = [{"id": identity}]
-
+@pytest.mark.parametrize("identity", [
+    "x" * 513, "a" * 511 + "é" * 300, "x" * 8192, "x" * 8193,
+    "a" * 4095 + "é" * 4097, "x" * 16384 + "🦆",
+])
+def test_identity_page_boundaries(tmp_path: Path, identity: str) -> None:
+    tests = [{"id": identity + "!"}, {"id": identity}, {"id": identity[:-1]}]
     selected, summary = _select(tmp_path, tests, [identity])
-
-    assert selected == tests
-    assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 1
-
-
-def test_identity_at_8192_byte_native_bound_executes_natively(tmp_path: Path) -> None:
-    identity = "x" * 8192
-    tests = [{"id": identity}]
-
-    selected, summary = _select(tmp_path, tests, [identity])
-
-    assert selected == tests
-    assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
+    assert selected == [tests[1]]
+    assert summary["authority"] == "mncs.test.inventory_search"
     assert summary["status"] == "returned"
     assert summary["calls"] == 1
 
@@ -180,20 +155,9 @@ def test_dense_identity_work_needs_one_window(
     selected, summary = _select(tmp_path, tests, identities)
 
     assert selected == _reference(tests, identities)
-    assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
+    assert summary["authority"] == "mncs.test.inventory_search"
     assert summary["status"] == "returned"
     assert summary["calls"] == 1
-
-
-def test_identity_over_8192_bytes_uses_native_continuation(tmp_path: Path) -> None:
-    identity = "x" * 8193
-    tests = [{"id": identity}]
-
-    selected, summary = _select(tmp_path, tests, [identity])
-
-    assert selected == tests
-    assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
-    assert summary["calls"] == 2
 
 
 def test_inventory_over_64_windows_stays_native(tmp_path: Path) -> None:
@@ -203,5 +167,5 @@ def test_inventory_over_64_windows_stays_native(tmp_path: Path) -> None:
     selected, summary = _select(tmp_path, tests, requested)
 
     assert selected == [tests[0]]
-    assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
-    assert summary["calls"] == 65
+    assert summary["authority"] == "mncs.test.inventory_search"
+    assert summary["calls"] == 1

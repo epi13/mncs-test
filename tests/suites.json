@@ -110,6 +110,11 @@
       "source": "tests/generation_options.mncs",
       "output": ".mncs/generation_options.capture.json",
       "commons": false
+    },
+    {
+      "source": "tests/inventory_search.mncs",
+      "output": ".mncs/inventory_search.capture.json",
+      "commons": false
     }
   ]
 }

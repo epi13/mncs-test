@@ -22,6 +22,28 @@ using its embedded build receipt. Structured entries otherwise use the
 descriptor cache. Python compatibility callers retain their per-toolchain
 Git common-directory cache for older compilers.
 
+## Inventory search
+
+With Language 95465e1 or newer, run the selector directly from this checkout.
+
+```bash
+bin/mncs-test-inventory-search tests/fixtures/structured/search-substring.json .mncs/hits.json
+```
+
+The `mncs.test.inventory-search/1` input contains two arrays of records
+with a `text` field. In substring mode, rows are inventory search texts and
+choices are filters. An empty filter list selects every row. In exact mode,
+rows are requested identities and choices are candidate identities. The last
+matching candidate wins. Each output decision corresponds to one input row.
+Read the zero-based candidate index only for a successful exact lookup.
+
+Start with `base` zero and an empty `previous` array. To continue the same
+rows with more choices, advance the base by the number of choices already
+processed and pass the previous decisions in row order. Each array admits
+4096 records subject to the structured document limits of 4 MiB, 32768
+values and 1 MiB per string. The compiler projects strings to UTF-8 pages.
+The MNCS kernel compares their live bytes without normalization.
+
 ## Public JSON
 
 With Language a98684b or newer, run either structured command directly.
@@ -53,8 +75,8 @@ multiplies each index by 73 modulo the member count.
 
 ## Native verification
 
-Run the Project entry commands from the repository root. Twenty-two suites
-exercise 150 declarations, including the self-suite's intentional
+Run the Project entry commands from the repository root. Twenty-three suites
+exercise 158 declarations, including the self-suite's intentional
 skip. Each suite retains its own native result in `.mncs/`. Eighteen MNCS applications
 check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
 result projection, JSON rendering and key ordering, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,

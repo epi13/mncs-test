@@ -35,6 +35,8 @@ fn all_pages(scan: PackedScan, offset: u64) -> (result: bool) {
     return ordered && charged;
 }
 
+record SearchRow { found: bool, index: u64 }
+record SearchOutput { decisions: [SearchRow; up_to 16] }
 record Selection {
     selected_test_identities: [[byte; up_to 1024]; up_to 16],
     reused_obligation_identities: [[byte; up_to 1024]; up_to 16],
@@ -333,5 +335,29 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     let check: Check = structured_read(check_path, [109,110,99,115,46,116,101,115,116,45,112,114,111,118,105,100,101,114,45,99,104,101,99,107,47,49]);
     if run_result.execution_identity.len != 64 || !seq.equals_byte_view<128>(run_result.execution_identity, check.execution_identity)
         || !seq.equals_byte_view<64>(check.verdict, [85,78,83,85,80,80,79,82,84,69,68]) { return app.failure([98,105,110,100,105,110,103], 1); }
+    let entry_search: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,105,110,118,101,110,116,111,114,121,45,115,101,97,114,99,104];
+    let results_path: [byte; up_to 1024] = [46,109,110,99,115,47,115,101,97,114,99,104,45,114,101,115,117,108,116,115,46,106,115,111,110];
+    let decisions_schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,105,110,118,101,110,116,111,114,121,45,100,101,99,105,115,105,111,110,115,47,49];
+    let substring: ProcessCapture = process_run(invoke(context, entry_search, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,101,97,114,99,104,45,115,117,98,115,116,114,105,110,103,46,106,115,111,110], results_path, []));
+    if !returned(substring, 0) { return app.failure([115,117,98,115,116,114,105,110,103,32,101,110,116,114,121], 1); }
+    let flags: SearchOutput = structured_read(results_path, decisions_schema);
+    if flags.decisions.len != 6 { return app.failure([115,117,98,115,116,114,105,110,103,32,114,111,119,32,99,111,117,110,116], 1); }
+    if !flags.decisions[0].found || flags.decisions[1].found || !flags.decisions[2].found
+        || flags.decisions[3].found || !flags.decisions[4].found || flags.decisions[5].found {
+        return app.failure([115,117,98,115,116,114,105,110,103,32,112,111,115,105,116,105,111,110,115], 1);
+    }
+    let identities: ProcessCapture = process_run(invoke(context, entry_search, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,101,97,114,99,104,45,101,120,97,99,116,46,106,115,111,110], results_path, []));
+    if !returned(identities, 0) { return app.failure([101,120,97,99,116,32,101,110,116,114,121], 1); }
+    let matched: SearchOutput = structured_read(results_path, decisions_schema);
+    if matched.decisions.len != 4 { return app.failure([101,120,97,99,116,32,114,111,119,32,99,111,117,110,116], 1); }
+    if matched.decisions[0].found || !matched.decisions[1].found || matched.decisions[1].index != 17
+        || !matched.decisions[2].found || matched.decisions[2].index != 18
+        || !matched.decisions[3].found || matched.decisions[3].index != 3 {
+        return app.failure([101,120,97,99,116,32,105,100,101,110,116,105,116,121,32,100,101,99,105,115,105,111,110,115], 1);
+    }
+    let invalid_prior: ProcessCapture = process_run(invoke(context, entry_search, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,101,97,114,99,104,45,109,97,108,102,111,114,109,101,100,46,106,115,111,110], results_path, []));
+    if !returned(invalid_prior, 3) { return app.failure([105,110,118,97,108,105,100,32,112,114,105,111,114,32,97,100,109,105,116,116,101,100], 1); }
+    let invalid_text: ProcessCapture = process_run(invoke(context, entry_search, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,101,97,114,99,104,45,109,105,115,115,105,110,103,46,106,115,111,110], results_path, []));
+    if !returned(invalid_text, 3) { return app.failure([105,110,118,97,108,105,100,32,116,101,120,116,32,97,100,109,105,116,116,101,100], 1); }
     return app.success([115,116,114,117,99,116,117,114,101,100,32,101,110,116,114,105,101,115,32,112,97,115,115,101,100]);
 }

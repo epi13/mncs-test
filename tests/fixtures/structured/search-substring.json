@@ -1,0 +1,40 @@
+{
+  "schema_version": "mncs.test.inventory-search/1",
+  "exact": false,
+  "base": 0,
+  "previous": [],
+  "rows": [
+    {
+      "text": "tests.math arithmetic"
+    },
+    {
+      "text": "tests.string string_add"
+    },
+    {
+      "text": "café operations"
+    },
+    {
+      "text": "plain"
+    },
+    {
+      "text": "a\u0000\"\\é"
+    },
+    {
+      "text": ""
+    }
+  ],
+  "choices": [
+    {
+      "text": "arithmetic"
+    },
+    {
+      "text": "fé"
+    },
+    {
+      "text": "missing"
+    },
+    {
+      "text": "\u0000\"\\"
+    }
+  ]
+}

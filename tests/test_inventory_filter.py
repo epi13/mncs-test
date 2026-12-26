@@ -112,7 +112,7 @@ def test_runner_does_not_start_the_native_kernel_without_filter_terms(
     assert summary["calls"] == 0
 
 
-def test_candidate_and_filter_batches_merge_native_matches_in_inventory_order(
+def test_candidate_and_filter_matrix_keeps_inventory_order(
     tmp_path: Path,
 ) -> None:
     search_texts = [f"record-{index}" for index in range(65)]
@@ -121,7 +121,7 @@ def test_candidate_and_filter_batches_merge_native_matches_in_inventory_order(
     result = _select(tmp_path, search_texts, filters)
 
     assert result["selected_indices"] == [64]
-    assert result["calls"] == 25
+    assert result["calls"] == 1
 
 
 def test_fragmented_needle_keeps_only_common_starts(tmp_path: Path) -> None:
@@ -134,143 +134,45 @@ def test_native_filter_handles_repeated_prefix(tmp_path: Path) -> None:
     assert _select(tmp_path, ["a" * 4096], ["a" * 1024])["selected_indices"] == [0]
 
 
-def test_runner_keeps_endpoint_mismatch_batch_within_native_budget(
-    tmp_path: Path,
-) -> None:
-    tests = [{"id": "a" * 1000, "entry": ""} for _ in range(16)]
-    filters = ["a" * 899 + chr(ord("b") + index) + "b" for index in range(16)]
-    summary: dict[str, object] = {}
-
+@pytest.mark.parametrize("tests, filters, expected", [
+    pytest.param(
+        [{"id": "a" * 1000, "entry": ""} for _ in range(16)],
+        ["a" * 899 + chr(ord("b") + i) + "b" for i in range(16)],
+        [], id="endpoint-mismatch",
+    ),
+    pytest.param(
+        [{"id": "x" * 1023 + "needle" + "y" * 1200, "entry": ""},
+         {"id": "other" * 300, "entry": ""}],
+        ["needle"], [0], id="long-record",
+    ),
+    pytest.param([{"id": "record"}], ["absent"] * 1025, [], id="many-terms"),
+    pytest.param(
+        [{"id": f"record-{i}", "entry": ""} for i in range(65)],
+        ["record"] * 1025, list(range(65)), id="early-matches",
+    ),
+    pytest.param(
+        [{"id": "needle" + "x" * 1025, "entry": "long_name"}],
+        ["needle" + "x" * 1025], [0], id="large-filter",
+    ),
+    pytest.param(
+        [{"id": "a" * 4096, "entry": ""}], ["a" * 500 + "b" + "a" * 523],
+        [], id="dense-nonmatch",
+    ),
+    pytest.param([{"id": "x" * 65526, "entry": "needle"}], ["needle"], [0], id="65536"),
+    pytest.param([{"id": "x" * 65527, "entry": "needle"}], ["needle"], [0], id="65537"),
+])
+def test_runner_filter_transport(tmp_path, tests, filters, expected):
+    summary = {}
     selected = mncs_test.select_tests(
-        tests,
-        filters,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        timeout_seconds=120,
-        selection_summary=summary,
+        tests, filters, mncs=str(MNCS), cwd=tmp_path, environment=_environment(),
+        timeout_seconds=120, selection_summary=summary,
     )
-
-    assert selected == []
-    assert summary["authority"] == "mncs.test.inventory_filter_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 8
-
-
-def test_runner_routes_long_inventory_text_through_native_segments(
-    tmp_path: Path,
-) -> None:
-    tests = [
-        {"id": ("x" * 1023) + "needle" + ("y" * 1200), "entry": ""},
-        {"id": "other" * 300, "entry": ""},
-    ]
-    summary: dict[str, object] = {}
-
-    selected = mncs_test.select_tests(
-        tests,
-        ["needle"],
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        timeout_seconds=120,
-        selection_summary=summary,
-    )
-
-    assert selected == [tests[0]]
-    assert summary["authority"] == "mncs.test.inventory_filter_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 1
-    assert summary["case_count"] == len(tests)
-
-
-def test_runner_searches_more_than_64_filter_groups(
-    tmp_path: Path,
-) -> None:
-    tests = [{"id": "record"}]
-    filters = ["absent"] * 1025
-    summary: dict[str, object] = {}
-
-    selected = mncs_test.select_tests(
-        tests,
-        filters,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        timeout_seconds=120,
-        selection_summary=summary,
-    )
-
-    assert selected == []
-    assert summary["authority"] == "mncs.test.inventory_filter_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 65
-
-
-def test_runner_stops_sending_matched_groups(
-    tmp_path: Path,
-) -> None:
-    tests = [{"id": f"record-{index}", "entry": ""} for index in range(65)]
-    filters = ["record"] * 1025
-    summary: dict[str, object] = {}
-
-    selected = mncs_test.select_tests(
-        tests,
-        filters,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        timeout_seconds=120,
-        selection_summary=summary,
-    )
-
-    assert selected == tests
-    assert summary["authority"] == "mncs.test.inventory_filter_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 5
-
-
-def test_runner_searches_large_filter_natively(
-    tmp_path: Path,
-) -> None:
-    overbound_filter = "needle" + ("x" * 1025)
-    tests = [{"id": overbound_filter, "entry": "long_name"}]
-    summary: dict[str, object] = {}
-
-    selected = mncs_test.select_tests(
-        tests,
-        [overbound_filter],
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        timeout_seconds=120,
-        selection_summary=summary,
-    )
-
-    assert selected == tests
-    assert summary["authority"] == "mncs.test.inventory_filter_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 1
-
-
-def test_runner_searches_dense_nonmatch_natively(tmp_path: Path) -> None:
-    tests = [{"id": "a" * 4096, "entry": ""}]
-    filters = [("a" * 500) + "b" + ("a" * 523)]
-    summary: dict[str, object] = {}
-
-    selected = mncs_test.select_tests(
-        tests,
-        filters,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        timeout_seconds=120,
-        selection_summary=summary,
-    )
-
-    assert selected == []
-    assert summary["authority"] == "mncs.test.inventory_filter_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 1
+    assert selected == [tests[i] for i in expected]
+    assert summary == {
+        "authority": "mncs.test.inventory_search", "mode": "substring_any",
+        "status": "returned", "calls": 1, "case_count": len(tests),
+        "filter_count": len(filters), "selected_count": len(expected),
+    }
 
 
 def test_native_inventory_filter_scans_utf8_text_at_65536_byte_bound(
@@ -297,38 +199,15 @@ def test_native_inventory_filter_matches_across_utf8_part_boundary(
     assert result["calls"] == 1
 
 
-def test_runner_searches_exact_search_text_bound_natively(
-    tmp_path: Path,
-) -> None:
-    test = {"id": "x" * 65526, "entry": "needle"}
-    summary: dict[str, object] = {}
-
-    selected = mncs_test.select_tests(
-        [test], ["needle"], mncs=str(MNCS), cwd=tmp_path,
-        environment=_environment(), timeout_seconds=120,
-        selection_summary=summary,
-    )
-
-    assert selected == [test]
-    assert summary["authority"] == "mncs.test.inventory_filter_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 1
-    assert "fallback_reason" not in summary
+def test_choice_continuation_preserves_first_and_last_hits(tmp_path: Path) -> None:
+    items = ["first", "absent", "last", "first last"]
+    filters = ["first"] + ["missing"] * 2047 + ["last"]
+    result = _select(tmp_path, items, filters)
+    assert result["calls"] == 2
+    assert result["selected_indices"] == [0, 2, 3]
 
 
-def test_runner_searches_beyond_old_text_bound(
-    tmp_path: Path,
-) -> None:
-    test = {"id": "x" * 65527, "entry": "needle"}
-    summary: dict[str, object] = {}
-
-    selected = mncs_test.select_tests(
-        [test], ["needle"], mncs=str(MNCS), cwd=tmp_path,
-        environment=_environment(), timeout_seconds=120,
-        selection_summary=summary,
-    )
-
-    assert selected == [test]
-    assert summary["authority"] == "mncs.test.inventory_filter_v2"
-    assert summary["status"] == "returned"
-    assert summary["calls"] == 32
+def test_projection_preserves_nul_quotes_and_escapes(tmp_path: Path) -> None:
+    pattern = 'a\x00"\\é'
+    items = ["x" * 4094 + pattern, "a\\u0000", "", pattern]
+    assert _select(tmp_path, items, [pattern])["selected_indices"] == [0, 3]

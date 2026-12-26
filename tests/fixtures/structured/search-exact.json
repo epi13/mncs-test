@@ -1,0 +1,54 @@
+{
+  "schema_version": "mncs.test.inventory-search/1",
+  "exact": true,
+  "base": 16,
+  "previous": [
+    {
+      "found": false,
+      "index": 0
+    },
+    {
+      "found": false,
+      "index": 0
+    },
+    {
+      "found": false,
+      "index": 0
+    },
+    {
+      "found": true,
+      "index": 3
+    }
+  ],
+  "rows": [
+    {
+      "text": "missing"
+    },
+    {
+      "text": "zeta"
+    },
+    {
+      "text": "é"
+    },
+    {
+      "text": "alpha"
+    }
+  ],
+  "choices": [
+    {
+      "text": "zeta"
+    },
+    {
+      "text": "zeta"
+    },
+    {
+      "text": "é"
+    },
+    {
+      "text": "é"
+    },
+    {
+      "text": "alphabet"
+    }
+  ]
+}

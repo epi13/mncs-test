@@ -1,0 +1,21 @@
+{
+  "schema_version": "mncs.test.inventory-search/1",
+  "exact": true,
+  "base": 16,
+  "previous": [
+    {
+      "found": true,
+      "index": 17
+    }
+  ],
+  "rows": [
+    {
+      "text": "zeta"
+    }
+  ],
+  "choices": [
+    {
+      "text": "zeta"
+    }
+  ]
+}

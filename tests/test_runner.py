@@ -772,7 +772,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(
             response["test_result"]["execution"]["native_selection"],
             {
-                "authority": "mncs.test.exact_identity_selection_v2",
+                "authority": "mncs.test.inventory_search",
                 "mode": "exact_test_identity",
                 "status": "returned",
                 "calls": 1,
@@ -1225,7 +1225,7 @@ class RunnerTests(unittest.TestCase):
         )
         self.assertEqual(
             response["test_result"]["execution"]["native_selection"]["authority"],
-            "mncs.test.exact_identity_selection_v2",
+            "mncs.test.inventory_search",
         )
 
     @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
@@ -1254,7 +1254,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(
                 document["execution"]["native_selection"],
                 {
-                    "authority": "mncs.test.inventory_filter_v2",
+                    "authority": "mncs.test.inventory_search",
                     "mode": "substring_any",
                     "status": "returned",
                     "calls": 1,

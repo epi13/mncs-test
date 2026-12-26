@@ -394,9 +394,9 @@ PROCESS_TRANSPORT_DECISIONS = {
     "malformed_result": ("infrastructure_failure", True),
 }
 
-INVENTORY_FILTER_REQUEST_SCHEMA = "mncs.test-inventory-filter-request/2"
-INVENTORY_FILTER_RESULT_SCHEMA = "mncs.test-inventory-filter/2"
-INVENTORY_FILTER_STEP_BUDGET = 8_000_000
+INVENTORY_FILTER_REQUEST_SCHEMA = "mncs.test.inventory-search/1"
+INVENTORY_FILTER_RESULT_SCHEMA = "mncs.test.inventory-decisions/1"
+INVENTORY_FILTER_STEP_BUDGET = 128_000_000
 
 
 def _bounded_adjudication_text(value: object, field: str) -> str:
@@ -528,6 +528,74 @@ def _validate_execution_outcome(value: object, index: int) -> dict[str, object]:
     return value
 
 
+def _inventory_decisions(rows, choices, *, exact, **transport):
+    """Transport ordered groups. Only the application updates prior decisions."""
+    def groups(values):
+        group = []
+        size = 0
+        for text in values:
+            if not isinstance(text, str):
+                raise NativeTransportError("Test inventory values must be text")
+            try:
+                text.encode("utf-8")
+            except UnicodeEncodeError as error:
+                raise NativeTransportError("Test inventory values must be valid UTF-8") from error
+            cost = len(json.dumps(text)) + 16
+            if group and (len(group) == 2048 or size + cost > 1800000):
+                yield group
+                group, size = [], 0
+            group.append({"text": text})
+            size += cost
+        if group:
+            yield group
+
+    calls = 0
+
+    def resolve(subjects, items, base, previous):
+        nonlocal calls
+        calls += 1
+        try:
+            result = run_native_app(
+                "test-inventory-search.json",
+                {"schema_version": INVENTORY_FILTER_REQUEST_SCHEMA, "exact": exact,
+                 "rows": subjects, "choices": items, "base": base, "previous": previous},
+                request_schema=INVENTORY_FILTER_REQUEST_SCHEMA,
+                result_schema=INVENTORY_FILTER_RESULT_SCHEMA,
+                step_budget=INVENTORY_FILTER_STEP_BUDGET, **transport,
+            )
+        except (NativeBudgetExhaustedError, NativeInputBoundError):
+            # Split only the failing transport rectangle. Choice groups
+            # continue from the application's decisions for the same rows.
+            if len(subjects) > 1:
+                mid = len(subjects) // 2
+                return (resolve(subjects[:mid], items, base, previous[:mid])
+                        + resolve(subjects[mid:], items, base, previous[mid:]))
+            if len(items) <= 1:
+                raise
+            mid = len(items) // 2
+            first = resolve(subjects, items[:mid], base, previous)
+            return resolve(subjects, items[mid:], base + mid, first)
+        decisions = result.get("decisions")
+        if (not isinstance(decisions, list) or len(decisions) != len(subjects)
+                or any(not isinstance(d, dict) or type(d.get("found")) is not bool
+                       or type(d.get("index")) is not int
+                       or not 0 <= d["index"] < (base + len(items) if exact and d["found"] else 1)
+                       for d in decisions)):
+            raise NativeTransportError("malformed native inventory decisions")
+        return decisions
+
+    selected = []
+    batches = list(groups(choices)) or [[]]
+    for subjects in groups(rows):
+        decisions = []
+        base = 0
+        for items in batches:
+            decisions = resolve(subjects, items, base, decisions)
+            base += len(items)
+        selected.extend(decisions)
+    return selected, calls
+
+
 def run_test_inventory_filter(
     search_texts: list[str],
     filters: list[str],
@@ -537,149 +605,15 @@ def run_test_inventory_filter(
     environment: dict[str, str],
     timeout_seconds: float = 120.0,
 ) -> dict[str, object]:
-    """Select Test inventory indices through the native substring kernel.
-
-    Inputs are split into bounded native batches. The returned indices remain
-    tied to the original candidate list; host code only projects them back to
-    the associated Test records.
-    """
     if not isinstance(search_texts, list) or not isinstance(filters, list):
         raise NativeTransportError("Test inventory filters and search text must be lists")
-    if not search_texts:
-        return {
-            "selected_indices": [],
-            "calls": 0,
-            "case_count": 0,
-            "filter_count": len(filters),
-            "selected_count": 0,
-        }
-
-    def encode(value: str) -> bytes:
-        if not isinstance(value, str):
-            raise NativeTransportError("Test inventory values must be text")
-        try:
-            return value.encode("utf-8")
-        except UnicodeEncodeError as error:
-            raise NativeTransportError("Test inventory values must be valid UTF-8") from error
-
-    texts = [encode(value) for value in search_texts]
-    terms = [encode(value) for value in filters]
-    calls = 0
-    selected_indices: set[int] = set()
-    transport = dict(mncs=mncs, cwd=cwd, environment=environment,
-                     timeout_seconds=timeout_seconds, step_budget=INVENTORY_FILTER_STEP_BUDGET)
-
-    def paged(index: int, term: bytes) -> None:
-        nonlocal calls
-        text = texts[index]
-        # Overlap supplies the bytes following each possible start. Offsets
-        # advance together, so pages can split even inside a UTF-8 scalar.
-        base = offset = 0
-        previous = []
-        while True:
-            start = base + offset
-            request = {
-                "schema_version": "mncs.test-inventory-page/1",
-                "text_length": len(text), "needle_length": len(term),
-                "base": base, "offset": offset,
-                "page": {
-                    "text": list(text[start:start + 4096]),
-                    "needle": list(term[offset:offset + 2048]),
-                    "previous": previous,
-                },
-            }
-            result = run_native_app(
-                "test-inventory-page.json", request,
-                request_schema="mncs.test-inventory-page/1",
-                result_schema="mncs.test-inventory-starts/1", **transport,
-            )
-            calls += 1
-            if type(result.get("found")) is not bool or type(result.get("complete")) is not bool:
-                raise NativeTransportError("malformed native inventory decision")
-            if result["complete"]:
-                if result["found"]:
-                    selected_indices.add(index)
-                return
-            cursor = result.get("base"), result.get("offset")
-            previous = result.get("previous")
-            if (any(type(n) is not int for n in cursor)
-                    or cursor not in ((base + 2048, 0), (base, offset + 2048))
-                    or cursor[0] > len(text) or cursor[1] > len(term)
-                    or not isinstance(previous, list)
-                    or len(previous) != (2048 if cursor[1] else 0)
-                    or any(type(bit) is not bool for bit in previous)):
-                raise NativeTransportError("malformed native inventory continuation")
-            base, offset = cursor
-
-    def record(index: int) -> dict:
-        raw = texts[index]
-        parts = []
-        offset = 0
-        while offset < len(raw):
-            end = min(offset + 4096, len(raw))
-            while end < len(raw) and raw[end] & 0xC0 == 0x80:
-                end -= 1
-            parts.append({"bytes": raw[offset:end].decode("utf-8")})
-            offset = end
-        return {"test_index": index, "search_text": {
-            "byte_count": len(raw), "part_count": len(parts), "parts": parts,
-        }}
-
-    # Bound each dense request by its shape. Decisions depend exclusively
-    # on the native responses, including when the inventory spans many calls.
-    regular = [i for i, raw in enumerate(texts) if len(raw) <= 65536]
-    patterns = [value for value, raw in zip(filters, terms) if len(raw) <= 1024]
-    largest = max((len(texts[i]) for i in regular), default=0)
-    width = min(16, max(1, 32768 // max(1, largest)))
-    groups = [patterns[pos:pos + width] for pos in range(0, len(patterns), width)]
-    if not terms:
-        groups.append([])
-    for group in groups:
-        cursor = 0
-        while cursor < len(regular):
-            batch = []
-            size = 0
-            while cursor < len(regular) and len(batch) < 16:
-                index = regular[cursor]
-                if batch and (size + len(texts[index])) * max(1, len(group)) > 32768:
-                    break
-                batch.append(index)
-                size += len(texts[index])
-                cursor += 1
-            if selected_indices.issuperset(batch):
-                continue
-            request = {
-                "schema_version": INVENTORY_FILTER_REQUEST_SCHEMA,
-                "candidate_count": len(batch),
-                "candidates": [record(i) for i in batch],
-                "filter_count": len(group), "filters": group,
-            }
-            result = run_native_app(
-                "test-inventory-filter.json", request,
-                request_schema=INVENTORY_FILTER_REQUEST_SCHEMA,
-                result_schema=INVENTORY_FILTER_RESULT_SCHEMA, **transport,
-            )
-            calls += 1
-            indices = result.get("selected_indices")
-            if (not isinstance(indices, list) or type(result.get("selected_count")) is not int
-                    or result["selected_count"] != len(indices)
-                    or any(type(i) is not int or i not in batch for i in indices)):
-                raise NativeTransportError("invalid native Test inventory selection")
-            selected_indices.update(indices)
-
-    long_terms = [term for term in terms if len(term) > 1024]
-    for i, raw in enumerate(texts):
-        for term in (terms or [b""]) if len(raw) > 65536 else long_terms:
-            if i in selected_indices:
-                break
-            paged(i, term)
-    return {
-        "selected_indices": sorted(selected_indices),
-        "calls": calls,
-        "case_count": len(texts),
-        "filter_count": len(terms),
-        "selected_count": len(selected_indices),
-    }
+    rows, calls = _inventory_decisions(
+        search_texts, filters, exact=False, mncs=mncs, cwd=cwd,
+        environment=environment, timeout_seconds=timeout_seconds,
+    )
+    indices = [i for i, row in enumerate(rows) if row["found"]]
+    return {"selected_indices": indices, "calls": calls, "case_count": len(search_texts),
+            "filter_count": len(filters), "selected_count": len(indices)}
 
 
 def run_exact_test_identity_selection(
@@ -692,12 +626,7 @@ def run_exact_test_identity_selection(
     environment: dict[str, str],
     timeout_seconds: float = 120.0,
 ) -> dict[str, object]:
-    """Resolve exact Test identities through the native selection kernel.
-
-    Identities are split only at UTF-8 character boundaries into 512-byte MNCS
-    parts. MNCS tracks matches across pages; repeated
-    candidate identities resolve to the last inventory row.
-    """
+    """Map native last-match decisions back to the caller's inventory indices."""
     if (not isinstance(candidate_identities, list)
             or not isinstance(requested_identities, list)):
         raise NativeTransportError("Test identities and requests must be lists")
@@ -711,87 +640,15 @@ def run_exact_test_identity_selection(
     else:
         normalized_indices = list(candidate_indices)
 
-    def pages(value: str) -> list[dict[str, object]]:
-        if not isinstance(value, str):
-            raise NativeTransportError("Test identity must be text")
-        try:
-            encoded = value.encode("utf-8")
-        except UnicodeEncodeError as error:
-            raise NativeTransportError("Test identity must be valid UTF-8") from error
-        parts = []
-        start = 0
-        while start < len(encoded):
-            end = min(start + 512, len(encoded))
-            while end < len(encoded) and encoded[end] & 0xC0 == 0x80:
-                end -= 1
-            parts.append({"bytes": encoded[start:end].decode("utf-8")})
-            start = end
-        return [
-            {"parts": group, "part_count": len(group),
-             "byte_count": sum(len(part["bytes"].encode("utf-8")) for part in group)}
-            for pos in range(0, len(parts), 16)
-            for group in [parts[pos:pos + 16]]
-        ]
-
-    candidates = [(i, pages(value)) for i, value in
-                  zip(normalized_indices, candidate_identities, strict=True)]
-    requests = [(i, pages(value)) for i, value in enumerate(requested_identities)]
-    selected_indices: list[int | None] = [None] * len(requests)
-    blank = {"parts": [], "byte_count": 0, "part_count": 0}
-    calls = 0
-    for offset in range(0, len(requests), 16):
-        group = requests[offset:offset + 16]
-        completed = []
-        valid_indices = set()
-        for start in range(0, len(candidates), 16):
-            batch = candidates[start:start + 16]
-            valid_indices.update(index for index, _ in batch)
-            rows = []
-            depth = max(1, *(len(parts) for _, parts in batch + group))
-            for page in range(depth):
-                request = {
-                    "schema_version": "mncs.test-identity-window/1",
-                    "previous": rows,
-                    "completed": completed,
-                    "candidates": [
-                        {"test_index": i, "identity": parts[page] if page < len(parts) else blank}
-                        for i, parts in batch
-                    ],
-                    "requested": [
-                        {"request_index": i, "identity": parts[page] if page < len(parts) else blank}
-                        for i, parts in group
-                    ],
-                }
-                result = run_native_app(
-                    "test-identity-window.json", request,
-                    request_schema="mncs.test-identity-window/1",
-                    result_schema="mncs.test-identity-rows/1",
-                    mncs=mncs, cwd=cwd, environment=environment,
-                    timeout_seconds=timeout_seconds,
-                )
-                calls += 1
-                rows = result.get("rows")
-                if not isinstance(rows, list) or len(rows) != len(group):
-                    raise NativeTransportError("native identity window returned wrong row count")
-                for row in rows:
-                    if (not isinstance(row, dict) or type(row.get("found")) is not bool
-                            or type(row.get("test_index")) is not int
-                            or (row["found"] and row["test_index"] not in valid_indices)
-                            or not isinstance(row.get("possible"), list)
-                            or len(row["possible"]) != 16
-                            or any(type(flag) is not bool for flag in row["possible"])):
-                        raise NativeTransportError("malformed native identity window row")
-            completed = rows
-        if completed:
-            for (index, _), row in zip(group, completed, strict=True):
-                selected_indices[index] = row["test_index"] if row["found"] else None
+    rows, calls = _inventory_decisions(
+        requested_identities, candidate_identities, exact=True, mncs=mncs, cwd=cwd,
+        environment=environment, timeout_seconds=timeout_seconds,
+    )
+    selected = [normalized_indices[row["index"]] if row["found"] else None for row in rows]
+    missing = selected.count(None)
     return {
-        "selected_indices": selected_indices,
-        "calls": calls,
-        "case_count": len(candidates),
-        "identity_count": len(requests),
-        "selected_count": sum(index is not None for index in selected_indices),
-        "missing_count": sum(index is None for index in selected_indices),
+        "selected_indices": selected, "calls": calls, "case_count": len(candidate_identities),
+        "identity_count": len(rows), "selected_count": len(rows) - missing, "missing_count": missing,
     }
 
 

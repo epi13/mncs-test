@@ -1,0 +1,16 @@
+{
+  "schema_version": "mncs.test.inventory-search/1",
+  "exact": false,
+  "base": 0,
+  "previous": [],
+  "rows": [
+    {
+      "text": null
+    }
+  ],
+  "choices": [
+    {
+      "text": "x"
+    }
+  ]
+}
