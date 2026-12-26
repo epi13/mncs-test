@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.execution-requests-integration",
+  "source": "../tests/execution_requests_integration.mncs",
+  "module": "tests.execution_requests_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "ad818a957c3047d088743d921a8ba501050c94d1cc6674209904b8b6add081dc",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

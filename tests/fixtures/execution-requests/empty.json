@@ -1,0 +1,8 @@
+{
+  "schema_version": "mncs.test.execution-requests/1",
+  "module_name": "fixture.process",
+  "default_step_budget": 10,
+  "artifact_identity": "retained",
+  "retained": true,
+  "tests": []
+}

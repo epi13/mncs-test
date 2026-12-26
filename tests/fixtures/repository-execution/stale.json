@@ -1,0 +1,54 @@
+{
+  "schema_version": "mncs.test.repository-execution/1",
+  "repository": {
+    "identity": "mncs-language",
+    "fingerprint": "6666666666666666666666666666666666666666666666666666666666666666",
+    "complete": true,
+    "required_obligation_identities": [
+      "mncs-language.project-test.package"
+    ]
+  },
+  "obligations": [
+    {
+      "identity": "mncs-language.project-test.package",
+      "scope": "repository_canonical",
+      "status": "current",
+      "subject_identity": "repo:package",
+      "subject_fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "definition_identity": "2222222222222222222222222222222222222222222222222222222222222222",
+      "executor_identity": "3333333333333333333333333333333333333333333333333333333333333333",
+      "verifier_identity": "4444444444444444444444444444444444444444444444444444444444444444",
+      "invalidation_identity": "5555555555555555555555555555555555555555555555555555555555555555",
+      "test_case_identities": [],
+      "executor": {
+        "kind": "external_integration",
+        "argv": [
+          "cargo",
+          "test",
+          "--package",
+          "package"
+        ],
+        "timeout_seconds": 60
+      }
+    }
+  ],
+  "evidence": [
+    {
+      "status": "PASS",
+      "obligation_identity": "mncs-language.project-test.package",
+      "repository_identity": "mncs-language",
+      "repository_fingerprint": "6666666666666666666666666666666666666666666666666666666666666666",
+      "subject_identity": "repo:package",
+      "subject_fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "definition_identity": "2222222222222222222222222222222222222222222222222222222222222222",
+      "executor_identity": "stale",
+      "verifier_identity": "4444444444444444444444444444444444444444444444444444444444444444",
+      "invalidation_identity": "5555555555555555555555555555555555555555555555555555555555555555"
+    }
+  ],
+  "tests": [],
+  "declared": [
+    "mncs-language.project-test.package"
+  ],
+  "observations": []
+}

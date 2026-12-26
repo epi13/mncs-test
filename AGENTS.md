@@ -45,10 +45,12 @@ export MNCS_LIBRARY_PATH="$(pwd)/native:/home/epi13/Documents/Projects/mncs-stdl
 # identity-bound execution, digest, receipts, Store vault).
 ./bin/mncs-test-verify --repo . --format text
 
+../mncs-language/target/release/mncs run-app native-applications/test-repository-execution-integration.json --grant-structured test_artifact --step-budget 128000000
+../mncs-language/target/release/mncs run-app native-applications/test-execution-requests-integration.json --grant-structured test_artifact --step-budget 128000000
+
 # Host transport/oracle checks.
 python3 -m unittest discover -s tests -p 'test_*.py'
-python3 -m pytest tests/test_obligation_selection.py \
-  tests/test_verify.py -q
+python3 -m pytest tests/test_verify.py -q
 ```
 
 The `mncs` and library paths are intentionally explicit: the repository must

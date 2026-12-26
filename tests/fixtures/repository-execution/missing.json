@@ -1,0 +1,43 @@
+{
+  "schema_version": "mncs.test.repository-execution/1",
+  "repository": {
+    "identity": "mncs-language",
+    "fingerprint": "6666666666666666666666666666666666666666666666666666666666666666",
+    "complete": true,
+    "required_obligation_identities": [
+      "mncs-language.process-lifecycle.effect-contract"
+    ]
+  },
+  "obligations": [
+    {
+      "identity": "mncs-language.process-lifecycle.effect-contract",
+      "scope": "repository_canonical",
+      "status": "new_execution_required",
+      "subject_identity": "repo:package",
+      "subject_fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "definition_identity": "2222222222222222222222222222222222222222222222222222222222222222",
+      "executor_identity": "3333333333333333333333333333333333333333333333333333333333333333",
+      "verifier_identity": "4444444444444444444444444444444444444444444444444444444444444444",
+      "invalidation_identity": "5555555555555555555555555555555555555555555555555555555555555555",
+      "test_case_identities": [
+        "absent",
+        "mncs:0.2:test-case:process::cancel"
+      ],
+      "executor": {
+        "kind": "native_first_class_test"
+      }
+    }
+  ],
+  "evidence": [],
+  "tests": [
+    {
+      "id": "mncs:0.2:test-case:process::cancel",
+      "verdict": "FAIL",
+      "failure": {
+        "message": "assertion failed"
+      }
+    }
+  ],
+  "declared": [],
+  "observations": []
+}

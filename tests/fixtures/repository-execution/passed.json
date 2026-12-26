@@ -1,0 +1,47 @@
+{
+  "schema_version": "mncs.test.repository-execution/1",
+  "repository": {
+    "identity": "mncs-language",
+    "fingerprint": "6666666666666666666666666666666666666666666666666666666666666666",
+    "complete": true,
+    "required_obligation_identities": [
+      "mncs-language.project-test.package"
+    ]
+  },
+  "obligations": [
+    {
+      "identity": "mncs-language.project-test.package",
+      "scope": "repository_canonical",
+      "status": "new_execution_required",
+      "subject_identity": "repo:package",
+      "subject_fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "definition_identity": "2222222222222222222222222222222222222222222222222222222222222222",
+      "executor_identity": "3333333333333333333333333333333333333333333333333333333333333333",
+      "verifier_identity": "4444444444444444444444444444444444444444444444444444444444444444",
+      "invalidation_identity": "5555555555555555555555555555555555555555555555555555555555555555",
+      "test_case_identities": [],
+      "executor": {
+        "kind": "external_integration",
+        "argv": [
+          "cargo",
+          "test",
+          "--package",
+          "package"
+        ],
+        "timeout_seconds": 60
+      }
+    }
+  ],
+  "evidence": [],
+  "tests": [],
+  "declared": [
+    "mncs-language.project-test.package"
+  ],
+  "observations": [
+    {
+      "position": 0,
+      "returncode": 0,
+      "timed_out": false
+    }
+  ]
+}

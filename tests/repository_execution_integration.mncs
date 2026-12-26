@@ -1,0 +1,39 @@
+mncs 0.19;
+module tests.repository_execution_integration;
+use mncs.std.application.v1 as app;
+use mncs.test.executor_environment as env;
+use mncs.test.repository_execution as selection;
+
+record Case { path: [byte; up_to 1024], digest: [byte; up_to 64] }
+record Index { cases: [Case; up_to 32] }
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_digest authorized_by test_artifact
+{
+    let input: env.Request = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,112,111,115,105,116,111,114,121,45,101,120,101,99,117,116,105,111,110,47,101,110,118,105,114,111,110,109,101,110,116,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,101,120,101,99,117,116,111,114,45,101,110,118,105,114,111,110,109,101,110,116,47,49]);
+    let cleared: env.Result = env.isolate(env.Request { ..input, paths: [] });
+    let declared: env.Result = env.isolate(input);
+    let key: [byte; up_to 1024] = [77,78,67,83,95,76,73,66,82,65,82,89,95,80,65,84,72];
+    if cleared.key != key || cleared.parts.len != 0 || cleared.retain.len != 2 || declared.retain.len != 2 {
+        return app.failure([105,110,104,101,114,105,116,101,100,32,108,105,98,114,97,114,121,32,112,97,116,104,115,32,108,101,97,107,101,100], 1);
+    }
+    if cleared.retain[0] != 0 || cleared.retain[1] != 2 || declared.retain[0] != 0 || declared.retain[1] != 2 {
+        return app.failure([101,120,101,99,117,116,111,114,32,101,110,118,105,114,111,110,109,101,110,116,32,108,111,115,116,32,105,110,104,101,114,105,116,101,100,32,107,101,121,115], 1);
+    }
+    if declared.parts.len != 3 { return app.failure([109,105,115,115,105,110,103,32,100,101,99,108,97,114,101,100,32,108,105,98,114,97,114,121,32,112,97,116,104,115], 1); }
+    if declared.parts[0] != input.paths[0] || declared.parts[1] != input.separator || declared.parts[2] != input.paths[1] {
+        return app.failure([101,120,101,99,117,116,111,114,32,108,105,98,114,97,114,121,32,111,114,100,101,114,32,99,104,97,110,103,101,100], 1);
+    }
+    let index: Index = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,112,111,115,105,116,111,114,121,45,101,120,101,99,117,116,105,111,110,47,105,110,100,101,120,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,114,101,112,111,115,105,116,111,114,121,45,101,120,101,99,117,116,105,111,110,45,99,97,115,101,115,47,49]);
+    if index.cases.len != 17 { return app.failure([109,105,115,115,105,110,103,32,112,108,97,110,32,99,97,115,101,115], 1); }
+    iterate i over index.cases carrying checked: u64 = 0 {
+        let item: Case = index.cases[i];
+        let report: selection.Report = selection.review(item.path);
+        let digest: [byte; up_to 64] = structured_digest(report);
+        if digest != item.digest { return app.failure(item.path, 1); }
+        next checked = checked + 1;
+    }
+    return app.success([49,55,32,110,97,116,105,118,101,32,114,101,112,111,115,105,116,111,114,121,32,101,120,101,99,117,116,105,111,110,115,32,112,97,115,115,101,100]);
+}

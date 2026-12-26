@@ -1,0 +1,242 @@
+mncs 0.19;
+module mncs.test.repository_execution;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as writer;
+use mncs.core.sequences.v1 as seq;
+use mncs.commons.family.obligations.v1 as contracts;
+use mncs.test.obligation_selection as policy;
+
+// The first pass identifies external processes requiring an observation.
+// Replay the same plan with those observations to obtain terminal decisions.
+record Field { kind: [byte; up_to 16], text: [byte; up_to 1024] }
+record Message { kind: [byte; up_to 16], text: [byte; up_to 4096] }
+record Args { kind: [byte; up_to 16], count: u64, items: [Field; up_to 16] }
+record Executor { kind: Field, argv: Args, timeout_seconds: u64 }
+record Obligation {
+    identity: [byte; up_to 1024], scope: Field, status: contracts.ObligationStatus,
+    executor: Executor, test_case_identities: [[byte; up_to 1024]; up_to 1024],
+    subject_identity: Field,
+    subject_fingerprint: Field,
+    definition_identity: Field,
+    executor_identity: Field,
+    verifier_identity: Field,
+    invalidation_identity: Field
+}
+record Evidence {
+    status: [byte; up_to 16], repository_identity: Field, repository_fingerprint: Field,
+    obligation_identity: Field,
+    subject_identity: Field,
+    subject_fingerprint: Field,
+    definition_identity: Field,
+    executor_identity: Field,
+    verifier_identity: Field,
+    invalidation_identity: Field
+}
+record Repository {
+    identity: [byte; up_to 1024], fingerprint: [byte; up_to 1024], complete: bool,
+    required_obligation_identities: [[byte; up_to 1024]; up_to 1024]
+}
+record Failure { message: Message }
+record Case { id: [byte; up_to 1024], verdict: [byte; up_to 64], failure: Failure }
+record Observation { position: u64, returncode: Field, timed_out: bool, transport_error: Message }
+record Request {
+    repository: Repository, obligations: [Obligation; up_to 1024],
+    evidence: [Evidence; up_to 1024], tests: [Case; up_to 4096],
+    declared: [[byte; up_to 1024]; up_to 1024], observations: [Observation; up_to 1024]
+}
+record Decision {
+    position: u64, obligation_identity: [byte; up_to 1024], executor_identity: [byte; up_to 1024],
+    native: bool, status: [byte; up_to 16], reason: [[byte; up_to 4096]; up_to 4],
+    reuse: [u64; up_to 1024], selected: [u64; up_to 1024],
+    missing: [[byte; up_to 1024]; up_to 1024], pending: bool, observed: bool
+}
+record Report {
+    schema_version: [byte; up_to 64], rows: [Decision; up_to 1024],
+    complete: bool, pending: bool, failure: [byte; up_to 64], first: u64
+}
+record Matches { indices: [u64; 1024], count: u64, stale: bool }
+record Cases {
+    indices: [u64; 1024], count: u64, absent: [[byte; up_to 1024]; 1024], missing: u64,
+    failed: u64, unknown: u64
+}
+record Rows { values: [Decision; 1024], count: u64, pending: bool, failed: u64, unknown: u64 }
+fn schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,114,101,112,111,115,105,116,111,114,121,45,101,120,101,99,117,116,105,111,110,45,114,101,115,117,108,116,47,49]; }
+fn same(a: Field, b: Field) -> (result: bool) {
+    return a.text.len > 0 && a.text == b.text;
+}
+fn matches(ev: Evidence, row: Obligation, repo: Repository) -> (result: bool) {
+    return ev.obligation_identity.text == row.identity
+        && ev.repository_identity.text == repo.identity
+        && ev.repository_fingerprint.text == repo.fingerprint
+        && same(ev.subject_identity, row.subject_identity)
+        && same(ev.subject_fingerprint, row.subject_fingerprint)
+        && same(ev.definition_identity, row.definition_identity)
+        && same(ev.executor_identity, row.executor_identity)
+        && same(ev.verifier_identity, row.verifier_identity)
+        && same(ev.invalidation_identity, row.invalidation_identity);
+}
+fn current(request: Request, row: Obligation) -> (result: Matches) {
+    let empty: Matches = Matches { indices: [0; 1024], count: 0, stale: false };
+    iterate i over request.evidence carrying found: Matches = empty {
+        let item: Evidence = request.evidence[i];
+        let exact: bool = matches(item, row, request.repository);
+        next found = Matches { indices: replace(found.indices, found.count, i),
+            count: found.count + select(exact, 1, 0),
+            stale: found.stale || (exact && !seq.equals_byte_view(item.status, [80,65,83,83])) };
+    }
+    return found;
+}
+fn unknown(row: Decision, message: [byte; up_to 4096]) -> (result: Decision) {
+    return Decision { ..row, status: [85,78,75,78,79,87,78], reason: [message] };
+}
+fn executable(request: Request, row: Obligation) -> (result: bool) {
+    let args: Args = row.executor.argv;
+    if row.executor.timeout_seconds == 0 || args.count == 0 || args.count != args.items.len { return false; }
+    iterate i over args.items carrying valid: bool = true {
+        if !seq.equals_byte_view(args.items[i].kind, [115,116,114,105,110,103]) || args.items[i].text.len == 0 { return false; }
+        next valid = true;
+    }
+    iterate j over request.declared carrying declared: bool = false {
+        if request.declared[j] == row.identity { return true; }
+        next declared = false;
+    }
+    return declared;
+}
+fn process_result(seed: Decision, obs: Observation, timeout: u64) -> (result: Decision) {
+    let row: Decision = Decision { ..seed, observed: true };
+    if obs.timed_out {
+        let seconds: [byte; up_to 4096] = writer.finish(writer.put_u64(writer.open(), timeout));
+        return Decision { ..row, status: [85,78,75,78,79,87,78], reason: [[101,120,101,99,117,116,111,114,32,116,105,109,101,100,32,111,117,116,32,97,102,116,101,114,32], seconds, [115]] };
+    }
+    if obs.transport_error.text.len != 0 {
+        return Decision { ..row, status: [85,78,75,78,79,87,78], reason: [[101,120,101,99,117,116,111,114,32,116,114,97,110,115,112,111,114,116,32,102,97,105,108,101,100,58,32], obs.transport_error.text] };
+    }
+    if !seq.equals_byte_view(obs.returncode.kind, [110,117,109,98,101,114]) {
+        return unknown(row, [101,120,101,99,117,116,111,114,32,114,101,116,117,114,110,101,100,32,110,111,32,101,120,105,116,32,115,116,97,116,117,115]);
+    }
+    let code: [byte; up_to 4096] = obs.returncode.text;
+    let status: [byte; up_to 16] = select(seq.equals_byte_view(obs.returncode.text, [48]), [80,65,83,83], [70,65,73,76]);
+    return Decision { ..row, status: status, reason: [[100,101,99,108,97,114,101,100,32,101,120,101,99,117,116,111,114,32,101,120,105,116,101,100,32,119,105,116,104,32,115,116,97,116,117,115,32], code] };
+}
+fn external(request: Request, row: Obligation, seed: Decision) -> (result: Decision) {
+    if !executable(request, row) {
+        return unknown(seed, [101,120,101,99,117,116,111,114,32,105,100,101,110,116,105,116,121,32,105,115,32,110,111,116,32,98,97,99,107,101,100,32,98,121,32,97,32,99,117,114,114,101,110,116,32,112,114,111,106,101,99,116,32,115,101,108,102,45,116,101,115,116,32,100,101,99,108,97,114,97,116,105,111,110]);
+    }
+    iterate i over request.observations carrying waiting: bool = true {
+        let obs: Observation = request.observations[i];
+        if obs.position == seed.position { return process_result(seed, obs, row.executor.timeout_seconds); }
+        next waiting = true;
+    }
+    return Decision { ..seed, pending: true };
+}
+fn lookup(request: Request, id: [byte; up_to 1024]) -> (result: u64) {
+    iterate i over request.tests carrying last: u64 = request.tests.len {
+        next last = select(id == request.tests[i].id, i, last);
+    }
+    return last;
+}
+fn record_case(request: Request, cases: Cases, id: [byte; up_to 1024]) -> (result: Cases) {
+    let pos: u64 = lookup(request, id);
+    if pos == request.tests.len {
+        return Cases { ..cases, absent: replace(cases.absent, cases.missing, id), missing: cases.missing + 1 };
+    }
+    let verdict: [byte; up_to 64] = request.tests[pos].verdict;
+    return Cases { ..cases, indices: replace(cases.indices, cases.count, pos), count: cases.count + 1,
+        failed: select(cases.failed == request.tests.len && seq.equals_byte_view(verdict, [70,65,73,76]), pos, cases.failed),
+        unknown: select(cases.unknown == request.tests.len && !seq.equals_byte_view(verdict, [80,65,83,83]), pos, cases.unknown) };
+}
+fn native_result(request: Request, row: Obligation, seed: Decision) -> (result: Decision) {
+    let blank: [byte; up_to 1024] = [];
+    let initial: Cases = Cases { indices: [0; 1024], count: 0, absent: [blank; 1024], missing: 0,
+        failed: request.tests.len, unknown: request.tests.len };
+    iterate i over row.test_case_identities carrying cases: Cases = initial {
+        next cases = record_case(request, cases, row.test_case_identities[i]);
+    }
+    let report: Decision = Decision { ..seed, selected: cases.indices[0..cases.count], missing: cases.absent[0..cases.missing] };
+    if cases.missing > 0 { return unknown(report, [114,101,113,117,105,114,101,100,32,102,105,114,115,116,45,99,108,97,115,115,32,116,101,115,116,32,105,100,101,110,116,105,116,105,101,115,32,119,101,114,101,32,110,111,116,32,101,120,101,99,117,116,101,100,58,32]); }
+    if cases.count == 0 { return unknown(report, [110,111,32,102,105,114,115,116,45,99,108,97,115,115,32,116,101,115,116,32,105,100,101,110,116,105,116,105,101,115,32,119,101,114,101,32,100,101,99,108,97,114,101,100]); }
+    let failed: bool = cases.failed < request.tests.len;
+    let pos: u64 = select(failed, cases.failed, cases.unknown);
+    if pos == request.tests.len {
+        return Decision { ..report, status: [80,65,83,83], reason: [[101,118,101,114,121,32,101,120,97,99,116,32,99,111,109,112,105,108,101,114,45,115,101,108,101,99,116,101,100,32,102,105,114,115,116,45,99,108,97,115,115,32,116,101,115,116,32,112,97,115,115,101,100]] };
+    }
+    let item: Case = request.tests[pos];
+    let id: [byte; up_to 4096] = item.id;
+    let suffix: [byte; up_to 4096] = select(failed, [32,102,97,105,108,101,100,58,32], [32,105,115,32,85,78,75,78,79,87,78,58,32]);
+    let fallback: [byte; up_to 4096] = item.verdict;
+    let detail: [byte; up_to 4096] = select(seq.equals_byte_view(item.failure.message.kind, [115,116,114,105,110,103]), item.failure.message.text, fallback);
+    return Decision { ..report, status: select(failed, [70,65,73,76], [85,78,75,78,79,87,78]),
+        reason: [[102,105,114,115,116,45,99,108,97,115,115,32,116,101,115,116,32], id, suffix, detail] };
+}
+fn blank() -> (result: Decision) {
+    return Decision { position: 0, obligation_identity: [], executor_identity: [], native: false, status: [],
+        reason: [], reuse: [], selected: [], missing: [], pending: false, observed: false };
+}
+fn evaluate(request: Request, i: u64, native: bool) -> (result: Decision) {
+    let row: Obligation = request.obligations[i];
+    let seed: Decision = Decision { ..blank(), position: i, native: native,
+        obligation_identity: row.identity, executor_identity: row.executor_identity.text };
+    if policy.is_current(row.status) {
+        let exact: Matches = current(request, row);
+        if exact.stale || exact.count == 0 { return unknown(seed, [99,117,114,114,101,110,116,32,111,98,108,105,103,97,116,105,111,110,32,108,97,99,107,115,32,99,111,110,115,105,115,116,101,110,116,32,105,100,101,110,116,105,116,121,45,98,111,117,110,100,32,80,65,83,83,32,101,118,105,100,101,110,99,101]); }
+        return Decision { ..seed, status: [80,65,83,83], reuse: exact.indices[0..exact.count],
+            reason: [[99,117,114,114,101,110,116,32,105,100,101,110,116,105,116,121,45,98,111,117,110,100,32,80,65,83,83,32,101,118,105,100,101,110,99,101,32,114,101,117,115,101,100]] };
+    }
+    if native { return native_result(request, row, seed); }
+    return external(request, row, seed);
+}
+fn collect(request: Request, seed: Rows, native: bool) -> (result: Rows) {
+    iterate i over request.obligations carrying rows: Rows = seed {
+        let row: Obligation = request.obligations[i];
+        let local: bool = !seq.equals_byte_view(row.scope.text, [114,101,112,111,115,105,116,111,114,121,95,99,97,110,111,110,105,99,97,108]);
+        let first_class: bool = seq.equals_byte_view(row.executor.kind.text, [110,97,116,105,118,101,95,102,105,114,115,116,95,99,108,97,115,115,95,116,101,115,116]);
+        next rows = consider(request, rows, i, native, !local && native == first_class);
+    }
+    return rows;
+}
+fn consider(request: Request, rows: Rows, i: u64, native: bool, include: bool) -> (result: Rows) {
+    if !include { return rows; }
+    let decision: Decision = evaluate(request, i, native);
+    return Rows { values: replace(rows.values, rows.count, decision), count: rows.count + 1,
+        pending: rows.pending || decision.pending,
+        failed: select(rows.failed == 1024 && seq.equals_byte_view(decision.status, [70,65,73,76]), rows.count, rows.failed),
+        unknown: select(rows.unknown == 1024 && seq.equals_byte_view(decision.status, [85,78,75,78,79,87,78]), rows.count, rows.unknown) };
+}
+fn passed(rows: [Decision; up_to 1024], identity: [byte; up_to 1024]) -> (result: bool) {
+    iterate i over rows carrying found: bool = false {
+        if rows[i].obligation_identity == identity { return seq.equals_byte_view(rows[i].status, [80,65,83,83]); }
+        next found = false;
+    }
+    return found;
+}
+fn decide(request: Request) -> (result: Report) {
+    let seed: Rows = Rows { values: [blank(); 1024], count: 0, pending: false, failed: 1024, unknown: 1024 };
+    let state: Rows = collect(request, collect(request, seed, false), true);
+    let rows: [Decision; up_to 1024] = state.values[0..state.count];
+    let required: [[byte; up_to 1024]; up_to 1024] = request.repository.required_obligation_identities;
+    iterate i over required carrying complete: bool = request.repository.complete && !state.pending {
+        next complete = complete && passed(rows, required[i]);
+    }
+    let issue: [byte; up_to 64] = select(state.failed < 1024, [114,101,112,111,115,105,116,111,114,121,95,111,98,108,105,103,97,116,105,111,110,95,102,97,105,108,101,100],
+        select(state.unknown < 1024, [114,101,112,111,115,105,116,111,114,121,95,111,98,108,105,103,97,116,105,111,110,95,117,110,107,110,111,119,110], select(complete, [], [114,101,112,111,115,105,116,111,114,121,95,99,108,111,115,117,114,101,95,105,110,99,111,109,112,108,101,116,101])));
+    return Report { schema_version: schema(), rows: rows, complete: complete, pending: state.pending,
+        failure: issue, first: select(state.failed < 1024, state.failed, state.unknown) };
+}
+fn review(path: [byte; up_to 1024]) -> (result: Report)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"obligations.*.test_case_identities":{"if_missing":[]},"obligations.*.executor":{},"obligations.*.executor.kind":{"scalar":true},"obligations.*.scope":{"scalar":true},"obligations.*.executor.argv":{"inspect":"values","limit":16,"text_limit":1024},"obligations.*.executor.timeout_seconds":0,"tests.*.failure":{"object":true},"tests.*.failure.message":{"scalar":true},"observations.*.returncode":{"scalar":true},"observations.*.transport_error":{"scalar":true},"obligations.*.subject_identity":{"scalar":true},"obligations.*.subject_fingerprint":{"scalar":true},"obligations.*.definition_identity":{"scalar":true},"obligations.*.executor_identity":{"scalar":true},"obligations.*.verifier_identity":{"scalar":true},"obligations.*.invalidation_identity":{"scalar":true},"evidence.*.subject_identity":{"scalar":true},"evidence.*.subject_fingerprint":{"scalar":true},"evidence.*.definition_identity":{"scalar":true},"evidence.*.executor_identity":{"scalar":true},"evidence.*.verifier_identity":{"scalar":true},"evidence.*.invalidation_identity":{"scalar":true},"evidence.*.repository_identity":{"scalar":true},"evidence.*.repository_fingerprint":{"scalar":true},"evidence.*.obligation_identity":{"scalar":true}}
+    let request: Request = structured_project(path, [109,110,99,115,46,116,101,115,116,46,114,101,112,111,115,105,116,111,114,121,45,101,120,101,99,117,116,105,111,110,47,49], [123,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,34,58,123,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,107,105,110,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,115,99,111,112,101,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,97,114,103,118,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,44,34,108,105,109,105,116,34,58,49,54,44,34,116,101,120,116,95,108,105,109,105,116,34,58,49,48,50,52,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,116,105,109,101,111,117,116,95,115,101,99,111,110,100,115,34,58,48,44,34,116,101,115,116,115,46,42,46,102,97,105,108,117,114,101,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,116,101,115,116,115,46,42,46,102,97,105,108,117,114,101,46,109,101,115,115,97,103,101,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,115,101,114,118,97,116,105,111,110,115,46,42,46,114,101,116,117,114,110,99,111,100,101,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,115,101,114,118,97,116,105,111,110,115,46,42,46,116,114,97,110,115,112,111,114,116,95,101,114,114,111,114,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,115,117,98,106,101,99,116,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,100,101,102,105,110,105,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,105,110,118,97,108,105,100,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,118,105,100,101,110,99,101,46,42,46,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,118,105,100,101,110,99,101,46,42,46,115,117,98,106,101,99,116,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,118,105,100,101,110,99,101,46,42,46,100,101,102,105,110,105,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,118,105,100,101,110,99,101,46,42,46,101,120,101,99,117,116,111,114,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,118,105,100,101,110,99,101,46,42,46,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,118,105,100,101,110,99,101,46,42,46,105,110,118,97,108,105,100,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,118,105,100,101,110,99,101,46,42,46,114,101,112,111,115,105,116,111,114,121,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,118,105,100,101,110,99,101,46,42,46,114,101,112,111,115,105,116,111,114,121,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,118,105,100,101,110,99,101,46,42,46,111,98,108,105,103,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,125]);
+    return decide(request);
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    let size: u64 = structured_write(context.argv[1], schema(), review(context.argv[0]));
+    if size == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,114,101,112,111,115,105,116,111,114,121,32,101,120,101,99,117,116,105,111,110,32,114,101,112,111,114,116], 3); }
+    return app.success([]);
+}

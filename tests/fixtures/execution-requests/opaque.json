@@ -1,0 +1,37 @@
+{
+  "schema_version": "mncs.test.execution-requests/1",
+  "module_name": "module.雪",
+  "default_step_budget": 10,
+  "artifact_identity": "retained",
+  "retained": true,
+  "tests": [
+    {
+      "entry": "cancel",
+      "host_grants": [
+        {
+          "capability": "process_capability",
+          "locator": "/usr/bin/sleep",
+          "bytes": []
+        }
+      ],
+      "arguments": [
+        {
+          "nested": [
+            1,
+            2,
+            false,
+            "東京"
+          ]
+        },
+        null
+      ],
+      "type_arguments": null
+    },
+    {
+      "entry": "f\"g",
+      "type_arguments": [],
+      "step_budget": 1,
+      "host_grants": []
+    }
+  ]
+}

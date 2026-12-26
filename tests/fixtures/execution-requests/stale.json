@@ -1,0 +1,36 @@
+{
+  "schema_version": "mncs.test.execution-requests/1",
+  "module_name": "fixture.process",
+  "default_step_budget": 10,
+  "artifact_identity": "retained",
+  "retained": true,
+  "tests": [
+    {
+      "entry": "cancel",
+      "host_grants": [
+        {
+          "capability": "process_capability",
+          "locator": "/usr/bin/sleep",
+          "bytes": []
+        }
+      ],
+      "arguments": []
+    },
+    {
+      "entry": "cancel",
+      "host_grants": [
+        {
+          "capability": "process_capability",
+          "locator": "/usr/bin/sleep",
+          "bytes": []
+        }
+      ],
+      "arguments": [],
+      "first_class": true,
+      "function_identity": "fixture::cancel",
+      "declaration_identity": "test.cancel",
+      "test_case_identity": "mncs:0.2:test-case:process::cancel",
+      "signature_identity": null
+    }
+  ]
+}

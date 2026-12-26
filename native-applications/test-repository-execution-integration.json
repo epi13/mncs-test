@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.repository-execution-integration",
+  "source": "../tests/repository_execution_integration.mncs",
+  "module": "tests.repository_execution_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "d9405166cd12c635b9feb7b4d60e684b8b042705d4cbefcda8a5eea60916ff6d",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

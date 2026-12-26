@@ -89,6 +89,27 @@ bin/mncs-test-cargo-targets tests/fixtures/cargo-targets/workspace.json .mncs/ca
 ../mncs-language/target/release/mncs run-app native-applications/test-cargo-targets-integration.json --grant-structured test_artifact --step-budget 128000000
 ```
 
+The repository executor reviews the plan twice. It first selects reusable
+evidence and pending commands, then checks observations against obligation,
+executor and compiler test identities. A missing exit status, missing evidence
+or an empty required test set yields UNKNOWN. The environment rule keeps
+unrelated inherited keys and sets MNCS_LIBRARY_PATH only from declared
+libraries. The process adapter resolves paths and supplies environment values.
+
+The Gen 10 request builder produces the canonical debugger request and the
+retained session call together. Optional JSON pages preserve the distinction
+between an absent argument field and an explicit null. The integration test
+checks the manifest grant against both request formats and verifies complete
+request digests, including the ungranted case.
+
+```bash
+bin/mncs-test-repository-execution tests/fixtures/repository-execution/exit.json .mncs/execution.json
+bin/mncs-test-executor-environment tests/fixtures/repository-execution/environment.json .mncs/environment.json
+bin/mncs-test-execution-requests tests/fixtures/execution-requests/grants.json .mncs/requests.json
+../mncs-language/target/release/mncs run-app native-applications/test-repository-execution-integration.json --grant-structured test_artifact --step-budget 128000000
+../mncs-language/target/release/mncs run-app native-applications/test-execution-requests-integration.json --grant-structured test_artifact --step-budget 128000000
+```
+
 ## Plan selection
 
 These Gen 10 commands bind validated plans to compiler inventory positions.
@@ -859,8 +880,7 @@ The survey and disposition of pre-existing host-language tests is in
 python3 -m py_compile tools/mncs_test.py tools/mncs_test_verify.py \
   tools/mncs_test_native.py
 python3 -m unittest discover -s tests -p 'test_*.py'
-python3 -m pytest tests/test_obligation_selection.py \
-  tests/test_verify.py -q
+python3 -m pytest tests/test_verify.py -q
 MNCS=/path/to/mncs-language/target/debug/mncs
 MNCS_LIBRARY_PATH="$(pwd)/native:/path/to/mncs-stdlib/library" \
   "$MNCS" test tests/self_suite.mncs --format text

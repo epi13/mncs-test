@@ -2181,60 +2181,37 @@ def expected_status_for(test: dict[str, Any]) -> str | None:
     return None
 
 
-def canonical_execution_request(
-    *,
-    module: str,
-    function: str,
-    arguments: Any,
-    step_budget: int,
-    type_arguments: Any = None,
-    include_type_arguments: bool = False,
-    host_grants: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Build the stable request document shared with debugger consumers.
-
-    The retained embed ABI intentionally has a smaller transport request. It
-    must never replace the canonical request in a TestResult because the
-    request document is part of the test-to-debug lineage.
-    """
-
-    request: dict[str, Any] = {
-        "schema_version": "0.1",
-        "target": {"module": module, "function": function},
-        "arguments": arguments,
-        "step_budget": step_budget,
-    }
-    if include_type_arguments:
-        request["type_arguments"] = type_arguments
-    if host_grants:
-        request["host_grants"] = host_grants
-    return request
-
-
-def embed_execution_request(
-    *,
-    module: str,
-    function: str,
-    arguments: Any,
-    step_budget: int,
-    callable_reference: dict[str, Any] | None = None,
-    type_arguments: Any = None,
-    include_type_arguments: bool = False,
-    host_grants: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Build only the request shape accepted by the retained embed ABI."""
-
-    request = (
-        {"callable_reference": callable_reference, "args": arguments}
-        if callable_reference is not None
-        else {"module": module, "function": function, "args": arguments}
-    )
-    request["step_budget"] = step_budget
-    if include_type_arguments:
-        request["type_arguments"] = type_arguments
-    if host_grants:
-        request["grants"] = host_grants
-    return request
+def execution_requests(
+    tests: list[dict[str, Any]], module: str, default_step_budget: int, *,
+    retained: bool, artifact_identity: str | None,
+    mncs: str, cwd: Path, environment: dict[str, str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Transport the debugger and session documents built from the same native rows."""
+    documents, transports = [], []
+    for start in range(0, len(tests), 128):
+        rows = tests[start:start + 128]
+        request = {
+            "schema_version": "mncs.test.execution-requests/1", "tests": rows,
+            "module_name": module, "default_step_budget": default_step_budget,
+            "retained": retained, "artifact_identity": artifact_identity,
+        }
+        try:
+            report = run_native_app(
+                "test-execution-requests.json", request, request_schema=request["schema_version"],
+                result_schema="mncs.test.execution-requests-result/1", mncs=mncs, cwd=cwd,
+                environment=environment, step_budget=128_000_000,
+            )
+        except NativeTransportError as error:
+            raise ManifestError(f"native execution request failed: {error}") from error
+        if report["error"]:
+            raise ManifestError(f"test {rows[report['index']].get('id')}: {report['error']}")
+        if len(report["requests"]) != len(rows):
+            raise AdapterError("native execution request count mismatch")
+        for pair in report["requests"]:
+            documents.append(json.loads("".join(pair["canonical"])))
+            if retained:
+                transports.append(json.loads("".join(pair["transport"])))
+    return documents, transports
 
 
 def base_test_result(test: dict[str, Any], source_path: Path, source_text: str = "") -> dict[str, Any]:
@@ -2470,14 +2447,11 @@ def execute_entry(
     entry = test["entry"]
     step_budget = int(test.get("step_budget", default_step_budget))
     timeout_seconds = int(test.get("timeout_seconds", default_timeout))
-    request = canonical_execution_request(
-        module=module,
-        function=entry,
-        arguments=test.get("arguments", []),
-        step_budget=step_budget,
-        type_arguments=test.get("type_arguments"),
-        include_type_arguments="type_arguments" in test,
+    documents, _ = execution_requests(
+        [test], module, default_step_budget, retained=False, artifact_identity=None,
+        mncs=mncs, cwd=cwd, environment=environment,
     )
+    request = documents[0]
     request_path = artifacts.root / "requests" / f"{artifact_key}.json"
     request_path.parent.mkdir(parents=True, exist_ok=True)
     request_path.write_bytes(json_bytes(request))
@@ -2670,61 +2644,13 @@ def execute_batch(
     suite: bool = False,
     native_adjudication_summary: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
-    request_documents: list[dict[str, Any]] = []
-    transport_requests: list[dict[str, Any]] = []
     request_artifacts: list[dict[str, Any]] = []
-    needs_identity_reference = any(test.get("first_class") for test in tests)
-    artifact_identity = session.info().get("artifact_identity") if needs_identity_reference else None
-    if needs_identity_reference and (not isinstance(artifact_identity, str) or not artifact_identity):
-        raise AdapterError("retained MNCS session omitted its artifact identity")
-    for index, test in enumerate(tests):
-        step_budget = int(test.get("step_budget", default_step_budget))
-        host_grants = test.get("host_grants", [])
-        if not isinstance(host_grants, list):
-            raise ManifestError(f"test {test.get('id')} has malformed host grants")
-        request = canonical_execution_request(
-            module=module,
-            function=test["entry"],
-            arguments=test.get("arguments", []),
-            step_budget=step_budget,
-            type_arguments=test.get("type_arguments"),
-            include_type_arguments="type_arguments" in test,
-            host_grants=host_grants,
-        )
-        request_documents.append(request)
-        callable_reference = None
-        if test.get("first_class"):
-            identity_fields = (
-                "function_identity",
-                "declaration_identity",
-                "test_case_identity",
-                "signature_identity",
-            )
-            if any(not isinstance(test.get(field), str) or not test[field] for field in identity_fields):
-                raise ManifestError(
-                    f"first-class test {test.get('id')} is missing compiler callable/signature metadata"
-                )
-            if not isinstance(artifact_identity, str) or not artifact_identity:
-                raise AdapterError("retained MNCS session omitted its artifact identity")
-            callable_reference = {
-                "artifact_identity": artifact_identity,
-                "callable_identity": test["function_identity"],
-                "declaration_identity": test["declaration_identity"],
-                "test_case_identity": test["test_case_identity"],
-                "signature_identity": test["signature_identity"],
-            }
-        transport_requests.append(
-            embed_execution_request(
-                module=module,
-                function=test["entry"],
-                arguments=test.get("arguments", []),
-                step_budget=step_budget,
-                callable_reference=callable_reference,
-                type_arguments=test.get("type_arguments"),
-                include_type_arguments="type_arguments" in test,
-                host_grants=host_grants,
-            )
-        )
+    artifact_identity = session.info().get("artifact_identity") if any(t.get("first_class") for t in tests) else None
+    request_documents, transport_requests = execution_requests(
+        tests, module, default_step_budget, retained=True, artifact_identity=artifact_identity,
+        mncs=mncs, cwd=cwd, environment=environment,
+    )
+    for index, (test, request) in enumerate(zip(tests, request_documents, strict=True)):
         request_path = artifacts.root / "requests" / f"batch-{index:03d}-{safe_artifact_key(test['id'])}.json"
         request_path.parent.mkdir(parents=True, exist_ok=True)
         request_path.write_bytes(json_bytes(request))
@@ -3879,23 +3805,6 @@ def _verify_repository_obligation_identities(
                 raise ManifestError(f"native obligation {identity} has stale {field}")
 
 
-def _repository_evidence_matches(
-    evidence: dict[str, Any], obligation: dict[str, Any], repository: dict[str, Any]
-) -> bool:
-    return (
-        evidence.get("obligation_identity") == obligation.get("identity")
-        and evidence.get("status") == "PASS"
-        and evidence.get("repository_identity") == repository.get("identity")
-        and evidence.get("repository_fingerprint") == repository.get("fingerprint")
-        and evidence.get("subject_identity") == obligation.get("subject_identity")
-        and evidence.get("subject_fingerprint") == obligation.get("subject_fingerprint")
-        and evidence.get("definition_identity") == obligation.get("definition_identity")
-        and evidence.get("executor_identity") == obligation.get("executor_identity")
-        and evidence.get("verifier_identity") == obligation.get("verifier_identity")
-        and evidence.get("invalidation_identity") == obligation.get("invalidation_identity")
-    )
-
-
 def _repository_evidence_record(
     obligation_plan: dict[str, Any],
     obligation: dict[str, Any],
@@ -3936,253 +3845,153 @@ def _repository_evidence_record(
     }
 
 
-def execute_repository_host_obligations(
-    obligation_plan: dict[str, Any],
-    context: dict[str, Any],
-    *,
-    environment: dict[str, str],
-    artifacts: ArtifactStore,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    repository = obligation_plan["repository"]
-    old_evidence = [item for item in obligation_plan.get("evidence", []) if isinstance(item, dict)]
-    active_evidence: list[dict[str, Any]] = []
-    prior_evidence: list[dict[str, Any]] = []
-    results: list[dict[str, Any]] = []
+def execute_repository_obligations(
+    plan: dict[str, Any], context: dict[str, Any], tests: list[dict[str, Any]],
+    *, mncs: str, cwd: Path, environment: dict[str, str], artifacts: ArtifactStore,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Perform only requested external calls and retain their raw evidence."""
+    repository = plan["repository"]
+    history = plan.get("evidence", [])
+    request = {
+        "schema_version": "mncs.test.repository-execution/1",
+        "repository": repository, "obligations": plan["obligations"], "evidence": history,
+        "declared": list(context["tests_by_identity"]), "observations": [],
+        "tests": [{key: row.get(key) for key in ("id", "verdict", "failure")} for row in tests],
+    }
+
+    def review() -> dict[str, Any]:
+        try:
+            return run_native_app(
+                "test-repository-execution.json", request,
+                request_schema=request["schema_version"],
+                result_schema="mncs.test.repository-execution-result/1",
+                mncs=mncs, cwd=cwd, environment=environment, step_budget=128_000_000,
+            )
+        except NativeTransportError as error:
+            raise ManifestError(f"native repository execution review failed: {error}") from error
+
+    def binding(row: dict[str, Any]) -> dict[str, Any]:
+        pos = row["position"]
+        if type(pos) is not int or not 0 <= pos < len(plan["obligations"]):
+            raise ManifestError("invalid native repository position")
+        obligation = plan["obligations"][pos]
+        if (row["obligation_identity"] != obligation["identity"]
+                or row["executor_identity"] != obligation.get("executor_identity", "")):
+            raise ManifestError("native repository executor identity mismatch")
+        return obligation
+
     revision_process = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=context["root"], capture_output=True,
         text=True, check=False, timeout=10, stdin=subprocess.DEVNULL,
     )
-    revision = revision_process.stdout.strip() if revision_process.returncode == 0 else str(repository.get("revision", "unknown"))
-    for obligation in obligation_plan.get("obligations", []):
-        if not isinstance(obligation, dict) or obligation.get("scope") != "repository_canonical":
+    revision = revision_process.stdout.strip() if revision_process.returncode == 0 else repository.get("revision", "unknown")
+    report = review()
+    captures = {}
+    for row in report["rows"]:
+        if not row["pending"]:
             continue
-        executor = obligation.get("executor", {})
-        if not isinstance(executor, dict) or executor.get("kind") == "native_first_class_test":
-            continue
-        related = [item for item in old_evidence if item.get("obligation_identity") == obligation.get("identity")]
-        exact_pass = [item for item in related if _repository_evidence_matches(item, obligation, repository)]
-        if obligation.get("status") == "current" and exact_pass:
-            active_evidence.extend(exact_pass)
-            prior_evidence.extend(related)
-            results.append({
-                "obligation_identity": obligation["identity"],
-                "executor_identity": obligation.get("executor_identity"),
-                "executor": executor,
-                "status": "PASS",
-                "reason": "current identity-bound PASS evidence reused",
-                "reused": True,
-                "duration_ms": 0.0,
-                "evidence_identities": [item.get("evidence_identity") for item in exact_pass],
-            })
-            continue
-        prior_evidence.extend(related)
-        declaration = context["tests_by_identity"].get(str(obligation.get("identity")))
-        argv = executor.get("argv")
-        timeout_seconds = executor.get("timeout_seconds")
-        if (
-            declaration is None
-            or not isinstance(argv, list)
-            or not all(isinstance(arg, str) and arg for arg in argv)
-            or not isinstance(timeout_seconds, int)
-        ):
-            reason = "executor identity is not backed by a current project self-test declaration"
-            evidence = _repository_evidence_record(
-                obligation_plan, obligation, status="UNKNOWN", reason=reason,
-                observation={"executor": executor}, repository_revision=revision,
-            )
-            active_evidence.append(evidence)
-            results.append({
-                "obligation_identity": obligation["identity"],
-                "executor_identity": obligation.get("executor_identity"),
-                "executor": executor,
-                "status": "UNKNOWN",
-                "reason": reason,
-                "reused": False,
-                "duration_ms": 0.0,
-                "evidence_identity": evidence["evidence_identity"],
-            })
-            continue
-        working_directory = executor.get("working_directory", ".")
-        command_cwd = resolve_path(str(working_directory), context["root"], must_exist=True)
-        host_environment = repository_host_environment(
-            environment,
-            repository_root=context["root"],
-            library_paths=executor.get("library_paths", []),
-        )
+        obligation = binding(row)
+        executor = obligation["executor"]
+        identity = obligation["identity"]
+        declaration = context["tests_by_identity"].get(identity)
+        if declaration is None or row["position"] in captures:
+            raise ManifestError("native repository request has no unique declared command")
         process = run_process(
-            list(argv),
-            cwd=command_cwd,
-            environment=host_environment,
-            timeout_seconds=timeout_seconds,
-            artifacts=artifacts,
-            artifact_key=safe_artifact_key(f"obligation-{obligation['identity']}"),
+            executor["argv"], cwd=resolve_path(executor.get("working_directory", "."), context["root"], must_exist=True),
+            environment=repository_host_environment(
+                environment, repository_root=context["root"], library_paths=executor.get("library_paths", []),
+                mncs=mncs, cwd=cwd,
+            ),
+            timeout_seconds=executor["timeout_seconds"], artifacts=artifacts,
+            artifact_key=safe_artifact_key(f"obligation-{identity}"),
         )
-        if process.get("timed_out"):
-            status = "UNKNOWN"
-            reason = f"executor timed out after {timeout_seconds}s"
-        elif process.get("transport_error"):
-            status = "UNKNOWN"
-            reason = f"executor transport failed: {process['transport_error']}"
-        elif process.get("returncode") == 0:
-            status = "PASS"
-            reason = "declared executor exited with status 0"
-        else:
-            status = "FAIL"
-            reason = f"declared executor exited with status {process.get('returncode')}"
-        outputs = {
-            key: next((item.get("sha256") for item in artifacts.items if item.get("path") == process.get(f"{key}_artifact")), None)
-            for key in ("stdout", "stderr")
-        }
-        observation = {
-            "status": status,
-            "returncode": process.get("returncode"),
-            "timed_out": bool(process.get("timed_out")),
-            "outputs": outputs,
-        }
-        evidence = _repository_evidence_record(
-            obligation_plan, obligation, status=status, reason=reason,
-            observation=observation, repository_revision=revision,
-        )
-        active_evidence.append(evidence)
-        results.append({
-            "obligation_identity": obligation["identity"],
-            "executor_identity": obligation.get("executor_identity"),
-            "executor": executor,
-            "status": status,
-            "reason": reason,
-            "reused": False,
-            "duration_ms": (process.get("timing") or {}).get("wall_time_ms", 0.0),
-            "returncode": process.get("returncode"),
-            "timed_out": bool(process.get("timed_out")),
-            "artifacts": {
-                key: process.get(f"{key}_artifact")
-                for key in ("command", "stdout", "stderr")
-            },
-            "evidence_identity": evidence["evidence_identity"],
+        captures[row["position"]] = process
+        request["observations"].append({
+            "position": row["position"], "timed_out": process.get("timed_out", False),
+            "transport_error": process.get("transport_error"), "returncode": process.get("returncode"),
         })
-    return active_evidence, prior_evidence, results
+    if captures:
+        report = review()
+    if report["pending"]:
+        raise ManifestError("native repository review omitted an executor observation")
+    active, results = [], []
+    for row in report["rows"]:
+        obligation = binding(row)
+        executor = obligation.get("executor", {})
+        reason = "".join(row["reason"]) + ", ".join(row["missing"])
+        result = {
+            "obligation_identity": row["obligation_identity"], "executor_identity": row["executor_identity"],
+            "status": row["status"], "reason": reason, "reused": bool(row["reuse"]), "duration_ms": 0.0,
+        }
+        if row["native"]:
+            result["test_case_identities"] = obligation.get("test_case_identities", [])
+        else:
+            result["executor"] = executor
+        if row["reuse"]:
+            reused = [history[i] for i in row["reuse"]]
+            active.extend(reused)
+            result["evidence_identities"] = [item["evidence_identity"] for item in reused]
+            results.append(result)
+            continue
+        if row["native"]:
+            selected = [tests[i] for i in row["selected"]]
+            result["duration_ms"] = sum(float((t.get("transport") or {}).get("timing", {}).get("wall_time_ms", 0.0)) for t in selected)
+            result["missing_test_case_identities"] = row["missing"]
+            observation = {
+                "test_case_identities": result["test_case_identities"],
+                "test_results": [
+                    {"identity": t["id"], "verdict": t.get("verdict"), "status": t.get("status"), "failure": t.get("failure")}
+                    for t in selected
+                ],
+            }
+        elif row["observed"]:
+            process = captures.pop(row["position"])
+            result.update(
+                duration_ms=(process.get("timing") or {}).get("wall_time_ms", 0.0),
+                returncode=process.get("returncode"), timed_out=bool(process.get("timed_out")),
+                artifacts={key: process.get(f"{key}_artifact") for key in ("command", "stdout", "stderr")},
+            )
+            observation = {
+                "status": row["status"], "returncode": result["returncode"], "timed_out": result["timed_out"],
+                "outputs": {
+                    key: next((a.get("sha256") for a in artifacts.items if a.get("path") == result["artifacts"][key]), None)
+                    for key in ("stdout", "stderr")
+                },
+            }
+        else:
+            observation = {"executor": executor}
+        evidence = _repository_evidence_record(
+            plan, obligation, status=row["status"], reason=reason, observation=observation, repository_revision=revision,
+        )
+        active.append(evidence)
+        result["evidence_identity"] = evidence["evidence_identity"]
+        results.append(result)
+    if captures:
+        raise ManifestError("native repository review dropped an executor observation")
+    return active, results, report
 
 
 def repository_host_environment(
-    inherited: dict[str, str],
-    *,
-    repository_root: Path,
-    library_paths: Any,
+    inherited: dict[str, str], *, repository_root: Path, library_paths: list[str], mncs: str, cwd: Path,
 ) -> dict[str, str]:
-    """Build an external executor environment from its declared libraries.
-
-    ``--library`` configures native MNCS inventory/test execution. Host
-    repository obligations get their own explicitly declared library paths so
-    those runner inputs cannot alter the behavior of Rust/Python tests.
-    """
-
-    if not isinstance(library_paths, list) or not all(
-        isinstance(path, str) and path for path in library_paths
-    ):
-        raise ManifestError("repository executor library_paths must be a string array")
-    environment = dict(inherited)
-    environment.pop("MNCS_LIBRARY_PATH", None)
-    resolved = [
-        resolve_path(path, repository_root, must_exist=True) for path in library_paths
-    ]
-    if resolved:
-        environment["MNCS_LIBRARY_PATH"] = os.pathsep.join(str(path) for path in resolved)
-    return environment
-
-
-def execute_repository_native_obligations(
-    obligation_plan: dict[str, Any],
-    context: dict[str, Any],
-    compiler_inventory_document: dict[str, Any],
-    test_results: list[dict[str, Any]],
-    prior_evidence: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    repository = obligation_plan["repository"]
-    active_evidence: list[dict[str, Any]] = []
-    results: list[dict[str, Any]] = []
-    revision_process = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=context["root"], capture_output=True,
-        text=True, check=False, timeout=10, stdin=subprocess.DEVNULL,
-    )
-    revision = revision_process.stdout.strip() if revision_process.returncode == 0 else str(repository.get("revision", "unknown"))
-    for obligation in obligation_plan.get("obligations", []):
-        if not isinstance(obligation, dict) or obligation.get("scope") != "repository_canonical":
-            continue
-        executor = obligation.get("executor", {})
-        if not isinstance(executor, dict) or executor.get("kind") != "native_first_class_test":
-            continue
-        related = [item for item in prior_evidence if item.get("obligation_identity") == obligation.get("identity")]
-        exact_pass = [item for item in related if _repository_evidence_matches(item, obligation, repository)]
-        if obligation.get("status") == "current" and exact_pass:
-            active_evidence.extend(exact_pass)
-            results.append({
-                "obligation_identity": obligation["identity"],
-                "executor_identity": obligation.get("executor_identity"),
-                "test_case_identities": obligation.get("test_case_identities", []),
-                "status": "PASS",
-                "reason": "current identity-bound PASS evidence reused",
-                "reused": True,
-                "duration_ms": 0.0,
-                "evidence_identities": [item.get("evidence_identity") for item in exact_pass],
-            })
-            continue
-        required_tests = obligation.get("test_case_identities", [])
-        result_by_identity = {
-            str(item.get("id")): item for item in test_results if isinstance(item, dict) and item.get("id")
-        }
-        selected_results = [result_by_identity.get(identity) for identity in required_tests]
-        missing = [identity for identity, result in zip(required_tests, selected_results) if result is None]
-        failures = [item for item in selected_results if isinstance(item, dict) and item.get("verdict") == "FAIL"]
-        unknowns = [item for item in selected_results if isinstance(item, dict) and item.get("verdict") != "PASS"]
-        if missing:
-            status = "UNKNOWN"
-            reason = "required first-class test identities were not executed: " + ", ".join(missing)
-        elif failures:
-            status = "FAIL"
-            first = failures[0]
-            detail = first.get("failure", {})
-            reason = f"first-class test {first.get('id')} failed: {detail.get('message', first.get('verdict'))}"
-        elif unknowns:
-            status = "UNKNOWN"
-            first = unknowns[0]
-            detail = first.get("failure", {})
-            reason = f"first-class test {first.get('id')} is UNKNOWN: {detail.get('message', first.get('verdict'))}"
-        else:
-            status = "PASS"
-            reason = "every exact compiler-selected first-class test passed"
-        observation = {
-            "test_case_identities": list(required_tests),
-            "test_results": [
-                {
-                    "identity": item.get("id"),
-                    "verdict": item.get("verdict"),
-                    "status": item.get("status"),
-                    "failure": item.get("failure"),
-                }
-                for item in selected_results
-                if isinstance(item, dict)
-            ],
-        }
-        evidence = _repository_evidence_record(
-            obligation_plan, obligation, status=status, reason=reason,
-            observation=observation, repository_revision=revision,
+    """Resolve declared directories locally and never serialize inherited values."""
+    names = list(inherited)
+    request = {
+        "schema_version": "mncs.test.executor-environment/1", "names": names, "separator": os.pathsep,
+        "paths": [str(resolve_path(path, repository_root, must_exist=True)) for path in library_paths],
+    }
+    try:
+        result = run_native_app(
+            "test-executor-environment.json", request, request_schema=request["schema_version"],
+            result_schema="mncs.test.executor-environment-result/1", mncs=mncs, cwd=cwd,
+            environment=inherited, step_budget=8_000_000,
         )
-        active_evidence.append(evidence)
-        results.append({
-            "obligation_identity": obligation["identity"],
-            "executor_identity": obligation.get("executor_identity"),
-            "test_case_identities": list(required_tests),
-            "status": status,
-            "reason": reason,
-            "reused": False,
-            "duration_ms": sum(
-                float((item.get("transport") or {}).get("timing", {}).get("wall_time_ms", 0.0))
-                for item in selected_results if isinstance(item, dict)
-            ),
-            "missing_test_case_identities": missing,
-            "evidence_identity": evidence["evidence_identity"],
-        })
-    return active_evidence, results
+    except NativeTransportError as error:
+        raise ManifestError(f"native executor environment failed: {error}") from error
+    environment = {names[i]: inherited[names[i]] for i in result["retain"]}
+    if result["parts"]:
+        environment[result["key"]] = "".join(result["parts"])
+    return environment
 
 
 def load_obligation_plan(
@@ -6264,26 +6073,13 @@ def run_manifest(args: argparse.Namespace) -> int:
                 test_results.append(test_result)
         repository_execution_results: list[dict[str, Any]] = []
         repository_evidence_history: list[dict[str, Any]] = []
-        repository_execution_complete = False
+        repository_report = None
         if repository_plan and obligation_plan is not None:
-            host_evidence, prior_host_evidence, host_results = execute_repository_host_obligations(
-                obligation_plan,
-                repository_context,
-                environment=environment,
-                artifacts=artifacts,
+            repository_evidence, repository_execution_results, repository_report = execute_repository_obligations(
+                obligation_plan, repository_context, test_results, mncs=mncs, cwd=cwd,
+                environment=environment, artifacts=artifacts,
             )
-            native_evidence, native_results = execute_repository_native_obligations(
-                obligation_plan,
-                repository_context,
-                test_inventory or {},
-                test_results,
-                [item for item in obligation_plan.get("evidence", []) if isinstance(item, dict)],
-            )
-            repository_evidence_history = [
-                item for item in obligation_plan.get("evidence", []) if isinstance(item, dict)
-            ]
-            repository_evidence = host_evidence + native_evidence
-            repository_execution_results = host_results + native_results
+            repository_evidence_history = obligation_plan.get("evidence", [])
             if obligation_selection is None:
                 obligation_selection = {
                     "selected_obligation_identities": obligation_plan.get("_selected_obligation_identities", []),
@@ -6296,18 +6092,7 @@ def run_manifest(args: argparse.Namespace) -> int:
             obligation_selection["evidence"] = repository_evidence
             obligation_selection["evidence_history"] = repository_evidence_history
             obligation_selection["execution_results"] = repository_execution_results
-            execution_statuses = {
-                item.get("obligation_identity"): item.get("status")
-                for item in repository_evidence
-                if isinstance(item, dict)
-            }
-            required_identities = obligation_plan.get("repository", {}).get("required_obligation_identities", [])
-            repository_execution_complete = (
-                bool(obligation_plan.get("repository", {}).get("complete"))
-                and all(execution_statuses.get(identity) == "PASS" for identity in required_identities)
-                and len(execution_statuses) >= len(required_identities)
-            )
-            obligation_selection["execution_complete"] = repository_execution_complete
+            obligation_selection["execution_complete"] = repository_report["complete"]
             obligation_selection["sufficient_to_stop"] = False
         classification = "success"
         failure_class = "none"
@@ -6376,39 +6161,23 @@ def run_manifest(args: argparse.Namespace) -> int:
             classification = "unsupported"
             failure_class = "selection_unresolved"
             message = f"selected verification obligations have no executable mncs-test identity: {unresolved}"
-        if repository_plan:
-            failed_obligations = [item for item in repository_execution_results if item.get("status") == "FAIL"]
-            unknown_obligations = [item for item in repository_execution_results if item.get("status") == "UNKNOWN"]
-            if failed_obligations:
-                failed = failed_obligations[0]
-                classification = "test_failure"
-                failure_class = "repository_obligation_failed"
-                message = str(failed.get("reason", "repository obligation failed"))
-                failure_details = {
-                    "obligation_identity": failed.get("obligation_identity"),
-                    "executor_identity": failed.get("executor_identity"),
-                    "executor": failed.get("executor"),
-                    "evidence_identity": failed.get("evidence_identity"),
-                }
-            elif unknown_obligations and classification == "success":
-                unknown = unknown_obligations[0]
-                classification = "unsupported"
-                failure_class = "repository_obligation_unknown"
-                message = str(unknown.get("reason", "repository obligation is UNKNOWN"))
-                failure_details = {
-                    "obligation_identity": unknown.get("obligation_identity"),
-                    "executor_identity": unknown.get("executor_identity"),
-                    "executor": unknown.get("executor"),
-                    "evidence_identity": unknown.get("evidence_identity"),
-                }
-            elif not repository_execution_complete and classification == "success":
-                classification = "unsupported"
-                failure_class = "repository_closure_incomplete"
-                message = "repository-canonical obligation set is incomplete"
-                failure_details = {
-                    "missing_obligation_identities": obligation_plan.get("repository", {}).get("missing_obligation_identities", []),
-                    "required_obligation_identities": obligation_plan.get("repository", {}).get("required_obligation_identities", []),
-                }
+        if repository_report and repository_report["failure"]:
+            issue = repository_report["failure"]
+            if issue == "repository_obligation_failed" or classification == "success":
+                failure_class = issue
+                classification = "test_failure" if issue == "repository_obligation_failed" else "unsupported"
+                if issue == "repository_closure_incomplete":
+                    message = "repository-canonical obligation set is incomplete"
+                    failure_details = {
+                        key: obligation_plan["repository"].get(key, [])
+                        for key in ("missing_obligation_identities", "required_obligation_identities")
+                    }
+                else:
+                    failed = repository_execution_results[repository_report["first"]]
+                    message = failed["reason"]
+                    failure_details = {
+                        key: failed.get(key) for key in ("obligation_identity", "executor_identity", "executor", "evidence_identity")
+                    }
         if native_selection_summary is not None:
             execution = {
                 **(execution or {}),

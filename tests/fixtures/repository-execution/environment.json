@@ -1,0 +1,6 @@
+{
+  "schema_version": "mncs.test.executor-environment/1",
+  "names": ["PATH", "MNCS_LIBRARY_PATH", "CARGO_TARGET_DIR"],
+  "paths": ["/fixture/one", "/fixture/two"],
+  "separator": ":"
+}

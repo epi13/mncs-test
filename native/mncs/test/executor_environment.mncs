@@ -1,0 +1,41 @@
+mncs 0.19;
+module mncs.test.executor_environment;
+use mncs.std.application.v1 as app;
+
+// Only names cross the structured boundary. Values remain in the parent.
+record Request {
+    names: [[byte; up_to 1024]; up_to 4096], paths: [[byte; up_to 4096]; up_to 256],
+    separator: [byte; up_to 4096]
+}
+record Result {
+    schema_version: [byte; up_to 64], retain: [u64; up_to 4096],
+    key: [byte; up_to 1024], parts: [[byte; up_to 4096]; up_to 512]
+}
+record Indices { count: u64, values: [u64; 4096] }
+fn schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,101,120,101,99,117,116,111,114,45,101,110,118,105,114,111,110,109,101,110,116,45,114,101,115,117,108,116,47,49]; }
+fn isolate(request: Request) -> (result: Result) {
+    let key: [byte; up_to 1024] = [77,78,67,83,95,76,73,66,82,65,82,89,95,80,65,84,72];
+    let seed: Indices = Indices { count: 0, values: [0; 4096] };
+    iterate i over request.names carrying keep: Indices = seed {
+        let retain: bool = request.names[i] != key;
+        next keep = Indices { count: keep.count + select(retain, 1, 0), values: replace(keep.values, keep.count, i) };
+    }
+    let blank: [byte; up_to 4096] = [];
+    iterate j over request.paths carrying values: [[byte; up_to 4096]; 512] = [blank; 512] {
+        let items: [[byte; up_to 4096]; 512] = replace(values, 2 * j, request.paths[j]);
+        next values = replace(items, 2 * j + 1, request.separator);
+    }
+    let size: u64 = 2 * request.paths.len - select(request.paths.len == 0, 0, 1);
+    return Result { schema_version: schema(), retain: keep.values[0..keep.count], key: key, parts: values[0..size] };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    let request: Request = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,46,101,120,101,99,117,116,111,114,45,101,110,118,105,114,111,110,109,101,110,116,47,49]);
+    let size: u64 = structured_write(context.argv[1], schema(), isolate(request));
+    if size == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,101,120,101,99,117,116,111,114,32,101,110,118,105,114,111,110,109,101,110,116], 3); }
+    return app.success([]);
+}
