@@ -1,0 +1,43 @@
+{
+  "schema_version": "mncs.test.artifact-files/1",
+  "paths": [
+    "tests/fixtures/result-identity/input-00.bin",
+    "tests/fixtures/result-identity/input-01.bin",
+    "tests/fixtures/result-identity/input-02.bin",
+    "tests/fixtures/result-identity/input-03.bin",
+    "tests/fixtures/result-identity/input-04.bin",
+    "tests/fixtures/result-identity/input-05.bin",
+    "tests/fixtures/result-identity/input-06.bin",
+    "tests/fixtures/result-identity/input-07.bin",
+    "tests/fixtures/result-identity/input-08.bin",
+    "tests/fixtures/result-identity/input-09.bin",
+    "tests/fixtures/result-identity/input-10.bin",
+    "tests/fixtures/result-identity/input-11.bin",
+    "tests/fixtures/result-identity/input-12.bin",
+    "tests/fixtures/result-identity/input-13.bin",
+    "tests/fixtures/result-identity/input-14.bin",
+    "tests/fixtures/result-identity/input-15.bin",
+    "tests/fixtures/result-identity/input-16.bin",
+    "tests/fixtures/result-identity/input-17.bin"
+  ],
+  "expected": [
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+    "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318",
+    "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a",
+    "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34",
+    "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb",
+    "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0",
+    "31eba51c313a5c08226adf18d4a359cfdfd8d2e816b13f4af952f7ea6584dcfb",
+    "2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c",
+    "c57e9278af78fa3cab38667bef4ce29d783787a2f731d4e12200270f0c32320a",
+    "6836cf13bac400e9105071cd6af47084dfacad4e5e302c94bfed24e013afb73e",
+    "785b0751fc2c53dc14a4ce3d800e69ef9ce1009eb327ccf458afe09c242c26c9",
+    "e565f521711a803d6bda205e248ca2ee75cddde00dadc506cc01919e4ccbf9c1",
+    "042a02b55ba342cdd30322331816b6e4bca073f33bdb80149dc74a6f949802f4",
+    "6db7d803e74f1ffa7d8f5adc0bf95b3e15bf4c8373fffadf546227cc6c6742cb",
+    "1abe08ebecf1c18cab71f6fe28aaddf20268f85bad78bb9a72f88ca47c874662",
+    "f39592393ef0859cb196a52693d2cea00fb2df784b3c04ae54aa7cadb8e562f8",
+    "42e8bc96b8eec8c4e5d503483ba0cb843ce95243c8ca8575ffc69cd25d12c61c"
+  ]
+}

@@ -77,14 +77,6 @@ def test_artifact_store_hashes_bounded_payloads_with_native_sha256(
     assert host_digest.call_count == 0
 
 
-@pytest.mark.skipif(not MNCS.is_file(), reason="a built MNCS compiler is required")
-def test_artifact_store_hashes_former_native_stream_limit(tmp_path: Path) -> None:
-    with _store(tmp_path) as store:
-        for factor, offset in [(19, 7), (23, 11)]:
-            payload = bytes((i * factor + offset) % 256 for i in range(65536))
-            _check_both(store, tmp_path, payload)
-
-
 def _store(tmp_path: Path) -> mncs_test.ArtifactStore:
     return mncs_test.ArtifactStore(
         tmp_path / "artifacts", mncs=str(MNCS), cwd=tmp_path, environment=_native_environment()
@@ -378,11 +370,6 @@ def test_library_tree_identity_hashes_empty_tree_natively(tmp_path: Path) -> Non
     assert hashing["entries"] == 0
 
 
-def test_artifact_store_needs_no_session_warmup(tmp_path: Path) -> None:
-    with _store(tmp_path) as store:
-        _check_both(store, tmp_path, b"x" * 65537)
-
-
 def test_artifact_store_above_former_native_file_bound(tmp_path: Path) -> None:
     with _store(tmp_path) as store:
         _check_both(store, tmp_path, b"y" * (2 * 1024 * 1024 + 1))
@@ -442,12 +429,6 @@ def test_library_tree_identity_hashes_real_test_and_stdlib_roots_natively(
                 "native_transport_counts": {"mncs-application": count},
                 "host_entries": 0, "host_bytes": 0, "host_fallback_reasons": {},
             }
-
-
-def test_artifact_store_crosses_old_64_kib_boundary(tmp_path: Path) -> None:
-    with _store(tmp_path) as store:
-        for n in (65535, 65536, 65537):
-            _check_both(store, tmp_path, b"z" * n)
 
 
 def test_artifact_store_keeps_large_files_native_after_warmup(tmp_path: Path) -> None:

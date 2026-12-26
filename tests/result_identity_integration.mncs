@@ -1,0 +1,136 @@
+mncs 0.19;
+module tests.result_identity_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.test.artifact_batch as batch;
+use mncs.core.sequences.v1 as seq;
+
+record Expected { expected: [[byte; up_to 64]; up_to 512] }
+
+fn name(i: u64) -> (result: [byte; up_to 64]) {
+    return [118,(48 + i / 100) as byte,(48 + i / 10 % 10) as byte,(48 + i % 10) as byte];
+}
+
+fn sample(i: u64) -> (result: [byte; up_to 64]) {
+    if i < 10 { return [108,105,110,101,97,103,101,45,(48 + i) as byte]; }
+    if i < 17 { return [108,105,110,101,97,103,101,45,49,(38 + i) as byte]; }
+    if i < 26 {
+        let b: byte = (i - 16) as byte;
+        return [b; 64];
+    }
+    return [(i - 26) as byte];
+}
+
+fn create(i: u64) -> (result: bool)
+    capability samples
+    effect fs_write authorized_by samples
+{
+    let bytes: [byte; up_to 64] = sample(i);
+    let index: u64 = fs_create_file(name(i), bytes);
+    if index != i + 1 { return false; }
+    if i >= 17 && i < 26 {
+        iterate j up_to 24 carrying size: u64 = 64 {
+            let added: u64 = fs_append_bytes_at(index, bytes);
+            next size = size + added;
+        }
+        return size == 1600;
+    }
+    return true;
+}
+
+fn verify(context: ApplicationContext, path: [byte; up_to 1024], size: u64) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+{
+    let request: ApplicationContext = ApplicationContext { ..context,
+        argv: [context.argv[0], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,46,106,115,111,110], path], argv_count: 3 };
+    let obs: PagedApplicationExit = batch.run(request);
+    if size == 0 { return obs.exit_code == 3 && obs.stdout.len == 0 && obs.stderr.len > 0; }
+    if obs.exit_code != 0 { return false; }
+    let known: Expected = structured_read(path, [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,102,105,108,101,115,47,49]);
+    let got: Report = structured_decode(obs.stdout, []);
+    if !seq.equals_byte_view(got.schema_version, [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,47,49])
+        || got.digests.len != size || known.expected.len != size { return false; }
+    iterate i over got.digests carrying valid: bool = true {
+        next valid = valid && seq.equals_byte_view(got.digests[i], known.expected[i]);
+    }
+    return valid;
+}
+
+record Stream { path: [byte; up_to 1017], size: u64, factor: u64, offset: u64, digest: [byte; up_to 64] }
+record Streams { items: [Stream; up_to 16] }
+
+fn stream(context: ApplicationContext, item: Stream) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    if item.size == 0 || item.size > 65537 { return false; }
+    let seed: [byte; 4096] = [0; 4096];
+    iterate i over seed carrying raw: [byte; 4096] = seed {
+        next raw = replace(raw, i, ((i * item.factor + item.offset) % 256) as byte);
+    }
+    let page: [byte; up_to 4096] = raw[0..4096];
+    let full: [[byte; up_to 4096]; 17] = [page; 17];
+    let parts: [[byte; up_to 4096]; 17] = replace(full, item.size / 4096, page[0..item.size % 4096]);
+    let count: u64 = (item.size + 4095) / 4096;
+    let limits: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    let args: [[byte; up_to 1024]; up_to 256] = [[114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,46,106,115,111,110],
+        [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [111,117,116,112,117,116], [45,45,103,114,97,110,116,45,115,104,97,50,53,54], batch.grant(item.path), [45,45,103,114,97,110,116,45,115,104,97,50,53,54], [105,110,112,117,116,115,61,45],
+        [45,45,115,116,101,112,45,98,117,100,103,101,116], [49,48,48,48,48,48,48]];
+    let obs: ProcessCapture = process_run(ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir, argv: args, argv_count: args.len,
+        environment: [], environment_count: 0, resources: limits,
+        stdin: [], stdin_chunks: parts[0..count], stdin_chunk_count: count,
+        stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 120000
+    });
+    if !obs.has_exit_code || obs.exit_code != 0 || obs.timed_out || obs.stdout_truncated || obs.stderr_truncated { return false; }
+    let report: Report = structured_decode(obs.stdout, []);
+    if report.digests.len != 2 { return false; }
+    return seq.equals_byte_view(report.schema_version, [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,47,49])
+        && seq.equals_byte_view(report.digests[0], item.digest) && seq.equals_byte_view(report.digests[1], item.digest);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler capability results capability samples
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+    effect fs_list authorized_by samples
+    effect fs_write authorized_by samples
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    if !verify(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,105,100,101,110,116,105,116,121,47,98,111,117,110,100,97,114,121,46,106,115,111,110], 18) { return app.failure([98,105,110,97,114,121,32,98,111,117,110,100,97,114,105,101,115], 1); }
+    let streams: Streams = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,105,100,101,110,116,105,116,121,47,115,116,114,101,97,109,115,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,115,116,114,101,97,109,115,47,49]);
+    if streams.items.len != 7 { return app.failure([115,116,114,101,97,109,32,102,105,120,116,117,114,101,32,99,111,117,110,116], 1); }
+    iterate n over streams.items carrying checked: bool = true {
+        if !stream(context, streams.items[n]) { return app.failure(streams.items[n].path, 1); }
+        next checked = true;
+    }
+    if fs_list_count() != 1 { return app.failure([101,120,112,101,99,116,101,100,32,99,108,101,97,110,32,115,97,109,112,108,101,32,100,105,114,101,99,116,111,114,121], 1); }
+    let marker: [byte; up_to 64] = fs_entry_name_at(0);
+    if !seq.equals_byte_view(marker, [46,103,105,116,105,103,110,111,114,101]) { return app.failure([115,97,109,112,108,101,32,109,97,114,107,101,114], 1); }
+    iterate i up_to 257 carrying ready: bool = true {
+        if !create(i) { return app.failure([115,97,109,112,108,101,32,99,114,101,97,116,105,111,110], 1); }
+        next ready = true;
+    }
+    let many: bool = verify(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,105,100,101,110,116,105,116,121,47,109,97,110,121,46,106,115,111,110], 257);
+    let full: bool = verify(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,105,100,101,110,116,105,116,121,47,102,117,108,108,46,106,115,111,110], 512);
+    let late: bool = verify(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,105,100,101,110,116,105,116,121,47,108,97,116,101,45,101,114,114,111,114,46,106,115,111,110], 0);
+    iterate j up_to 257 carrying removed: bool = true {
+        let index: u64 = 257 - j;
+        let entry: [byte; up_to 64] = fs_entry_name_at(index);
+        if !seq.equals_byte_view(entry, name(index - 1)) { return app.failure([115,97,109,112,108,101,32,99,104,97,110,103,101,100], 1); }
+        let kind: u64 = fs_delete_at(index);
+        next removed = removed && kind == 0;
+    }
+    if !removed || fs_list_count() != 1 { return app.failure([115,97,109,112,108,101,32,99,108,101,97,110,117,112], 1); }
+    if !many { return app.failure([50,53,55,32,111,114,100,101,114,101,100,32,100,105,103,101,115,116,115], 1); }
+    if !full { return app.failure([53,49,50,32,111,114,100,101,114,101,100,32,100,105,103,101,115,116,115], 1); }
+    if !late { return app.failure([112,97,114,116,105,97,108,32,112,117,98,108,105,99,97,116,105,111,110], 1); }
+    return app.success([55,32,102,105,108,101,47,115,116,100,105,110,32,112,97,105,114,115,44,32,49,56,32,98,105,110,97,114,121,32,118,101,99,116,111,114,115,44,32,50,53,55,32,97,110,100,32,53,49,50,32,102,105,108,101,32,98,97,116,99,104,101,115,32,97,110,100,32,108,97,116,101,32,102,97,105,108,117,114,101,32,112,97,115,115,101,100]);
+}

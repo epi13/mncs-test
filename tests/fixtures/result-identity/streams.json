@@ -1,0 +1,54 @@
+{
+  "schema_version": "mncs.test.artifact-streams/1",
+  "items": [
+    {
+      "path": "tests/fixtures/result-identity/input-17.bin",
+      "size": 20000,
+      "factor": 0,
+      "offset": 120,
+      "digest": "42e8bc96b8eec8c4e5d503483ba0cb843ce95243c8ca8575ffc69cd25d12c61c"
+    },
+    {
+      "path": "tests/fixtures/result-identity/input-15.bin",
+      "size": 65537,
+      "factor": 0,
+      "offset": 120,
+      "digest": "1abe08ebecf1c18cab71f6fe28aaddf20268f85bad78bb9a72f88ca47c874662"
+    },
+    {
+      "path": "tests/fixtures/result-identity/input-18.bin",
+      "size": 65536,
+      "factor": 19,
+      "offset": 7,
+      "digest": "8426fa91dcdcc07d738de0bfc73fc7e849e810b38f3d530a7de440613d7051d6"
+    },
+    {
+      "path": "tests/fixtures/result-identity/input-19.bin",
+      "size": 65536,
+      "factor": 23,
+      "offset": 11,
+      "digest": "6b5aff71526b0ebf819bce874cfc682e611855d4e4a780d1bf239c997e39880e"
+    },
+    {
+      "path": "tests/fixtures/result-identity/input-20.bin",
+      "size": 65535,
+      "factor": 0,
+      "offset": 122,
+      "digest": "301aeae7eff5d722001e9f09528aa91e24cc299a531c81f644390faecd3bbed5"
+    },
+    {
+      "path": "tests/fixtures/result-identity/input-21.bin",
+      "size": 65536,
+      "factor": 0,
+      "offset": 122,
+      "digest": "d809b75df5a9b674736feaf68ee9939e1712b59b52228623eb61233f22707265"
+    },
+    {
+      "path": "tests/fixtures/result-identity/input-22.bin",
+      "size": 65537,
+      "factor": 0,
+      "offset": 122,
+      "digest": "810c37bb91b70d110564f7739f88b79f6e2ad5b9553d5a7a8119bf3a376e87f9"
+    }
+  ]
+}

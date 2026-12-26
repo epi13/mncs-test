@@ -123,6 +123,33 @@ result contains one lowercase SHA-256 digest per input in the same order.
   --grant-sha256 inputs=tests/self_suite.mncs --step-budget 1000000
 ```
 
+For an ordered list of up to 512 files use the native batch application.
+The request has schema `mncs.test.artifact-files/1` and a `paths` array.
+Each path can contain up to 1,017 UTF-8 bytes, leaving seven bytes for
+the grant prefix. Use trusted file lists with the compiler process grant.
+The collector sends at most 125 files per child, preserves duplicates,
+and emits no digest list if any child fails. Use the direct command for
+stdin or longer platform paths.
+
+```sh
+"$MNCS" run-app native-applications/test-artifact-batch.json \
+  --grant-process compiler="$MNCS" --grant-structured results --step-budget 8000000 \
+  -- "$MNCS" native-applications/test-artifact-identity.json tests/fixtures/result-identity/boundary.json
+```
+
+The native result identity integration checks binary files against fixed
+answers and matches seven of them to independently generated stdin streams.
+It creates 257 small samples in the dedicated `tests/fixtures/digest-work`
+directory, checks ordering through the 512-file limit and a missing file
+in the second group, then removes its samples. Run one copy per checkout.
+The test refuses to start with unexpected files in that directory.
+
+```sh
+"$MNCS" run-app native-applications/test-result-identity-integration.json \
+  --grant-process compiler="$MNCS" --grant-structured results \
+  --grant-fs samples=tests/fixtures/digest-work --step-budget 8000000 -- "$MNCS"
+```
+
 The structured command tests send empty, single-case and full 256-case
 adjudication requests. They check that an inconsistent count fails and that
 a 257-case request leaves the last valid output intact.

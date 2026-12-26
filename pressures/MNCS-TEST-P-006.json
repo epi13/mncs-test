@@ -100,11 +100,14 @@
     "native/mncs/test/artifact_identity.mncs",
     "native-applications/test-artifact-identity.json",
     "tests/fixtures/artifact-identities.json",
-    "tests/artifact_integration.mncs"
+    "tests/artifact_integration.mncs",
+    "native/mncs/test/artifact_batch.mncs",
+    "native-applications/test-artifact-batch.json",
+    "native-applications/test-result-identity-integration.json"
   ],
   "relevant_tests": [
     "tests/test_public_result_json.py",
-    "tests/test_result_identity.py",
+    "tests/result_identity_integration.mncs",
     "tests/test_process_transport_adjudication.py",
     "tests/test_check_result_projection.py",
     "tests/test_artifact_hashing.py",

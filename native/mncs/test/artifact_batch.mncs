@@ -1,0 +1,100 @@
+mncs 0.19;
+module mncs.test.artifact_batch;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+
+// Each file contributes two child arguments. Six fixed arguments leave
+// room for 125 grants within the process contract's 256 argument limit.
+record Files { paths: [[byte; up_to 1017]; up_to 512] }
+record Report {
+    schema_version: [byte; up_to 64],
+    digests: [[byte; up_to 64]; up_to 512]
+}
+record PagedApplicationExit {
+    exit_code: i64, stderr: [byte; up_to 1024], stdout: [[byte; up_to 4096]; up_to 1024]
+}
+record Acc { items: [[byte; up_to 64]; 512], count: u64, valid: bool }
+
+fn grant(path: [byte; up_to 1017]) -> (result: [byte; up_to 1024]) {
+    let prefix: [byte; 7] = [105,110,112,117,116,115,61];
+    iterate i over prefix carrying start: [byte; 1024] = [0; 1024] {
+        next start = replace(start, i, prefix[i]);
+    }
+    iterate j over path carrying value: [byte; 1024] = start {
+        next value = replace(value, 7 + j, path[j]);
+    }
+    return value[0..7 + path.len];
+}
+
+fn valid_hex(value: [byte; up_to 64]) -> (result: bool) {
+    if value.len != 64 { return false; }
+    iterate i over value carrying valid: bool = true {
+        let c: byte = value[i];
+        next valid = valid && ((c >= 48 && c <= 57) || (c >= 97 && c <= 102));
+    }
+    return valid;
+}
+
+fn collect(context: ApplicationContext, files: Files, acc: Acc) -> (result: Acc)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    if !acc.valid || acc.count == files.paths.len { return acc; }
+    let bad: Acc = Acc { ..acc, valid: false };
+    let unused: [byte; up_to 1024] = [];
+    let base: [[byte; up_to 1024]; 6] = [[114,117,110,45,97,112,112], context.argv[1], [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [111,117,116,112,117,116], [45,45,115,116,101,112,45,98,117,100,103,101,116], [49,48,48,48,48,48,48]];
+    iterate b over base carrying initial: [[byte; up_to 1024]; 256] = [unused; 256] {
+        next initial = replace(initial, b, base[b]);
+    }
+    let left: u64 = files.paths.len - acc.count;
+    let width: u64 = select(left > 125, 125, left);
+    let window: [[byte; up_to 1017]; up_to 512] = files.paths[acc.count..acc.count + width];
+    iterate i over window carrying args: [[byte; up_to 1024]; 256] = initial {
+        let path: [byte; up_to 1017] = window[i];
+        if path.len == 0 || seq.equals_byte_view(path, [45]) { return bad; }
+        let flag: [byte; up_to 1024] = [45,45,103,114,97,110,116,45,115,104,97,50,53,54];
+        let step: [[byte; up_to 1024]; 256] = replace(args, 6 + 2 * i, flag);
+        next args = replace(step, 7 + 2 * i, grant(path));
+    }
+    let limits: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    let count: u64 = 6 + 2 * width;
+    let obs: ProcessCapture = process_run(ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: args[0..count], argv_count: count, environment: [], environment_count: 0,
+        resources: limits, stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 16384, stderr_limit: 4096, deadline_ms: 120000
+    });
+    if !obs.has_exit_code || obs.exit_code != 0 || obs.timed_out || obs.stdout_truncated || obs.stderr_truncated { return bad; }
+    let part: Report = structured_decode(obs.stdout, []);
+    if !seq.equals_byte_view(part.schema_version, [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,47,49]) || part.digests.len != width { return bad; }
+    iterate k over part.digests carrying items: [[byte; up_to 64]; 512] = acc.items {
+        if !valid_hex(part.digests[k]) { return bad; }
+        next items = replace(items, acc.count + k, part.digests[k]);
+    }
+    return Acc { items: items, count: acc.count + width, valid: true };
+}
+
+fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+{
+    if context.argv_count != 3 {
+        return PagedApplicationExit { exit_code: 2, stderr: [101,120,112,101,99,116,101,100,32,99,111,109,112,105,108,101,114,44,32,100,105,103,101,115,116,32,100,101,115,99,114,105,112,116,111,114,32,97,110,100,32,102,105,108,101,32,108,105,115,116], stdout: [] };
+    }
+    let files: Files = structured_read(context.argv[2], [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,102,105,108,101,115,47,49]);
+    let blank: [byte; up_to 64] = [];
+    iterate i up_to 5 carrying acc: Acc = Acc { items: [blank; 512], count: 0, valid: true } {
+        next acc = collect(context, files, acc);
+    }
+    if !acc.valid || acc.count != files.paths.len {
+        return PagedApplicationExit { exit_code: 3, stderr: [105,110,99,111,109,112,108,101,116,101,32,97,114,116,105,102,97,99,116,32,100,105,103,101,115,116,32,98,97,116,99,104], stdout: [] };
+    }
+    let result: Report = Report { schema_version: [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,47,49], digests: acc.items[0..acc.count] };
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: structured_encode(result) };
+}

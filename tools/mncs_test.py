@@ -1055,15 +1055,38 @@ def _artifact_digests(
     sources = [str(path.absolute()) for path in paths]
     if payload is not None:
         sources.append("-")
+    # Keep raw stdin and long platform paths on the direct grant transport.
+    # Library lists use the native collector, which checks each child before publication.
+    grouped = (
+        len(sources) > DIGEST_BATCH_SIZE and payload is None
+        and all(len(os.fsencode(name)) <= 1017 for name in sources)
+    )
+    width = LIBRARY_TREE_IDENTITY_MAX_ENTRIES if grouped else DIGEST_BATCH_SIZE
     result: list[str] = []
-    for start in range(0, len(sources), DIGEST_BATCH_SIZE):
-        batch = sources[start:start + DIGEST_BATCH_SIZE]
-        grants = [arg for name in batch for arg in ("--grant-sha256", f"inputs={name}")]
+    for start in range(0, len(sources), width):
+        batch = sources[start:start + width]
         try:
-            response = subprocess.run(
-                [*command, *grants], cwd=cwd, env=env, capture_output=True,
-                input=payload if "-" in batch else b"", timeout=120,
-            )
+            if grouped:
+                located = shutil.which(binary, path=env.get("PATH")) or binary
+                executable = str(((cwd or Path.cwd()) / located).resolve())
+                collector = descriptor.with_name("test-artifact-batch.json")
+                with tempfile.TemporaryDirectory(prefix="mncs-test-digests-") as temp:
+                    request = Path(temp) / "files.json"
+                    request.write_text(json.dumps({
+                        "schema_version": "mncs.test.artifact-files/1", "paths": batch,
+                    }), encoding="utf-8")
+                    response = subprocess.run(
+                        [executable, "run-app", str(collector), "--grant-process", f"compiler={executable}",
+                         "--grant-structured", "results", "--step-budget", "8000000",
+                         "--", executable, str(descriptor), request.name],
+                        cwd=temp, env=env, capture_output=True, input=b"", timeout=600,
+                    )
+            else:
+                grants = [arg for name in batch for arg in ("--grant-sha256", f"inputs={name}")]
+                response = subprocess.run(
+                    [*command, *grants], cwd=cwd, env=env, capture_output=True,
+                    input=payload if "-" in batch else b"", timeout=120,
+                )
             if response.returncode:
                 raise AdapterError(response.stderr[:1024].decode("utf-8", "replace"))
             report = json.loads(response.stdout)

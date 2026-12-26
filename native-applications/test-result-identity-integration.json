@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.result-identity-integration",
+  "source": "../tests/result_identity_integration.mncs",
+  "module": "tests.result_identity_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "7306120834cfed11c2af08af0a46391d7b125b1e89b1e2bdf79363d1d756d829",
+  "libraries": ["../../mncs-stdlib/library", "../native"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results", "samples"]
+}
