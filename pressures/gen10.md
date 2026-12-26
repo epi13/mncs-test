@@ -34,6 +34,8 @@ bin/mncs-test gen9 \
   --dependency native/mncs/test/process_capture.mncs \
   --dependency native/mncs/test/batch.mncs \
   tests/batch_contracts.mncs
+bin/mncs-test gen9 --dependency ../mncs-stdlib/library/core/sequences.mncs --dependency native/mncs/test/digest.mncs tests/digest_contracts.mncs
+bin/mncs-test gen9 --dependency ../MNCS-Commons/src/mncs_commons/mesh/mncs/commons/family/obligations.mncs --dependency native/mncs/test/verification_coherence.mncs tests/coherence_contracts.mncs
 ```
 
 The provider and selection commands below also use the selected compiler.
@@ -43,14 +45,27 @@ of the Python integration checks that still cover transport. The 4096-byte
 repeat in capture_contracts requires the updated Gen 10 emitter.
 
 The three selection suites add 20 declarations covering costs, admission
-and page boundaries. The three entrypoint applications in the project
-manifest use Language a12b084 with explicit read-page and process grants.
-They check status, launcher behavior and compatibility independently.
+and page boundaries. The four entrypoint applications in the project
+manifest use Language 71ef63d with explicit read-page and process grants.
+They check status, launcher behavior, compatibility and structured commands.
+The coherence suite covers reuse, conflicts, external admissions, selection
+and queue limits in twelve native tests.
 
-Both the release toolchain and Gen 10 passed 97 declarations across 15
+Both the release toolchain and Gen 10 passed 112 declarations across 17
 suites with one intentional skip. The new capture application preserved
 67,202 stdout bytes from self_suite in 17 pages. This exercises a single
 child process. The retained VM session still uses the host transport.
+
+## Mixed compiler cache verification
+
+For P-012, set `MNCS_NATIVE_CACHE_TRACE=1` and point
+`MNCS_NATIVE_APPLICATION_CACHE_DIR` at one fresh writable directory.
+Run the selection example from the README three times, changing only
+`MNCS` from release to debug and back to release. Expect distinct cold
+keys for both applications (selection and its identity digest) across
+builds and two hits for the last run. Compare all three result documents.
+The native structured-entry check also consumes inline byte literals
+as schema arguments. A 65-byte schema must fail elaboration.
 
 ## Historical Gen 9 results
 

@@ -1,0 +1,70 @@
+mncs 0.19;
+module tests.digest_contracts;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.test.digest as digest;
+use mncs.core.sequences.v1 as seq;
+
+fn wrong() -> (result: DigestInputTest) {
+    return DigestInputTest {
+        source: [115,46,109,110,99,115],
+        source_span: DigestInputSpan { line: 5, column: 1 },
+        semantic: DigestInputSemantic {
+            qualified_name: [115,58,58,119,114,111,110,103], semantic_fingerprint: [97,98]
+        },
+        native_result: DigestInputNativeResult {
+            verdict: Verdict.FAIL, failure_kind: [97,115,115,101,114,116,105,111,110],
+            assertions: 1, failures: 1, expected: 43, actual: 42, assertion_code: 2001
+        }
+    };
+}
+
+fn request(rows: [DigestInputTest; up_to 256], limit: u64) -> (result: DigestRequest) {
+    let doc: DigestInputDocument = DigestInputDocument {
+        schema_version: digest.test_result_schema(), run_id: [49],
+        scope: DigestInputScope { module_name: [115], source: [115,46,109,110,99,115] },
+        execution: DigestInputExecution { backend: [118,109], artifact_identity: [49] },
+        tests: rows
+    };
+    return DigestRequest { schema_version: digest.request_schema(), max_failures: limit, result: doc };
+}
+
+test mixed_rows() -> (result: TestResult) {
+    let a: DigestInputTest = wrong();
+    let ok: DigestInputNativeResult = DigestInputNativeResult {
+        verdict: Verdict.PASS, failures: 0, assertions: 1, expected: 42, actual: 42,
+        assertion_code: 2002, failure_kind: digest.nofailure_name()
+    };
+    let pass_row: DigestInputTest = DigestInputTest { ..a, native_result: ok };
+    let skipped: DigestInputTest = DigestInputTest { ..a, native_result: DigestInputNativeResult { ..ok, verdict: Verdict.SKIP } };
+    let value: DigestResult = digest.build_digest(request([a,pass_row,skipped], 8));
+    let s: SuiteSummary = value.summary;
+    if value.failures.len != 1 { return from_assertion(equals_bool(true, false, 11800)); }
+    let row: DigestFailure = value.failures[0];
+    return from_assertion(equals_bool(true, s.total == 3 && s.failed == 1 && s.passed == 1
+        && s.skipped == 1 && s.verdict_code == 1 && s.assertion_failures == 1
+        && value.failure_rows == 1 && value.failures_omitted == 0 && row.line == 5
+        && row.expected == 43 && row.actual == 42 && row.assertion_code == 2001
+        && seq.equals_byte_view<1024>(row.qualified_name, a.semantic.qualified_name)
+        && seq.equals_byte_view<1024>(row.source, a.source), 11801));
+}
+
+test truncate_preserves_failure() -> (result: TestResult) {
+    let a: DigestInputTest = wrong();
+    let old: DigestInputNativeResult = a.native_result;
+    let second: DigestInputTest = DigestInputTest { ..a, native_result: DigestInputNativeResult {
+        ..old, assertion_code: 2002, failure_kind: [65,83,83,69,82,84,73,79,78]
+    } };
+    let input: DigestRequest = request([a,second], 1);
+    let value: DigestResult = digest.build_digest(input);
+    return from_assertion(equals_bool(true, digest.digest_input_is_valid(input)
+        && value.summary.verdict_code == 1 && value.failure_rows == 2 && value.failures_omitted == 1
+        && value.failures.len == 1 && value.failures[0].assertion_code == 2001, 11802));
+}
+
+test zero_and_maximum_caps() -> (result: TestResult) {
+    let none: DigestResult = digest.build_digest(request([wrong()], 0));
+    let full: DigestResult = digest.build_digest(request([wrong(); 33], 33));
+    return from_assertion(equals_bool(true, none.summary.verdict_code == 1 && none.failures.len == 0
+        && none.failures_omitted == 1 && full.failures.len == 32 && full.failures_omitted == 1, 11803));
+}

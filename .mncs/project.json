@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-test",
-  "revision": 16,
+  "revision": 18,
   "manifest_location": "in-repository",
   "authority": {
     "note": "mncs-test owns testing semantics and native provider results; Python and shell remain narrow transport and differential adapters."
@@ -109,7 +109,6 @@
           "native/mncs/test/",
           "schemas/",
           "bin/mncs-test-provider",
-          "bin/structured-app.bash",
           "native-applications/test-provider.json"
         ],
         "invocation": {
@@ -523,6 +522,54 @@
         }
       },
       {
+        "test": "native-digest-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "test",
+            "tests/digest_contracts.mncs",
+            "--library",
+            "native",
+            "--library",
+            "../mncs-stdlib/library",
+            "--result",
+            ".mncs/digest_contracts.json",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-coherence-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "test",
+            "tests/coherence_contracts.mncs",
+            "--library",
+            "native",
+            "--library",
+            "../mncs-stdlib/library",
+            "--library",
+            "../MNCS-Commons/src/mncs_commons/mesh/mncs",
+            "--result",
+            ".mncs/coherence_contracts.json",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
         "test": "native-selection-pages",
         "covers": [
           "test-provider"
@@ -648,6 +695,29 @@
             "compat_source=bin/mncs-test-compat"
           ],
           "timeout_seconds": 180
+        }
+      },
+      {
+        "test": "native-structured-entries",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "run-app",
+            "native-applications/test-structured-entries.json",
+            "--grant-process",
+            "compiler=../mncs-language/target/release/mncs",
+            "--grant-structured",
+            "results",
+            "--step-budget",
+            "1048576",
+            "--",
+            "../mncs-language/target/release/mncs"
+          ],
+          "timeout_seconds": 600
         }
       },
       {

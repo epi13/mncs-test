@@ -104,25 +104,6 @@ def test_obligation_libraries_keep_primary_checkout_relative_resolution(
     ]
 
 
-def test_bash_and_python_scopes_agree(tmp_path: Path) -> None:
-    # Exercise the real launcher, including its Git common-directory lookup.
-    binary = tmp_path / "mncs"
-    binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-    binary.chmod(0o700)
-    environment = dict(os.environ, MNCS=str(binary))
-    environment.pop("MNCS_NATIVE_APPLICATION_CACHE_DIR", None)
-    for name in ("digest", "coherence", "coherence-v2", "provider"):
-        paths = ["request.json", "result.json"]
-        if name == "provider":
-            paths.append("check.json")
-        actual = subprocess.check_output(
-            [ROOT / "bin" / ("mncs-test-" + name), *paths],
-            cwd=tmp_path, env=environment, text=True, timeout=30,
-        ).splitlines()
-        assert Path(actual[actual.index("--cache-dir") + 1]).resolve() == toolchain_cache_dir(str(binary))
-        assert actual[actual.index("--") + 1:] == paths
-
-
 def test_transport_scopes_cache_unless_overridden(tmp_path: Path) -> None:
     descriptor_dir = ROOT / "native-applications"
     assert (descriptor_dir / "test-digest.json").is_file()

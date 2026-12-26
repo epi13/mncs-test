@@ -1,0 +1,9 @@
+{
+  "schema_version": "mncs.test-provider-request/1",
+  "compiler_callable_bindings": [],
+  "selected_test_identities": [],
+  "selected_test_executions": [],
+  "selection_count": 0,
+  "interface_identity": "1111111111111111111111111111111111111111111111111111111111111111",
+  "provider_revision_identity": "2222222222222222222222222222222222222222222222222222222222222222"
+}

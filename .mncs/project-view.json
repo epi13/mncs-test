@@ -6,7 +6,6 @@
         "native/mncs/test/",
         "schemas/",
         "bin/mncs-test-provider",
-        "bin/structured-app.bash",
         "native-applications/test-provider.json"
       ],
       "invocation": {
@@ -159,13 +158,16 @@
     "../mncs-language/target/release/mncs test tests/selection_admission.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_admission.json --format json",
     "../mncs-language/target/release/mncs test tests/selection_pages.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_pages.json --format json",
     "../mncs-language/target/release/mncs test tests/batch_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/batch_contracts.json --format json",
+    "../mncs-language/target/release/mncs test tests/digest_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/digest_contracts.json --format json",
+    "../mncs-language/target/release/mncs test tests/coherence_contracts.mncs --library native --library ../mncs-stdlib/library --library ../MNCS-Commons/src/mncs_commons/mesh/mncs --result .mncs/coherence_contracts.json --format json",
     "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-status.json --step-budget 8000000 --grant-read-page status_file=native-userland-status.json",
     "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-launcher.json --step-budget 8000000 --grant-read-page launcher_source=bin/mncs-test --grant-process launcher_process=bin/mncs-test",
-    "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-compat.json --step-budget 8000000 --grant-read-page compat_source=bin/mncs-test-compat"
+    "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-compat.json --step-budget 8000000 --grant-read-page compat_source=bin/mncs-test-compat",
+    "../mncs-language/target/release/mncs run-app native-applications/test-structured-entries.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 1048576 -- ../mncs-language/target/release/mncs"
   ],
   "purpose": "Native testing, verification, and conformance framework for MNCS and the broader project family: language-owned test declarations executed through the compiler-owned mncs test entrypoint, with native mncs.test.* modules owning assertion, suite, runner-policy, property, and snapshot semantics.",
   "repository": "mncs-test",
   "schema_version": "mncs.project-view/1",
-  "source_identity": "sha256:2996f90748ad8e10d9f2a555b24afaf5c7f3195365afd181bdcdc93800c86f60",
+  "source_identity": "sha256:279ab83046dd5e261ea53f5e283ef0ec83ef5554a9549599575d35aacbc93cb1",
   "structure": {}
 }

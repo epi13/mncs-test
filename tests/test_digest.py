@@ -97,47 +97,6 @@ def make_result(entries: list[dict]) -> dict:
     }
 
 
-def test_digest_counts_fold_through_the_native_suite(tmp_path: Path) -> None:
-    result = make_result(
-        [
-            make_entry("s::wrong", "FAIL", "assertion", 43, 42, 2001, 5),
-            make_entry("s::right", "PASS", "nofailure", 42, 42, 2002, 8),
-            make_entry("s::later", "SKIP", "nofailure", 0, 0, 0, 11),
-        ]
-    )
-    digest = evaluate_digest(
-        result, max_failures=8, mncs=str(MNCS), cwd=tmp_path, environment=compiler_environment()
-    )
-    assert digest["schema_version"] == "mncs.test-digest/1"
-    summary = digest["summary"]
-    assert (summary["total"], summary["passed"], summary["failed"], summary["skipped"]) == (3, 1, 1, 1)
-    assert summary["verdict"] == "FAIL"
-    assert summary["assertion_failures"] == 1
-    assert digest["failure_rows"] == 1
-    assert digest["failures_omitted"] == 0
-    (row,) = digest["failures"]
-    assert row["qualified_name"] == "s::wrong"
-    assert (row["expected"], row["actual"], row["assertion_code"]) == (43, 42, 2001)
-    assert (row["source"], row["line"]) == ("sparktest/fail_suite.mncs", 5)
-
-
-def test_digest_truncation_counts_omissions_without_changing_the_verdict(tmp_path: Path) -> None:
-    result = make_result(
-        [
-            make_entry("s::wrong", "FAIL", "assertion", 43, 42, 2001, 5),
-            make_entry("s::alsowrong", "FAIL", "ASSERTION", 1, 2, 2002, 9),
-        ]
-    )
-    digest = evaluate_digest(
-        result, max_failures=1, mncs=str(MNCS), cwd=tmp_path, environment=compiler_environment()
-    )
-    assert digest["summary"]["verdict"] == "FAIL"
-    assert digest["failure_rows"] == 2
-    assert digest["failures_omitted"] == 1
-    (row,) = digest["failures"]
-    assert row["qualified_name"] == "s::wrong"
-
-
 def test_digest_rejects_unknown_result_vocabulary(tmp_path: Path) -> None:
     environment = compiler_environment()
     with pytest.raises(DigestError):

@@ -75,6 +75,16 @@
       "source": "tests/batch_contracts.mncs",
       "output": ".mncs/batch_contracts.capture.json",
       "commons": false
+    },
+    {
+      "source": "tests/digest_contracts.mncs",
+      "output": ".mncs/digest_contracts.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/coherence_contracts.mncs",
+      "output": ".mncs/coherence_contracts.capture.json",
+      "commons": true
     }
   ]
 }

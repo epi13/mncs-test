@@ -24,7 +24,7 @@ The current campaign records:
 | `MNCS-TEST-P-009` | _pending_ | doctor | DOC102 on current profile 0.18 is upstream staleness; ignored |
 | `MNCS-TEST-P-010` | _pending_ | toolchain | missing `use mncs.test.suite` needs a real diagnostic; documented |
 | `MNCS-TEST-P-011` | _pending_ | toolchain packaging | rebuild libmncs_embed.so with the binary; needs a version gate |
-| `MNCS-TEST-P-012` | _pending_ | toolchain cache | cache key collides across debug/release; clear or namespace per toolchain |
+| `MNCS-TEST-P-012` | closed | toolchain cache | build receipt scopes native application cache keys |
 | `MNCS-TEST-P-013` | _pending_ | forge/actions | family proof still invokes legacy `run --manifest`; native envelopes validate |
 | `MNCS-TEST-P-014` | _pending_ | compiler inventory | no resolved module closure; contract requested, host superset stands |
 | `MNCS-TEST-P-015` | closed | test evidence admission | vault-head authority; projections repaired; fail-closed outage |

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Shared run-app transport for mncs-test native applications.
 
-Every native-first mncs-test operation (digest, family verification, and
-later selection/coherence callers) crosses the process boundary here: one
+Python compatibility callers use this transport for native applications: one
 bounded request file in, one schema-validated result file out. Policy stays
 in the native modules; this file owns only transport mechanics.
 
@@ -13,14 +12,12 @@ native-first path.
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -53,11 +50,9 @@ def repo_root() -> Path:
 def toolchain_cache_dir(mncs: str) -> Path:
     """Scope the run-app artifact cache to the invoking toolchain binary.
 
-    Debug and release builds of the same source report identical nominal
-    identities but produce mutually unvalidating artifacts; sharing one
-    descriptor-local cache turns routine mixed-toolchain use into a hard
-    admission refusal (pressure MNCS-TEST-P-012). Each toolchain binary
-    path gets its own cache namespace. Linked worktrees share the Git common
+    Retain path isolation for compatibility callers on legacy compilers.
+    Current compilers bind the build receipt in the cache key.
+    Linked worktrees share the Git common
     directory's disposable cache when it is writable, rather than retaining
     another artifact history in every checkout. A restricted sandbox or an
     exported source tree keeps its cache inside the selected checkout. An explicit
@@ -339,8 +334,6 @@ RUNNER_POLICY_CLASSIFICATIONS = frozenset({
     "invalid_invocation", "infrastructure_failure", "compile_failure",
     "timeout", "unsupported",
 })
-NATIVE_CLI_REQUEST_MAX_BYTES = 1_048_576
-NATIVE_CLI_RESULT_MAX_BYTES = 1_048_576
 
 EXECUTION_ADJUDICATION_REQUEST_SCHEMA = (
     "mncs.test-execution-adjudication-request/1"
@@ -1709,108 +1702,3 @@ def run_runner_policy(
     if classification is not None and resolved != classification:
         raise NativeTransportError("native runner policy changed an explicit classification")
     return resolved, exit_code
-
-
-def _native_cli_path(value: str, field: str, cwd: Path) -> Path:
-    path = Path(value)
-    if not value or path.is_absolute() or ".." in value or not path.name:
-        raise NativeTransportError(
-            f"native application {field} path must be relative and remain in the current directory"
-        )
-    candidate = cwd / path
-    cursor = cwd
-    for part in path.parts:
-        if part in {"", "."}:
-            continue
-        cursor = cursor / part
-        if cursor.is_symlink():
-            raise NativeTransportError(
-                f"native application {field} path cannot traverse a symbolic link"
-            )
-    return candidate
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Run one declared native application through the shared transport."""
-    parser = argparse.ArgumentParser(description="Run one bounded MNCS native application")
-    parser.add_argument("--descriptor", required=True)
-    parser.add_argument("--request", required=True)
-    parser.add_argument("--result", required=True)
-    parser.add_argument("--request-schema", required=True)
-    parser.add_argument("--result-schema", required=True)
-    parser.add_argument("--step-budget", type=int, default=1048576)
-    parser.add_argument("--timeout", type=float, default=120.0)
-    args = parser.parse_args(argv)
-    descriptor_name = Path(args.descriptor).name
-    if descriptor_name != args.descriptor or not descriptor_name.endswith(".json"):
-        print("error: descriptor must be a JSON filename", file=sys.stderr)
-        return 2
-    try:
-        if args.step_budget <= 0 or args.timeout <= 0:
-            raise NativeTransportError("step budget and timeout must be positive")
-        cwd = Path.cwd().resolve()
-        request_path = _native_cli_path(args.request, "request", cwd)
-        result_path = _native_cli_path(args.result, "result", cwd)
-        if request_path == result_path:
-            raise NativeTransportError("request and result paths must be different")
-        resolved_request = request_path.resolve(strict=True)
-        try:
-            resolved_request.relative_to(cwd)
-        except ValueError as error:
-            raise NativeTransportError("request path resolves outside the current directory") from error
-        if not resolved_request.is_file():
-            raise NativeTransportError("request path is not a regular file")
-        if resolved_request.stat().st_size > NATIVE_CLI_REQUEST_MAX_BYTES:
-            raise NativeTransportError(
-                f"native application request exceeds {NATIVE_CLI_REQUEST_MAX_BYTES} bytes"
-            )
-        request = json.loads(resolved_request.read_text(encoding="utf-8"))
-        result = run_native_app(
-            descriptor_name,
-            request,
-            request_schema=args.request_schema,
-            result_schema=args.result_schema,
-            mncs=os.environ.get("MNCS", "mncs"),
-            cwd=cwd,
-            environment=dict(os.environ),
-            step_budget=args.step_budget,
-            timeout_seconds=args.timeout,
-        )
-        result_path.parent.mkdir(parents=True, exist_ok=True)
-        resolved_parent = result_path.parent.resolve(strict=True)
-        try:
-            resolved_parent.relative_to(cwd)
-        except ValueError as error:
-            raise NativeTransportError("result path resolves outside the current directory") from error
-        if result_path.is_symlink():
-            raise NativeTransportError("result path cannot replace a symbolic link")
-        encoded_result = (
-            json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
-        ).encode("utf-8")
-        if len(encoded_result) > NATIVE_CLI_RESULT_MAX_BYTES:
-            raise NativeTransportError(
-                f"native application result exceeds {NATIVE_CLI_RESULT_MAX_BYTES} bytes"
-            )
-        descriptor_fd, temporary_name = tempfile.mkstemp(
-            prefix=f".{result_path.name}.",
-            suffix=".tmp",
-            dir=resolved_parent,
-        )
-        temporary_path = Path(temporary_name)
-        try:
-            with os.fdopen(descriptor_fd, "wb") as stream:
-                stream.write(encoded_result)
-                stream.flush()
-                os.fsync(stream.fileno())
-            temporary_path.replace(result_path)
-        except BaseException:
-            temporary_path.unlink(missing_ok=True)
-            raise
-        return 0
-    except (NativeTransportError, OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 3
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

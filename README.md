@@ -1,21 +1,32 @@
 # mncs-test
 
-Native application caches are disposable. Local linked worktrees share the
-Git common directory's `mncs-native-application-cache` storage, separated by
-toolchain executable path, so completing another branch does not leave a
-separate artifact history in its checkout. An explicitly selected
-`MNCS_NATIVE_APPLICATION_CACHE_DIR` takes precedence. Exported source and
-restricted sandboxes with a read-only Git common directory retain a local
-cache. The Language cache owner enforces its byte, entry, and idle-age limits;
-see `mncs-language/docs/native-application-cache.md`. Cache contents are not
-durable test evidence and may be regenerated.
+## Structured commands
+
+The provider, selection, digest and both coherence executables are
+`mncs.structured-entry/1` data files. Each selects one MNCS application,
+its positional artifact paths, structured grants and step budget. Set
+`MNCS` to the rebuilt Language compiler for direct execution on GNU env.
+For other environments pass the entry file directly to the compiler.
+Run these examples from the repository root.
+
+```bash
+export MNCS="$(realpath ../mncs-language/target/release/mncs)"
+bin/mncs-test-selection tests/fixtures/structured/selection.json .mncs/selection.json
+"$MNCS" run-structured bin/mncs-test-digest tests/fixtures/structured/digest.json .mncs/digest.json
+```
+
+Use distinct relative input and output paths. Choose a shared disposable
+cache with `MNCS_NATIVE_APPLICATION_CACHE_DIR`. The compiler separates builds
+using its embedded build receipt. Structured entries otherwise use the
+descriptor cache. Python compatibility callers retain their per-toolchain
+Git common-directory cache for older compilers.
 
 ## Native verification
 
-Run the Project entry commands from the repository root. Fifteen suites
-exercise 98 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Three MNCS applications
-check the status document, launcher failure behavior and compatibility entrypoint.
+Run the Project entry commands from the repository root. Seventeen suites
+exercise 113 declarations, including the self-suite's intentional
+skip. Each suite retains its own native result in `.mncs/`. Four MNCS applications
+check status, launcher failures, compatibility and structured commands.
 The project manifest also retains the Python integration checks for
 launchers, the compatibility API and cross-process evidence.
 
@@ -33,8 +44,8 @@ suites, compiler requirements and remaining host dependencies.
 ## Running the suite batch
 
 From the Test root, grant the release compiler and run the MNCS batch application.
-The file `tests/suites.json` lists the same 15 suites as Project entry.
-Keep both lists in sync when registering a suite. The three entrypoint
+The file `tests/suites.json` lists the same 17 suites as Project entry.
+Keep both lists in sync when registering a suite. The four integration
 applications run separately with their own grants.
 
 ```bash
@@ -172,6 +183,14 @@ Native testing, verification, and conformance framework for MNCS and the broader
 ```
 
 ```bash
+../mncs-language/target/release/mncs test tests/digest_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/digest_contracts.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/coherence_contracts.mncs --library native --library ../mncs-stdlib/library --library ../MNCS-Commons/src/mncs_commons/mesh/mncs --result .mncs/coherence_contracts.json --format json
+```
+
+```bash
 ../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-status.json --step-budget 8000000 --grant-read-page status_file=native-userland-status.json
 ```
 
@@ -181,6 +200,10 @@ Native testing, verification, and conformance framework for MNCS and the broader
 
 ```bash
 ../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-compat.json --step-budget 8000000 --grant-read-page compat_source=bin/mncs-test-compat
+```
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-structured-entries.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 1048576 -- ../mncs-language/target/release/mncs
 ```
 
 Declared capabilities (declarations do not establish execution health):

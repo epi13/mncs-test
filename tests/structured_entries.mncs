@@ -1,0 +1,89 @@
+mncs 0.19;
+module tests.structured_entries;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+
+record Selection {
+    selected_test_identities: [[byte; up_to 1024]; up_to 16],
+    reused_obligation_identities: [[byte; up_to 1024]; up_to 16],
+    new_execution_obligation_identities: [[byte; up_to 1024]; up_to 16],
+    missing_test_identities: [[byte; up_to 1024]; up_to 16]
+}
+record Digest { failure_rows: u64, failures_omitted: u64 }
+record Counts { obligations: u64, queued: u64 }
+record Coherence { summary: Counts }
+record Provider { execution_identity: [byte; up_to 128] }
+record Check { execution_identity: [byte; up_to 128], verdict: [byte; up_to 64] }
+
+fn invoke(context: ApplicationContext, entry: [byte; up_to 1024], input: [byte; up_to 1024],
+          output: [byte; up_to 1024], extra: [byte; up_to 1024]) -> (result: ProcessRequest) {
+    let verb: [byte; up_to 1024] = [114,117,110,45,115,116,114,117,99,116,117,114,101,100];
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    let base: ProcessRequest = ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir, argv: [verb, entry, input, output], argv_count: 4,
+        environment: [], environment_count: 0, resources: resources, stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 120000
+    };
+    if extra.len == 0 { return base; }
+    return ProcessRequest { ..base, argv: [verb, entry, input, output, extra], argv_count: 5 };
+}
+
+fn returned(value: ProcessCapture, expected: i64) -> (result: bool) {
+    return value.has_exit_code && value.exit_code == expected && !value.timed_out
+        && !value.stderr_truncated && !value.stdout_truncated;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler
+    capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let entry: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,115,101,108,101,99,116,105,111,110];
+    let source: [byte; up_to 1024] = [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,101,108,101,99,116,105,111,110,46,106,115,111,110];
+    let dest: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,115,101,108,101,99,116,105,111,110,46,106,115,111,110];
+    let extra: ProcessCapture = process_run(invoke(context, entry, source, dest, [45,45,110,111,45,99,97,99,104,101]));
+    let escape: ProcessCapture = process_run(invoke(context, entry, source, [46,46,47,111,117,116,115,105,100,101,46,106,115,111,110], []));
+    let conflict: ProcessCapture = process_run(invoke(context, entry, source, [46,47,116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,101,108,101,99,116,105,111,110,46,106,115,111,110], []));
+    if !returned(extra, 2) || !returned(escape, 2) || !returned(conflict, 2) { return app.failure([97,100,109,105,115,115,105,111,110], 1); }
+    let selected: ProcessCapture = process_run(invoke(context, entry, source, dest, []));
+    if !returned(selected, 0) { return app.failure([115,101,108,101,99,116,105,111,110], 1); }
+    let s: Selection = structured_read(dest, [109,110,99,115,46,116,101,115,116,45,111,98,108,105,103,97,116,105,111,110,45,115,101,108,101,99,116,105,111,110,47,49]);
+    if s.selected_test_identities.len != 1 || s.reused_obligation_identities.len != 1
+        || s.new_execution_obligation_identities.len != 1 || s.missing_test_identities.len != 0 {
+        return app.failure([115,101,108,101,99,116,105,111,110,32,99,111,117,110,116,115], 1);
+    }
+    if !seq.equals_byte_view<1024>(s.selected_test_identities[0], [99,97,115,101,45,110,101,119])
+        || !seq.equals_byte_view<1024>(s.reused_obligation_identities[0], [111,98,108,105,103,97,116,105,111,110,45,99,117,114,114,101,110,116])
+        || !seq.equals_byte_view<1024>(s.new_execution_obligation_identities[0], [111,98,108,105,103,97,116,105,111,110,45,110,101,119]) {
+        return app.failure([115,101,108,101,99,116,105,111,110,32,105,100,101,110,116,105,116,105,101,115], 1);
+    }
+    let digest_path: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,100,105,103,101,115,116,46,106,115,111,110];
+    let d: ProcessCapture = process_run(invoke(context, [98,105,110,47,109,110,99,115,45,116,101,115,116,45,100,105,103,101,115,116], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,100,105,103,101,115,116,46,106,115,111,110], digest_path, []));
+    if !returned(d, 0) { return app.failure([100,105,103,101,115,116], 1); }
+    let digest: Digest = structured_read(digest_path, [109,110,99,115,46,116,101,115,116,45,100,105,103,101,115,116,47,49]);
+    if digest.failure_rows != 0 || digest.failures_omitted != 0 { return app.failure([100,105,103,101,115,116,32,99,111,117,110,116,115], 1); }
+    let v1: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,99,111,104,101,114,101,110,99,101,46,106,115,111,110];
+    let v2: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,99,111,104,101,114,101,110,99,101,45,118,50,46,106,115,111,110];
+    let c: ProcessCapture = process_run(invoke(context, [98,105,110,47,109,110,99,115,45,116,101,115,116,45,99,111,104,101,114,101,110,99,101], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,99,111,104,101,114,101,110,99,101,46,106,115,111,110], v1, []));
+    let c2: ProcessCapture = process_run(invoke(context, [98,105,110,47,109,110,99,115,45,116,101,115,116,45,99,111,104,101,114,101,110,99,101,45,118,50], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,99,111,104,101,114,101,110,99,101,45,118,50,46,106,115,111,110], v2, []));
+    if !returned(c, 0) || !returned(c2, 0) { return app.failure([99,111,104,101,114,101,110,99,101], 1); }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,118,101,114,105,102,105,99,97,116,105,111,110,45,99,111,104,101,114,101,110,99,101,47,49];
+    let old: Coherence = structured_read(v1, schema);
+    let current: Coherence = structured_read(v2, schema);
+    if old.summary.queued != 0 || current.summary.queued != 0
+        || old.summary.obligations != 0 || current.summary.obligations != 0 { return app.failure([113,117,101,117,101], 1); }
+    let result_path: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,112,114,111,118,105,100,101,114,46,106,115,111,110];
+    let check_path: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,99,104,101,99,107,46,106,115,111,110];
+    let p: ProcessCapture = process_run(invoke(context, [98,105,110,47,109,110,99,115,45,116,101,115,116,45,112,114,111,118,105,100,101,114], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,112,114,111,118,105,100,101,114,46,106,115,111,110], result_path, check_path));
+    if !returned(p, 0) { return app.failure([112,114,111,118,105,100,101,114], 1); }
+    let run_result: Provider = structured_read(result_path, [109,110,99,115,46,116,101,115,116,45,112,114,111,118,105,100,101,114,45,114,101,115,117,108,116,47,49]);
+    let check: Check = structured_read(check_path, [109,110,99,115,46,116,101,115,116,45,112,114,111,118,105,100,101,114,45,99,104,101,99,107,47,49]);
+    if run_result.execution_identity.len != 64 || !seq.equals_byte_view<128>(run_result.execution_identity, check.execution_identity)
+        || !seq.equals_byte_view<64>(check.verdict, [85,78,83,85,80,80,79,82,84,69,68]) { return app.failure([98,105,110,100,105,110,103], 1); }
+    return app.success([115,116,114,117,99,116,117,114,101,100,32,101,110,116,114,105,101,115,32,112,97,115,115,101,100]);
+}

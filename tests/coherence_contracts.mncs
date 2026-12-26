@@ -1,0 +1,297 @@
+mncs 0.19;
+module tests.coherence_contracts;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.commons.family.obligations.v1 as contracts;
+use mncs.test.verification_coherence as policy;
+
+// Distinct byte identities make accidental field substitutions observable.
+fn row(id: byte, fingerprint: byte, present: bool, verdict: contracts.EvidenceVerdict,
+       conflict: bool, life: contracts.ObligationLifecycle, kind: contracts.ExecutorKind, runnable: bool, admitted: bool, binding: byte,
+       available: bool, truncated: bool, patterns: [[byte; up_to 1024]; up_to 8],
+       inventory: [[byte; up_to 1024]; up_to 64]) -> (result: CoherenceObligation) {
+    let current: CoherenceCurrent = CoherenceCurrent {
+        definition_identity: [1], subject_identity: [2], subject_fingerprint: [fingerprint],
+        executor_identity: [4], invalidation_identity: [5], toolchain_identity: [6],
+        inventory_identity: [7], repository_revision: [8], repository_fingerprint: [9]
+    };
+    let prior: CoherenceEvidence = CoherenceEvidence {
+        definition_identity: [1], subject_identity: [2], subject_fingerprint: [3],
+        executor_identity: [4], invalidation_identity: [5], toolchain_identity: [6],
+        inventory_identity: [7], repository_revision: [8], repository_fingerprint: [9],
+        verifier_identity: [10], verdict: verdict, evidence_id: [11]
+    };
+    let admission: ExternalAdmission = ExternalAdmission {
+        obligation: [binding], subject_digest: [12], verdict: verdict, evidence_id: [13]
+    };
+    return CoherenceObligation {
+        identity: [id], lifecycle: life, executor_kind: kind, runnable_native: runnable,
+        external_evidence_present: admitted, external_evidence: admission, current: current,
+        declared_patterns: patterns, inventory_test_identities: inventory, inventory_truncated: truncated,
+        evidence_present: present, evidence: prior, evidence_conflict: conflict, provider_available: available
+    };
+}
+
+fn evaluate(rows: [CoherenceObligation; up_to 32], limit: u64) -> (result: CoherenceResult) {
+    return policy.build_result(CoherenceRequest {
+        schema_version: policy.request_schema(), max_executions: limit, obligations: rows
+    });
+}
+
+fn status(value: contracts.ObligationStatus) -> (result: u64) {
+    return match value {
+        contracts.ObligationStatus.required => 0,
+        contracts.ObligationStatus.current => 1,
+        contracts.ObligationStatus.new_execution_required => 2,
+        contracts.ObligationStatus.stale => 3,
+        contracts.ObligationStatus.contradictory => 4,
+        contracts.ObligationStatus.selection_unresolved => 5,
+        contracts.ObligationStatus.escalation_required => 6,
+        contracts.ObligationStatus.not_selected => 7
+    };
+}
+
+fn reason(value: CoherenceReason) -> (result: u64) {
+    return match value {
+        CoherenceReason.evidence_current => 0,
+        CoherenceReason.no_evidence => 1,
+        CoherenceReason.input_changed => 2,
+        CoherenceReason.executor_not_runnable => 3,
+        CoherenceReason.lifecycle_excluded => 4,
+        CoherenceReason.provider_unavailable => 5,
+        CoherenceReason.evidence_conflict => 6,
+        CoherenceReason.selection_unresolved => 7
+    };
+}
+
+fn outcome(value: contracts.EvidenceVerdict) -> (result: u64) {
+    return match value {
+        contracts.EvidenceVerdict.PASS => 0,
+        contracts.EvidenceVerdict.FAIL => 1,
+        contracts.EvidenceVerdict.UNKNOWN => 2
+    };
+}
+
+fn decision(item: ObligationCoherence, expected: contracts.ObligationStatus, why: CoherenceReason) -> (result: bool) {
+    return status(item.status) == status(expected) && reason(item.reason) == reason(why);
+}
+
+test matching_evidence_is_current_without_queue() -> (result: TestResult) {
+    let star: [byte; up_to 1024] = [42];
+    let first: [byte; up_to 1024] = [97];
+    let item0: CoherenceObligation = row(1, 3, true, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [star], [first]);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.current, CoherenceReason.evidence_current)
+        && q.len == 0
+        && report.summary.current == 1;
+    return from_assertion(equals_bool(true, ok, 9801));
+}
+
+test changed_input_invalidates_evidence() -> (result: TestResult) {
+    let star: [byte; up_to 1024] = [42];
+    let first: [byte; up_to 1024] = [97];
+    let item0: CoherenceObligation = row(1, 14, true, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [star], [first]);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.stale, CoherenceReason.input_changed)
+        && q.len == 1
+        && policy.bytes1024_equal(q[0], [1]);
+    return from_assertion(equals_bool(true, ok, 9802));
+}
+
+test recorded_fail_is_current_knowledge() -> (result: TestResult) {
+    let star: [byte; up_to 1024] = [42];
+    let first: [byte; up_to 1024] = [97];
+    let item0: CoherenceObligation = row(1, 3, true, contracts.EvidenceVerdict.FAIL, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [star], [first]);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.current, CoherenceReason.evidence_current)
+        && q.len == 0
+        && report.summary.failed == 1;
+    return from_assertion(equals_bool(true, ok, 9803));
+}
+
+test exclusion_matrix_never_queues() -> (result: TestResult) {
+    let star: [byte; up_to 1024] = [42];
+    let first: [byte; up_to 1024] = [97];
+    let missing: [byte; up_to 1024] = [109];
+    let item0: CoherenceObligation = row(1, 3, true, contracts.EvidenceVerdict.PASS, true,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [star], [first]);
+    let item1: CoherenceObligation = row(2, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.retired, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [star], [first]);
+    let item2: CoherenceObligation = row(3, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.external_integration, false,
+        false, 0, true, false, [star], [first]);
+    let item3: CoherenceObligation = row(4, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, false, false, [star], [first]);
+    let item4: CoherenceObligation = row(5, 3, true, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [missing], [first]);
+    let item5: CoherenceObligation = row(6, 3, true, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, true, [star], [first]);
+    let report: CoherenceResult = evaluate([item0, item1, item2, item3, item4, item5], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 6 && q.len == 0
+        && decision(v[0], contracts.ObligationStatus.contradictory, CoherenceReason.evidence_conflict)
+        && decision(v[1], contracts.ObligationStatus.not_selected, CoherenceReason.lifecycle_excluded)
+        && decision(v[2], contracts.ObligationStatus.not_selected, CoherenceReason.executor_not_runnable)
+        && decision(v[3], contracts.ObligationStatus.escalation_required, CoherenceReason.provider_unavailable)
+        && decision(v[4], contracts.ObligationStatus.selection_unresolved, CoherenceReason.selection_unresolved)
+        && decision(v[5], contracts.ObligationStatus.selection_unresolved, CoherenceReason.selection_unresolved);
+    return from_assertion(equals_bool(true, ok, 9804));
+}
+
+test bound_external_evidence_satisfies_external_obligation() -> (result: TestResult) {
+    let star: [byte; up_to 1024] = [42];
+    let first: [byte; up_to 1024] = [97];
+    let item0: CoherenceObligation = row(1, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.external_integration, false,
+        true, 1, true, false, [star], [first]);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.current, CoherenceReason.evidence_current)
+        && q.len == 0
+        && v[0].verdict_known
+        && outcome(v[0].verdict) == outcome(contracts.EvidenceVerdict.PASS)
+        && policy.bytes128_equal(v[0].evidence_id, [13]);
+    return from_assertion(equals_bool(true, ok, 9805));
+}
+
+test external_fail_is_current_knowledge() -> (result: TestResult) {
+    let star: [byte; up_to 1024] = [42];
+    let first: [byte; up_to 1024] = [97];
+    let item0: CoherenceObligation = row(1, 3, false, contracts.EvidenceVerdict.FAIL, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.external_integration, false,
+        true, 1, true, false, [star], [first]);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.current, CoherenceReason.evidence_current)
+        && q.len == 0
+        && outcome(v[0].verdict) == outcome(contracts.EvidenceVerdict.FAIL)
+        && report.summary.failed == 1;
+    return from_assertion(equals_bool(true, ok, 9806));
+}
+
+test misbound_external_evidence_never_satisfies() -> (result: TestResult) {
+    let star: [byte; up_to 1024] = [42];
+    let first: [byte; up_to 1024] = [97];
+    let item0: CoherenceObligation = row(1, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.external_integration, false,
+        true, 2, true, false, [star], [first]);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.not_selected, CoherenceReason.executor_not_runnable)
+        && q.len == 0;
+    return from_assertion(equals_bool(true, ok, 9807));
+}
+
+test execution_budget_defers_overflow() -> (result: TestResult) {
+    let star: [byte; up_to 1024] = [42];
+    let first: [byte; up_to 1024] = [97];
+    let item0: CoherenceObligation = row(1, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [star], [first]);
+    let item1: CoherenceObligation = row(2, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [star], [first]);
+    let item2: CoherenceObligation = row(3, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [star], [first]);
+    let report: CoherenceResult = evaluate([item0, item1, item2], 2);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 3 && q.len == 2
+        && policy.bytes1024_equal(q[0], [1])
+        && policy.bytes1024_equal(q[1], [2])
+        && report.summary.queued == 2
+        && report.summary.deferred == 1
+        && !v[0].deferred
+        && !v[1].deferred
+        && v[2].deferred;
+    return from_assertion(equals_bool(true, ok, 9808));
+}
+
+test exact_patterns_resolve_with_dedup() -> (result: TestResult) {
+    let first: [byte; up_to 1024] = [97];
+    let second: [byte; up_to 1024] = [98];
+    let third: [byte; up_to 1024] = [99];
+    let item0: CoherenceObligation = row(1, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [first, second, first], [first, second, third]);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.new_execution_required, CoherenceReason.no_evidence)
+        && v[0].unresolved_count == 0
+        && v[0].resolved_test_identities.len == 2
+        && policy.bytes1024_equal(v[0].resolved_test_identities[0], first)
+        && policy.bytes1024_equal(v[0].resolved_test_identities[1], second)
+        && q.len == 1
+        && policy.bytes1024_equal(q[0], [1]);
+    return from_assertion(equals_bool(true, ok, 9809));
+}
+
+test fresh_obligation_queues_without_recorded_inventory() -> (result: TestResult) {
+    let star: [byte; up_to 1024] = [42];
+    let first: [byte; up_to 1024] = [97];
+    let item0: CoherenceObligation = row(1, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [star], []);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.new_execution_required, CoherenceReason.no_evidence)
+        && v[0].resolved_test_identities.len == 0
+        && q.len == 1
+        && policy.bytes1024_equal(q[0], [1]);
+    return from_assertion(equals_bool(true, ok, 9810));
+}
+
+test fresh_obligation_queues_with_unresolved_pattern() -> (result: TestResult) {
+    let first: [byte; up_to 1024] = [97];
+    let missing: [byte; up_to 1024] = [109];
+    let item0: CoherenceObligation = row(1, 3, false, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [missing], []);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.new_execution_required, CoherenceReason.no_evidence)
+        && v[0].unresolved_count == 1
+        && q.len == 1
+        && policy.bytes1024_equal(q[0], [1]);
+    return from_assertion(equals_bool(true, ok, 9811));
+}
+
+test stale_unresolvable_selection_does_not_queue() -> (result: TestResult) {
+    let first: [byte; up_to 1024] = [97];
+    let missing: [byte; up_to 1024] = [109];
+    let item0: CoherenceObligation = row(1, 14, true, contracts.EvidenceVerdict.PASS, false,
+        contracts.ObligationLifecycle.permanent, contracts.ExecutorKind.native_first_class_test, true,
+        false, 0, true, false, [missing], [first]);
+    let report: CoherenceResult = evaluate([item0], 8);
+    let v: [ObligationCoherence; up_to 32] = report.verdicts;
+    let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
+    let ok: bool = v.len == 1 && decision(v[0], contracts.ObligationStatus.selection_unresolved, CoherenceReason.selection_unresolved)
+        && q.len == 0;
+    return from_assertion(equals_bool(true, ok, 9812));
+}

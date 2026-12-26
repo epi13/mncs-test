@@ -1,0 +1,26 @@
+{
+  "schema_version": "mncs.test-obligation-selection-request/1",
+  "plan_identity": "plan-adapter-probe",
+  "obligations": [
+    {
+      "identity": "obligation-new",
+      "status": "new_execution_required",
+      "requires_native_test": true,
+      "test_case_identities": [
+        "case-new"
+      ]
+    },
+    {
+      "identity": "obligation-current",
+      "status": "current",
+      "requires_native_test": true,
+      "test_case_identities": [
+        "case-current"
+      ]
+    }
+  ],
+  "available_test_identities": [
+    "case-new",
+    "case-current"
+  ]
+}

@@ -776,8 +776,10 @@ The module is invocable as the `test-verification-coherence` native
 application (`bin/mncs-test-coherence`, contract
 `mncs.test-verification-coherence/1`) and as the `evaluate_verification_coherence`
 transport in `tools/mncs_test.py`. `bin/mncs-test-provider` likewise
-exposes the native batch provider. All three adapters are transport
-only; no selection or reuse policy lives in shell or Python.
+exposes the native batch provider. The provider, selection, digest and both
+coherence commands are executable descriptors. The compiler checks arity,
+relative paths and distinct outputs before dispatching the corresponding
+MNCS application with its declared structured grants.
 
 ## Family verification
 

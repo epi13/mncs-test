@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.test-digest-request/1",
+  "max_failures": 8,
+  "result": {
+    "schema_version": "mncs.test-result/1",
+    "run_id": "1",
+    "scope": {
+      "module_name": "s",
+      "source": "s.mncs"
+    },
+    "execution": {
+      "backend": "vm",
+      "artifact_identity": "1"
+    },
+    "tests": []
+  }
+}

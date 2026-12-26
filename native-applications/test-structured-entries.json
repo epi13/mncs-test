@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.structured-entries",
+  "source": "../tests/structured_entries.mncs",
+  "module": "tests.structured_entries",
+  "entry_function": "run",
+  "profile": "0.19",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "compiler",
+    "results"
+  ],
+  "interface_identity": "8e0e30d8ac8ef7235707e167b3561c3d947c6effdf27951ab7097e176946bb5c"
+}

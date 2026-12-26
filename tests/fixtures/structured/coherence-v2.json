@@ -1,0 +1,5 @@
+{
+  "schema_version": "mncs.test-verification-coherence-request/2",
+  "max_executions": 8,
+  "obligations": []
+}

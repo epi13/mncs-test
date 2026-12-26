@@ -1,7 +1,13 @@
-#!/usr/bin/env bash
-set -euo pipefail
-descriptor=test-digest
-arity=2
-usage="REQUEST.json DIGEST.json"
-grants=(--grant-structured test_artifact)
-source "$(dirname "${BASH_SOURCE[0]}")/structured-app.bash"
+#!/usr/bin/env -S -- "${MNCS}" run-structured
+{
+  "schema_version": "mncs.structured-entry/1",
+  "descriptor": "../native-applications/test-digest.json",
+  "arguments": [
+    "REQUEST.json",
+    "DIGEST.json"
+  ],
+  "structured_grants": [
+    "test_artifact"
+  ],
+  "step_budget": 1048576
+}

@@ -1,7 +1,15 @@
-#!/usr/bin/env bash
-set -euo pipefail
-descriptor=test-provider
-arity=3
-usage="REQUEST.json RESULT.json CHECK.json"
-grants=(--grant-structured provider_artifact --grant-structured provider_digest)
-source "$(dirname "${BASH_SOURCE[0]}")/structured-app.bash"
+#!/usr/bin/env -S -- "${MNCS}" run-structured
+{
+  "schema_version": "mncs.structured-entry/1",
+  "descriptor": "../native-applications/test-provider.json",
+  "arguments": [
+    "REQUEST.json",
+    "RESULT.json",
+    "CHECK.json"
+  ],
+  "structured_grants": [
+    "provider_artifact",
+    "provider_digest"
+  ],
+  "step_budget": 1048576
+}
