@@ -21,7 +21,7 @@ by the generic structured projection boundary.
 
 The latest verification outcome is recorded in the current Commons
 observation for `MNCS-LANG-4F28CEEA0AD8`. Local pressure `MNCS-TEST-P-007`
-is resolved: `tests/test_provider_projection.py` proves cross-module receipt
+is resolved: `tests/provider_projection.mncs` proves cross-module receipt
 validation and visibility of a newly added TestCase without inventory source
 generation.
 

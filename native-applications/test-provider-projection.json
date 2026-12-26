@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.provider-projection",
+  "source": "../tests/provider_projection.mncs",
+  "module": "tests.provider_projection",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "df9aa20b182a115abe3ad9fcc363e87fa7fea9bb1f06f90750e7b8f2f082a2cb",
+  "libraries": ["../../mncs-stdlib/library", "../native"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results", "samples"]
+}

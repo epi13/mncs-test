@@ -1,0 +1,254 @@
+mncs 0.19;
+module tests.provider_projection;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.assertions;
+use mncs.test.provider_protocol.v1 as protocol;
+use mncs.test.provider as provider;
+use mncs.test.family_generation as family;
+
+record Declaration { name: [byte; up_to 128], test_case_identity: [byte; up_to 1024] }
+record Inventory { module: [byte; up_to 128], tests: [Declaration; up_to 16] }
+record InventoryReport { valid: bool, inventory: Inventory }
+record Binding {
+    test_case_identity: [byte; up_to 1024], declaration_identity: [byte; up_to 1024],
+    callable_identity: [byte; up_to 1024], signature_identity: [byte; up_to 128]
+}
+record Table { artifact_identity: [byte; up_to 1024], callable_bindings: [Binding; up_to 16] }
+record Execution { artifact_identity: [byte; up_to 1024], compiler_callable_bindings: Table }
+record Passed {
+    verdict: [byte; up_to 32], verdict_code: u64, failure_kind_code: u64, failure_code: u64,
+    assertions: u64, failures: u64, expected: i64, actual: i64, assertion_code: u64
+}
+record Observation { callable_invocation: protocol.TestCallableEntry, native_result: Passed }
+record Report { execution: Execution, tests: [Observation; up_to 4] }
+record Admitted { interface_identity: [byte; up_to 64], revision_identity: [byte; up_to 64] }
+record Batch {
+    schema_version: [byte; up_to 64],
+    compiler_callable_bindings: [protocol.TestCallableEntry; up_to 64],
+    selected_test_identities: [[byte; up_to 1024]; up_to 8],
+    selected_test_executions: [protocol.ProviderTestExecution; up_to 8],
+    selection_count: u64, interface_identity: [byte; 32], provider_revision_identity: [byte; 32]
+}
+
+fn request(context: ApplicationContext, args: [[byte; up_to 1024]; up_to 256]) -> (result: ProcessRequest) {
+    let limits: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    let env: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,76,73,66,82,65,82,89,95,80,65,84,72], value: [110,97,116,105,118,101,58,46,46,47,109,110,99,115,45,115,116,100,108,105,98,47,108,105,98,114,97,114,121] };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: args, argv_count: args.len, environment: [env], environment_count: 1,
+        resources: limits, stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 131072, stderr_limit: 4096, deadline_ms: 300000
+    };
+}
+fn complete(obs: ProcessCapture) -> (result: bool) {
+    return obs.has_exit_code && !obs.timed_out && !obs.stdout_truncated && !obs.stderr_truncated;
+}
+
+fn find(inv: Inventory, name: [byte; up_to 128]) -> (result: [byte; up_to 1024]) {
+    iterate i over inv.tests carrying id: [byte; up_to 1024] = [] {
+        if seq.equals_byte_view(inv.tests[i].name, name) { return inv.tests[i].test_case_identity; }
+        next id = id;
+    }
+    return id;
+}
+
+// Inventory and execute by the exact compiler identities, including the
+// declaration generated after the controller and provider were compiled.
+fn execute(context: ApplicationContext, source: [byte; up_to 1024], expected: [byte; up_to 128],
+    name: [byte; up_to 128], second: [byte; up_to 128], path: [byte; up_to 1024]) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    let inventory: ProcessCapture = process_run(request(context, [[116,101,115,116,45,105,110,118,101,110,116,111,114,121], source]));
+    if !complete(inventory) || inventory.exit_code != 0 { return false; }
+    let doc: InventoryReport = structured_decode(inventory.stdout, []);
+    if !doc.valid || !seq.equals_byte_view(doc.inventory.module, expected) { return false; }
+    let first: [byte; up_to 1024] = find(doc.inventory, name);
+    let other: [byte; up_to 1024] = find(doc.inventory, second);
+    if first.len == 0 || (second.len > 0 && other.len == 0) { return false; }
+    let args: [[byte; up_to 1024]; 16] = [
+        [116,101,115,116], source, [45,45,108,105,98,114,97,114,121], [110,97,116,105,118,101], [45,45,108,105,98,114,97,114,121], [46,46,47,109,110,99,115,45,115,116,100,108,105,98,47,108,105,98,114,97,114,121],
+        [45,45,97,114,116,105,102,97,99,116,115], [46,109,110,99,115,47,112,114,111,118,105,100,101,114,45,97,114,116,105,102,97,99,116,115], [45,45,102,111,114,109,97,116], [116,101,120,116], [45,45,114,101,115,117,108,116], path,
+        [45,45,116,101,115,116,45,105,100,101,110,116,105,116,121], first, [45,45,116,101,115,116,45,105,100,101,110,116,105,116,121], other
+    ];
+    let count: u64 = select(second.len > 0, 16, 14);
+    let ran: ProcessCapture = process_run(request(context, args[0..count]));
+    if !complete(ran) || ran.exit_code != 0 { return false; }
+    let report: Report = structured_read(path, [109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,47,49]);
+    let table: Table = report.execution.compiler_callable_bindings;
+    if table.artifact_identity.len == 0 || table.artifact_identity != report.execution.artifact_identity
+        || report.tests.len != select(second.len > 0, 2, 1) { return false; }
+    iterate i over report.tests carrying valid: bool = true {
+        let test: Observation = report.tests[i];
+        let value: Passed = test.native_result;
+        let id: [byte; up_to 1024] = test.callable_invocation.test_case_identity;
+        next valid = valid && test.callable_invocation.artifact_identity == table.artifact_identity
+            && ((i == 0 && id == first) || (i == 1 && id == other))
+            && seq.equals_byte_view(value.verdict, [80,65,83,83]) && value.verdict_code == 0
+            && value.failure_kind_code == 0 && value.failure_code == 0 && value.failures == 0;
+    }
+    return valid;
+}
+
+fn observation(item: Observation) -> (result: protocol.ProviderTestExecution) {
+    let ref: protocol.TestCallableEntry = item.callable_invocation;
+    let value: Passed = item.native_result;
+    return protocol.ProviderTestExecution {
+        test_case_identity: ref.test_case_identity, declaration_identity: ref.declaration_identity,
+        callable_identity: ref.callable_identity, signature_identity: ref.signature_identity,
+        artifact_identity: ref.artifact_identity, execution_status: protocol.CallableExecutionStatus.RETURNED,
+        native_result: TestResult {
+            verdict: Verdict.PASS, failure_kind: FailureKind.NoFailure,
+            verdict_code: value.verdict_code, failure_code: value.failure_code, assertions: value.assertions,
+            failures: value.failures, expected: value.expected, actual: value.actual, assertion_code: value.assertion_code
+        }
+    };
+}
+
+fn entry(table: Table, row: Binding) -> (result: protocol.TestCallableEntry) {
+    return protocol.TestCallableEntry {
+        artifact_identity: table.artifact_identity, test_case_identity: row.test_case_identity,
+        declaration_identity: row.declaration_identity, callable_identity: row.callable_identity,
+        signature_identity: row.signature_identity
+    };
+}
+
+fn passed(verdict: Verdict) -> (result: bool) {
+    return match verdict { PASS => true, FAIL => false, SKIP => false, UNSUPPORTED => false };
+}
+
+fn check(context: ApplicationContext, batch: Batch, stale: bool) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+{
+    let input: [byte; up_to 1024] = [46,109,110,99,115,47,112,114,111,118,105,100,101,114,45,114,101,113,117,101,115,116,46,106,115,111,110];
+    let output: [byte; up_to 1024] = [46,109,110,99,115,47,112,114,111,118,105,100,101,114,45,114,101,115,117,108,116,46,106,115,111,110];
+    let check_path: [byte; up_to 1024] = [46,109,110,99,115,47,112,114,111,118,105,100,101,114,45,99,104,101,99,107,46,106,115,111,110];
+    let published: u64 = structured_write(input, protocol.provider_request_schema(), batch);
+    if published == 0 { return false; }
+    let ran: ProcessCapture = process_run(request(context, [
+        [114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,112,114,111,118,105,100,101,114,46,106,115,111,110], [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [112,114,111,118,105,100,101,114,95,97,114,116,105,102,97,99,116],
+        [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [112,114,111,118,105,100,101,114,95,100,105,103,101,115,116], [45,45], input, output, check_path
+    ]));
+    if !complete(ran) || ran.exit_code != 0 { return false; }
+    let report: protocol.ProviderTestResult = structured_read(output, protocol.provider_result_schema());
+    let evidence: protocol.ProviderCheckResult = structured_read(check_path, protocol.provider_check_schema());
+    if report.result_identity == evidence.result_identity || report.result_identity != evidence.test_result_identity
+        || report.compiler_callable_bindings_identity != evidence.compiler_callable_bindings_identity
+        || report.compiler_callable_bindings_identity == [0; 32] { return false; }
+    if stale {
+        return match report.native_result.verdict {
+            UNSUPPORTED => report.native_result.verdict_code == 3 && report.native_result.failure_code == 9001,
+            PASS => false, FAIL => false, SKIP => false
+        };
+    }
+    if !passed(report.native_result.verdict) || !passed(evidence.verdict) { return false; }
+    if report.native_result.verdict_code != 0 || report.selected_test_identities.len != 4 { return false; }
+    iterate i over report.selected_test_identities carrying ordered: bool = true {
+        next ordered = ordered && report.selected_test_identities[i] == batch.selected_test_identities[i];
+    }
+    return ordered;
+}
+
+fn stale_interface(obs: ProcessCapture) -> (result: bool) {
+    if !complete(obs) || obs.exit_code != 3 || obs.stderr.len == 0 { return false; }
+    let message: [byte; up_to 4096] = obs.stderr[0];
+    let term: [byte; up_to 4096] = [115,116,97,108,101,95,105,110,116,101,114,102,97,99,101];
+    iterate i over message carrying found: bool = false {
+        if i + term.len <= message.len {
+            if message[i..i + term.len] == term { return true; }
+        }
+        next found = found;
+    }
+    return found;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler capability results capability samples
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+    effect fs_write authorized_by samples
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let descriptor: Admitted = structured_read([110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,112,114,111,118,105,100,101,114,45,97,100,109,105,116,116,101,100,46,106,115,111,110], [109,110,99,115,46,112,114,111,118,105,100,101,114,45,100,101,115,99,114,105,112,116,111,114,47,49]);
+    if descriptor.interface_identity != family.hex(provider.interface_identity())
+        || descriptor.revision_identity != family.hex(provider.revision_identity()) {
+        return app.failure([112,114,111,118,105,100,101,114,32,100,101,115,99,114,105,112,116,111,114,32,100,105,118,101,114,103,101,110,99,101], 1);
+    }
+    let a: [byte; up_to 1024] = [46,109,110,99,115,47,112,114,111,118,105,100,101,114,45,115,101,108,102,46,106,115,111,110];
+    let b: [byte; up_to 1024] = [46,109,110,99,115,47,112,114,111,118,105,100,101,114,45,99,114,111,115,115,46,106,115,111,110];
+    let c: [byte; up_to 1024] = [46,109,110,99,115,47,112,114,111,118,105,100,101,114,45,108,97,116,101,46,106,115,111,110];
+    if !execute(context, [116,101,115,116,115,47,115,101,108,102,95,115,117,105,116,101,46,109,110,99,115], [116,101,115,116,115,46,115,101,108,102,95,115,117,105,116,101], [97,114,105,116,104,109,101,116,105,99], [98,111,111,108,101,97,110], a) {
+        return app.failure([115,101,108,102,32,115,117,105,116,101,32,105,100,101,110,116,105,116,105,101,115], 1);
+    }
+    if !execute(context, [116,101,115,116,115,47,112,114,111,118,105,100,101,114,95,99,114,111,115,115,95,109,111,100,117,108,101,46,109,110,99,115], [116,101,115,116,115,46,112,114,111,118,105,100,101,114,95,99,114,111,115,115,95,109,111,100,117,108,101], [115,101,112,97,114,97,116,101,95,109,111,100,117,108,101,95,105,100,101,110,116,105,116,121], [], b) {
+        return app.failure([99,114,111,115,115,32,109,111,100,117,108,101,32,105,100,101,110,116,105,116,121], 1);
+    }
+    let filename: [byte; up_to 64] = [112,114,111,118,105,100,101,114,95,112,114,111,106,101,99,116,105,111,110,95,108,97,116,101,46,109,110,99,115];
+    let contents: [byte; up_to 1024] = [109,110,99,115,32,48,46,49,56,59,10,109,111,100,117,108,101,32,116,101,115,116,115,46,112,114,111,118,105,100,101,114,95,112,114,111,106,101,99,116,105,111,110,95,108,97,116,101,59,10,117,115,101,32,109,110,99,115,46,116,101,115,116,46,97,115,115,101,114,116,105,111,110,115,59,10,117,115,101,32,109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,59,10,116,101,115,116,32,97,100,100,101,100,95,97,102,116,101,114,95,112,114,111,118,105,100,101,114,95,115,111,117,114,99,101,40,41,32,45,62,32,40,114,101,115,117,108,116,58,32,84,101,115,116,82,101,115,117,108,116,41,32,123,10,32,32,32,32,114,101,116,117,114,110,32,102,114,111,109,95,97,115,115,101,114,116,105,111,110,40,101,113,117,97,108,115,95,105,54,52,40,57,44,32,52,32,43,37,32,53,44,32,57,49,48,49,41,41,59,10,125,10];
+    // The granted filesystem accepts one 64-byte mutation per effect.
+    let index: u64 = fs_create_file(filename, contents[0..64]);
+    iterate i up_to 16 carrying offset: u64 = 64 {
+        let end: u64 = select(offset + 64 < contents.len, offset + 64, contents.len);
+        let chunk: [byte; up_to 1024] = contents[offset..end];
+        if chunk.len > 0 {
+            let count: u64 = fs_append_bytes_at(index, chunk);
+            if count != chunk.len { return app.failure([115,104,111,114,116,32,115,111,117,114,99,101,32,119,114,105,116,101], 1); }
+        }
+        next offset = end;
+    }
+    let accepted: bool = execute(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,112,114,111,118,105,100,101,114,45,119,111,114,107,47,112,114,111,118,105,100,101,114,95,112,114,111,106,101,99,116,105,111,110,95,108,97,116,101,46,109,110,99,115],
+        [116,101,115,116,115,46,112,114,111,118,105,100,101,114,95,112,114,111,106,101,99,116,105,111,110,95,108,97,116,101], [97,100,100,101,100,95,97,102,116,101,114,95,112,114,111,118,105,100,101,114,95,115,111,117,114,99,101], [], c);
+    let removed: u64 = fs_delete_at(index);
+    if !accepted || removed != 0 { return app.failure([108,97,116,101,32,100,101,99,108,97,114,97,116,105,111,110], 1); }
+
+    let first: Report = structured_read(a, [109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,47,49]);
+    let cross: Report = structured_read(b, [109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,47,49]);
+    let late: Report = structured_read(c, [109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,47,49]);
+    let tables: [Table; 3] = [first.execution.compiler_callable_bindings,
+        cross.execution.compiler_callable_bindings, late.execution.compiler_callable_bindings];
+    let seed: protocol.TestCallableEntry = first.tests[0].callable_invocation;
+    iterate i over tables carrying rows: [protocol.TestCallableEntry; 64] = [seed; 64] {
+        let table: Table = tables[i];
+        let offset: u64 = select(i == 0, 0, tables[0].callable_bindings.len)
+            + select(i == 2, tables[1].callable_bindings.len, 0);
+        iterate j over table.callable_bindings carrying added: [protocol.TestCallableEntry; 64] = rows {
+            next added = replace(added, offset + j, entry(table, table.callable_bindings[j]));
+        }
+        next rows = added;
+    }
+    let n: u64 = tables[0].callable_bindings.len + tables[1].callable_bindings.len + tables[2].callable_bindings.len;
+    let observed: [protocol.ProviderTestExecution; 4] = [observation(first.tests[0]), observation(first.tests[1]),
+        observation(cross.tests[0]), observation(late.tests[0])];
+    let batch: Batch = Batch {
+        schema_version: protocol.provider_request_schema(), compiler_callable_bindings: rows[0..n],
+        selected_test_identities: [observed[0].test_case_identity, observed[1].test_case_identity,
+            observed[2].test_case_identity, observed[3].test_case_identity],
+        selected_test_executions: observed, selection_count: 4, interface_identity: provider.interface_identity(),
+        provider_revision_identity: provider.revision_identity()
+    };
+    if !check(context, batch, false) { return app.failure([112,114,111,118,105,100,101,114,32,112,114,111,106,101,99,116,105,111,110], 1); }
+    let wrong: protocol.ProviderTestExecution = protocol.ProviderTestExecution {
+        ..observed[0], artifact_identity: observed[2].artifact_identity
+    };
+    let mutated: [protocol.ProviderTestExecution; 4] = replace(observed, 0, wrong);
+    if !check(context, Batch { ..batch, selected_test_executions: mutated }, true) {
+        return app.failure([102,111,114,101,105,103,110,32,97,114,116,105,102,97,99,116,32,97,99,99,101,112,116,101,100], 1);
+    }
+    let refused: ProcessCapture = process_run(request(context, [
+        [114,117,110,45,97,112,112], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,112,114,111,118,105,100,101,114,45,115,116,97,108,101,46,106,115,111,110], [45,45,110,111,45,99,97,99,104,101], [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [112,114,111,118,105,100,101,114,95,97,114,116,105,102,97,99,116],
+        [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [112,114,111,118,105,100,101,114,95,100,105,103,101,115,116], [45,45]
+    ]));
+    if !stale_interface(refused) {
+        return app.failure([115,116,97,108,101,32,100,101,115,99,114,105,112,116,111,114,32,97,99,99,101,112,116,101,100], 1);
+    }
+    return app.success([112,114,111,118,105,100,101,114,32,98,105,110,100,105,110,103,115,44,32,108,97,116,101,32,100,101,99,108,97,114,97,116,105,111,110,32,97,110,100,32,115,116,97,108,101,32,101,118,105,100,101,110,99,101,32,99,104,101,99,107,101,100]);
+}
