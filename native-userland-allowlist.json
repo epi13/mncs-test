@@ -12,11 +12,6 @@
       "path": "bin/mncs-test-compat",
       "class": "external_adapter",
       "reason": "Explicitly named migration path for consumers that still require the legacy manifest/CLI contract."
-    },
-    {
-      "path": "tools/family_contract.py",
-      "class": "packaging_bootstrap",
-      "reason": "Generates external family metadata; it is not invoked by the native test execution path."
     }
   ]
 }

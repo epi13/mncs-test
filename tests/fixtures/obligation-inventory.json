@@ -1,0 +1,112 @@
+{
+  "schema_version": "mncs.test.obligation-inventory/1",
+  "repository": "sample",
+  "vocab": {
+    "statuses": [
+      "required",
+      "current",
+      "new_execution_required",
+      "stale",
+      "contradictory",
+      "selection_unresolved",
+      "escalation_required",
+      "not_selected"
+    ],
+    "guarantee_domains": [
+      "semantic",
+      "parser_front_end",
+      "type_system",
+      "compiler",
+      "runtime",
+      "backend_portability",
+      "integration",
+      "family_contract"
+    ],
+    "lifecycles": [
+      "permanent",
+      "transitional",
+      "scheduled",
+      "reference_only",
+      "retired"
+    ],
+    "evidence_roles": [
+      "canonical_regression",
+      "conformance",
+      "differential_oracle",
+      "migration_parity",
+      "pressure_reproducer",
+      "historical_reference"
+    ]
+  },
+  "plan": {
+    "schema_version": "mncs-family.verification-obligation-inventory/v1",
+    "repository": "sample",
+    "revision": 1,
+    "obligations": [
+      {
+        "identity": "check",
+        "scope": "repository_canonical",
+        "guarantee_domain": "integration",
+        "lifecycle": "permanent",
+        "evidence_role": "conformance",
+        "executor": {
+          "provider": "mncs-test",
+          "kind": "native_first_class_test",
+          "entrypoint": "mncs test",
+          "argv": [
+            "check",
+            "check"
+          ],
+          "timeout_seconds": 300,
+          "host_grants": [
+            {
+              "test_case_identity": "test",
+              "grants": [
+                {
+                  "capability": "read",
+                  "bytes": [
+                    0,
+                    128,
+                    255
+                  ]
+                },
+                {
+                  "capability": "write",
+                  "locator": "path"
+                }
+              ]
+            }
+          ]
+        },
+        "subjects": [
+          "test"
+        ],
+        "invalidation_dependencies": [
+          "test.mncs"
+        ],
+        "evidence_identity": {
+          "subject_fields": [
+            "subject"
+          ],
+          "definition_fields": [
+            "definition"
+          ],
+          "execution_fields": [
+            "result"
+          ]
+        },
+        "backend_requirements": {
+          "runtimes": null,
+          "backends": [
+            "vm"
+          ]
+        },
+        "retirement": {
+          "trigger": "v2",
+          "retain_as": "delete",
+          "replacement": null
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.obligation-inventory",
+  "source": "../native/mncs/test/obligation_inventory.mncs",
+  "module": "mncs.test.obligation_inventory",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "3726acff713fb4728ab83be695cb4af64f48de3a16f8e83e77ecde42a85977bc",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

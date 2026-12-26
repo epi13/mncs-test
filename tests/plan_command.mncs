@@ -1,0 +1,49 @@
+mncs 0.19;
+module tests.plan_command;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use tests.manifest_input_integration as transport;
+
+record Plan { plan_id: [byte; up_to 64] }
+record Selection {
+    level: [byte; up_to 128], selected_count: u64,
+    selected_test_identities: [[byte; up_to 1024]; up_to 1]
+}
+record Summary { total: u64 }
+record Result { selection: Selection, summary: Summary }
+record Presence { kind: [byte; up_to 16] }
+record Check { selection: Plan, test_result: Presence }
+record Criteria { selected_test_identities: [[byte; up_to 1024]; up_to 1] }
+record Expected { plan_id: [byte; up_to 64], selection: Criteria }
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability runner
+    capability results
+    effect structured_read authorized_by results
+    effect process_run authorized_by runner
+{
+    if context.argv_count != 2 || context.environment_count != 2 { return app.failure([114,117,110,110,101,114,44,32,99,111,109,112,105,108,101,114,44,32,80,65,84,72,32,97,110,100,32,88,68,71,95,82,85,78,84,73,77,69,95,68,73,82,32,114,101,113,117,105,114,101,100], 2); }
+    let path: [byte; up_to 1024] = [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,108,105,118,101,45,118,101,114,105,102,105,99,97,116,105,111,110,45,112,108,97,110,46,106,115,111,110];
+    let result_path: [byte; up_to 1024] = [46,109,110,99,115,47,112,108,97,110,45,114,101,115,117,108,116,46,106,115,111,110];
+    let check_path: [byte; up_to 1024] = [46,109,110,99,115,47,112,108,97,110,45,99,104,101,99,107,46,106,115,111,110];
+    let base: ProcessRequest = transport.request(context, [
+        [114,117,110],[45,45,109,97,110,105,102,101,115,116],[109,110,99,115,45,116,101,115,116,46,116,111,109,108],[45,45,109,110,99,115],context.argv[1],
+        [45,45,108,105,98,114,97,114,121],[46,46,47,109,110,99,115,45,115,116,100,108,105,98,47,108,105,98,114,97,114,121],[45,45,101,109,98,101,100,45,108,105,98,114,97,114,121],[46,46,47,109,110,99,115,45,108,97,110,103,117,97,103,101,47,116,97,114,103,101,116,47,114,101,108,101,97,115,101,47,108,105,98,109,110,99,115,95,101,109,98,101,100,46,115,111],
+        [45,45,118,101,114,105,102,105,99,97,116,105,111,110,45,112,108,97,110],path,[45,45,114,101,115,117,108,116],result_path,[45,45,99,104,101,99,107,45,114,101,115,117,108,116],check_path,
+        [45,45,97,114,116,105,102,97,99,116,115],[46,109,110,99,115,47,112,108,97,110,45,97,114,116,105,102,97,99,116,115],[45,45,102,111,114,109,97,116],[116,101,120,116]
+    ]);
+    let search: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [80,65,84,72], value: context.environment[0].value };
+    let runtime: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [88,68,71,95,82,85,78,84,73,77,69,95,68,73,82], value: context.environment[1].value };
+    let obs: ProcessCapture = process_run(ProcessRequest { ..base, environment: [search,runtime], environment_count: 2, deadline_ms: 300000 });
+    if !transport.complete(obs) || obs.exit_code != 0 { return app.failure([118,101,114,105,102,105,99,97,116,105,111,110,32,112,108,97,110,32,99,111,109,109,97,110,100,32,102,97,105,108,101,100], 1); }
+    let expected: Expected = structured_read(path, [109,110,99,115,46,118,101,114,105,102,105,99,97,116,105,111,110,45,112,108,97,110,47,49]);
+    let result: Result = structured_read(result_path, [109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,47,49]);
+    let check: Check = structured_project(check_path, [109,110,99,115,46,99,104,101,99,107,45,114,101,115,117,108,116,47,49], [123,34,116,101,115,116,95,114,101,115,117,108,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,125]);
+    if result.selection.level != [99,104,97,110,103,101,100,95,105,116,101,109] || result.selection.selected_count != 1 || result.summary.total != 1
+        || result.selection.selected_test_identities.len != 1 || expected.selection.selected_test_identities.len != 1
+        || result.selection.selected_test_identities[0] != expected.selection.selected_test_identities[0]
+        || check.test_result.kind != [109,105,115,115,105,110,103] || check.selection.plan_id != expected.plan_id {
+        return app.failure([115,101,108,101,99,116,105,111,110,32,105,100,101,110,116,105,116,121,32,111,114,32,99,111,109,112,97,99,116,32,99,104,101,99,107,32,109,105,115,109,97,116,99,104], 1);
+    }
+    return app.success([101,120,97,99,116,32,112,108,97,110,32,115,101,108,101,99,116,105,111,110,32,97,110,100,32,99,111,109,112,97,99,116,32,99,104,101,99,107,32,112,97,115,115,101,100]);
+}

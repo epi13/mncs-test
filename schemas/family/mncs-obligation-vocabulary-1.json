@@ -1,0 +1,27 @@
+{
+  "guarantee_domains": [
+    "semantic",
+    "parser_front_end",
+    "type_system",
+    "compiler",
+    "runtime",
+    "backend_portability",
+    "integration",
+    "family_contract"
+  ],
+  "lifecycles": [
+    "permanent",
+    "transitional",
+    "scheduled",
+    "reference_only",
+    "retired"
+  ],
+  "evidence_roles": [
+    "canonical_regression",
+    "conformance",
+    "differential_oracle",
+    "migration_parity",
+    "pressure_reproducer",
+    "historical_reference"
+  ]
+}

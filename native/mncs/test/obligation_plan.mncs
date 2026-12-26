@@ -1,0 +1,227 @@
+mncs 0.19;
+module mncs.test.obligation_plan;
+use mncs.std.application.v1 as app;
+use mncs.test.verification_plan as check;
+use mncs.test.obligation_executor as executors;
+use mncs.test.identity_pages as ids;
+
+record Source { path: check.Field, sha256: check.Field }
+record Inventory { repository: check.Field, identity: check.Field, revision: u64 }
+record Impact { guarantee_domains: check.List, change_kinds: check.List, roots: check.List }
+record ImpactView { present: bool, value: Impact }
+record Module { path: check.Field, scope: check.Field, identity: check.Field, test_case_identities: check.List }
+record Flag { kind: [byte; up_to 16], text: [byte; up_to 16] }
+record Repository {
+    identity: check.Field, revision: check.Field, fingerprint: check.Field, inventory_identity: check.Field,
+    scope: check.Field, complete: Flag, compiler_test_inventories: [Module; up_to 1024],
+    required_obligation_identities: check.List, selected_obligation_identities: check.List,
+    missing_obligation_identities: check.List
+}
+record RepositoryView { present: bool, value: Repository }
+record Stop {
+    sufficient_to_stop: bool, required_obligation_identities: check.List,
+    new_execution_required: check.List, escalation_reasons: check.List, boundary: check.Field
+}
+record Excluded { identity: check.Field, reason: check.Field, lifecycle: check.Field }
+record Header {
+    schema_version: check.Field, obligation_plan_id: check.Field, verification_plan_id: check.Field,
+    impact_identity: check.Field, source: Source, inventory: Inventory, impact: ImpactView,
+    repository: RepositoryView, excluded: [Excluded; up_to 1024], stop: Stop
+}
+record Vocabulary {
+    statuses: [[byte; up_to 256]; up_to 128], lifecycles: [[byte; up_to 256]; up_to 128],
+    evidence_roles: [[byte; up_to 256]; up_to 128], guarantee_domains: [[byte; up_to 256]; up_to 128]
+}
+record Input { plan: Header, vocab: Vocabulary }
+record Obligation {
+    identity: check.Field, scope: check.Field, status: check.Field, lifecycle: check.Field,
+    guarantee_domain: check.Field, evidence_role: check.Field, reason: check.Field,
+    evidence_identities: check.List, test_case_identities: check.List,
+    subject_identity: check.Field, subject_fingerprint: check.Field, definition_identity: check.Field,
+    executor_identity: check.Field, verifier_identity: check.Field, invalidation_identity: check.Field
+}
+record Evidence {
+    obligation_identity: check.Field, evidence_identity: check.Field, status: check.Field,
+    repository_identity: check.Field, repository_revision: check.Field, repository_fingerprint: check.Field,
+    reason: check.Field, subject_identity: check.Field, subject_fingerprint: check.Field,
+    definition_identity: check.Field, executor_identity: check.Field, verifier_identity: check.Field,
+    invalidation_identity: check.Field
+}
+record Rows { obligations: [Obligation; up_to 1024], evidence: [Evidence; up_to 1024] }
+record Body { plan: Rows }
+record Kinds { impact: check.Field, repository: check.Field }
+record Shape { plan: Kinds }
+
+fn none(f: check.Field) -> (result: bool) { return check.absent(f) || f.kind == [110,117,108,108]; }
+fn optional(f: check.Field) -> (result: bool) { return none(f) || check.is_text(f); }
+fn optional_list(list: check.List) -> (result: bool) { return list.kind == [109,105,115,115,105,110,103] || check.valid(list); }
+fn member_set(a: check.List, b: check.List) -> (result: bool) {
+    if a.count != b.count { return false; }
+    iterate i over a.items carrying ok: bool = true {
+        next ok = ok && check.includes(b, a.items[i].text);
+    }
+    return ok;
+}
+fn closure(r: Repository) -> (result: bool) {
+    let required: check.List = r.required_obligation_identities;
+    let selected: check.List = r.selected_obligation_identities;
+    let missing: check.List = r.missing_obligation_identities;
+    if !check.is_text(r.identity) || !check.is_text(r.revision) || !check.is_text(r.fingerprint)
+        || !check.is_text(r.inventory_identity) || !check.known(r.scope, [[115,111,117,114,99,101,95,109,111,100,117,108,101],[114,101,112,111,115,105,116,111,114,121,95,99,97,110,111,110,105,99,97,108]])
+        || r.complete.kind != [98,111,111,108,101,97,110] || !check.valid(required) || !check.valid(selected) || !check.valid(missing) { return false; }
+    let complete: bool = r.complete.text == [116,114,117,101];
+    if complete && (missing.count != 0 || required.count != selected.count) { return false; }
+    iterate i over required.items carrying absent: u64 = 0 {
+        let id: [byte; up_to 4096] = required.items[i].text;
+        if complete && id != selected.items[i].text { return false; }
+        let found: bool = check.includes(selected, id);
+        if found == check.includes(missing, id) { return false; }
+        next absent = absent + select(found, 0, 1);
+    }
+    if absent != missing.count { return false; }
+    iterate j over r.compiler_test_inventories carrying ok: bool = true {
+        let m: Module = r.compiler_test_inventories[j];
+        next ok = ok && check.is_text(m.path) && check.is_text(m.identity)
+            && check.same(m.scope, [115,111,117,114,99,101,95,109,111,100,117,108,101]) && check.valid(m.test_case_identities);
+    }
+    return ok;
+}
+fn obligation(o: Obligation, v: Vocabulary) -> (result: bool) {
+    return check.is_text(o.identity) && check.is_text(o.reason) && check.known(o.status, v.statuses)
+        && check.known(o.lifecycle, v.lifecycles) && check.known(o.guarantee_domain, v.guarantee_domains)
+        && check.known(o.evidence_role, v.evidence_roles)
+        && (check.absent(o.scope) || check.known(o.scope, [[108,111,99,97,108],[99,111,110,115,117,109,101,114],[102,97,109,105,108,121],[114,101,112,111,115,105,116,111,114,121,95,99,97,110,111,110,105,99,97,108]]))
+        && optional_list(o.evidence_identities) && optional_list(o.test_case_identities)
+        && optional(o.subject_identity) && optional(o.subject_fingerprint) && optional(o.definition_identity)
+        && optional(o.executor_identity) && optional(o.verifier_identity) && optional(o.invalidation_identity);
+}
+fn evidence(e: Evidence) -> (result: bool) {
+    return check.is_text(e.evidence_identity) && check.known(e.status, [[80,65,83,83],[70,65,73,76],[85,78,75,78,79,87,78]])
+        && optional(e.obligation_identity) && optional(e.repository_identity) && optional(e.repository_revision)
+        && optional(e.repository_fingerprint) && optional(e.reason) && optional(e.subject_identity)
+        && optional(e.subject_fingerprint) && optional(e.definition_identity) && optional(e.executor_identity)
+        && optional(e.verifier_identity) && optional(e.invalidation_identity);
+}
+// A different revision may reuse evidence only through the same repository
+// fingerprint and all six matching semantic identities. Contradictions win.
+fn current(o: Obligation, r: Repository, rows: Rows) -> (result: bool) {
+    iterate i over rows.evidence carrying matched: bool = false {
+        let e: Evidence = rows.evidence[i];
+        let exact: bool = e.obligation_identity.text == o.identity.text
+            && e.repository_identity.text == r.identity.text && e.repository_fingerprint.text == r.fingerprint.text
+            && e.subject_identity.text == o.subject_identity.text && e.subject_fingerprint.text == o.subject_fingerprint.text
+            && e.definition_identity.text == o.definition_identity.text && e.executor_identity.text == o.executor_identity.text
+            && e.verifier_identity.text == o.verifier_identity.text && e.invalidation_identity.text == o.invalidation_identity.text;
+        if exact && !check.same(e.status, [80,65,83,83]) { return false; }
+        next matched = matched || exact;
+    }
+    return matched;
+}
+fn proof(p: Header, rows: Rows) -> (result: [byte; up_to 256]) {
+    let r: Repository = p.repository.value;
+    let stop: Stop = p.stop;
+    let canonical: bool = p.repository.present && check.same(r.scope, [114,101,112,111,115,105,116,111,114,121,95,99,97,110,111,110,105,99,97,108]);
+    if canonical && !member_set(r.required_obligation_identities, stop.required_obligation_identities) {
+        return [73,78,86,69,78,84,79,82,89,95,77,73,83,77,65,84,67,72,58,32,114,101,113,117,105,114,101,100,32,111,98,108,105,103,97,116,105,111,110,115];
+    }
+    if p.repository.present && stop.sufficient_to_stop && (!canonical || r.complete.text != [116,114,117,101]) {
+        return [80,82,79,79,70,95,66,79,85,78,68,65,82,89,95,73,78,86,65,76,73,68,58,32,105,110,99,111,109,112,108,101,116,101,32,114,101,112,111,115,105,116,111,114,121];
+    }
+    iterate i over rows.obligations carrying selected: u64 = 0 {
+        let o: Obligation = rows.obligations[i];
+        let repo: bool = check.same(o.scope, [114,101,112,111,115,105,116,111,114,121,95,99,97,110,111,110,105,99,97,108]);
+        if repo && !canonical && stop.sufficient_to_stop { return [80,82,79,79,70,95,66,79,85,78,68,65,82,89,95,73,78,86,65,76,73,68,58,32,110,111,32,114,101,112,111,115,105,116,111,114,121]; }
+        if canonical && repo != check.includes(r.selected_obligation_identities, o.identity.text) {
+            return [73,78,86,69,78,84,79,82,89,95,77,73,83,77,65,84,67,72,58,32,115,101,108,101,99,116,101,100,32,111,98,108,105,103,97,116,105,111,110,115];
+        }
+        if canonical && check.includes(stop.required_obligation_identities, o.identity.text) {
+            if !repo { return [73,78,86,69,78,84,79,82,89,95,77,73,83,77,65,84,67,72,58,32,108,111,99,97,108,32,111,98,108,105,103,97,116,105,111,110]; }
+            if check.same(o.status, [99,117,114,114,101,110,116]) {
+                if !current(o, r, rows) { return [69,86,73,68,69,78,67,69,95,83,84,65,76,69]; }
+            } else { if stop.sufficient_to_stop { return [80,82,79,79,70,95,66,79,85,78,68,65,82,89,95,73,78,86,65,76,73,68,58,32,101,118,105,100,101,110,99,101,32,114,101,113,117,105,114,101,100]; } }
+        }
+        next selected = selected + select(repo, 1, 0);
+    }
+    if canonical && selected != r.selected_obligation_identities.count { return [73,78,86,69,78,84,79,82,89,95,77,73,83,77,65,84,67,72,58,32,97,98,115,101,110,116,32,111,98,108,105,103,97,116,105,111,110]; }
+    return [];
+}
+fn validate(request: Input, rows: Rows, id: [byte; up_to 64]) -> (result: [byte; up_to 256]) {
+    let p: Header = request.plan;
+    let v: Vocabulary = request.vocab;
+    if !check.same(p.schema_version, [109,110,99,115,46,118,101,114,105,102,105,99,97,116,105,111,110,45,111,98,108,105,103,97,116,105,111,110,45,112,108,97,110,47,49]) { return [83,67,72,69,77,65,95,85,78,83,85,80,80,79,82,84,69,68]; }
+    if !check.same(p.obligation_plan_id, id) { return [73,68,69,78,84,73,84,89,95,77,73,83,77,65,84,67,72,58,32,111,98,108,105,103,97,116,105,111,110,95,112,108,97,110,95,105,100]; }
+    if !check.is_text(p.verification_plan_id) || !check.is_text(p.source.path) || !check.is_text(p.source.sha256)
+        || !check.is_text(p.impact_identity) || !check.is_text(p.inventory.repository)
+        || !check.is_text(p.inventory.identity) || p.inventory.revision == 0 { return [105,110,118,97,108,105,100,32,111,98,108,105,103,97,116,105,111,110,32,104,101,97,100,101,114]; }
+    let i: Impact = p.impact.value;
+    if !check.allowed(i.guarantee_domains, v.guarantee_domains, true) || !optional_list(i.change_kinds)
+        || !optional_list(i.roots) { return [105,110,118,97,108,105,100,32,105,109,112,97,99,116]; }
+    if p.repository.present && !closure(p.repository.value) { return [105,110,118,97,108,105,100,32,114,101,112,111,115,105,116,111,114,121,32,99,108,111,115,117,114,101]; }
+    if !check.valid(p.stop.required_obligation_identities) || !check.valid(p.stop.new_execution_required)
+        || !check.valid(p.stop.escalation_reasons) || !check.is_text(p.stop.boundary) { return [105,110,118,97,108,105,100,32,115,116,111,112,32,99,111,110,100,105,116,105,111,110]; }
+    iterate j over rows.obligations carrying checked: u64 = 0 {
+        let item: Obligation = rows.obligations[j];
+        if !obligation(item, v) { return [105,110,118,97,108,105,100,32,111,98,108,105,103,97,116,105,111,110]; }
+        iterate k over rows.obligations carrying unique: bool = true {
+            if k < j && rows.obligations[k].identity.text == item.identity.text { return [68,85,80,76,73,67,65,84,69,95,73,68,69,78,84,73,84,89]; }
+            next unique = true;
+        }
+        next checked = checked + 1;
+    }
+    iterate n over rows.evidence carrying accepted: bool = true {
+        if !evidence(rows.evidence[n]) { return [105,110,118,97,108,105,100,32,101,118,105,100,101,110,99,101]; }
+        next accepted = true;
+    }
+    iterate x over p.excluded carrying excluded_ok: bool = true {
+        let e: Excluded = p.excluded[x];
+        if !check.is_text(e.identity) || !check.is_text(e.reason) || !check.known(e.lifecycle, v.lifecycles) { return [105,110,118,97,108,105,100,32,101,120,99,108,117,100,101,100,32,111,98,108,105,103,97,116,105,111,110]; }
+        next excluded_ok = true;
+    }
+    return proof(p, rows);
+}
+fn read(path: [byte; up_to 1024]) -> (result: Input)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"plan.repository":{"object_view":true},"plan.impact":{"object_view":true},"plan.repository.value.compiler_test_inventories":{"if_missing":[]},"plan.excluded":[],"plan.evidence":{"if_missing":[]},"plan.schema_version":{"inspect":"value"},"plan.obligation_plan_id":{"inspect":"value"},"plan.verification_plan_id":{"inspect":"value"},"plan.impact_identity":{"inspect":"value"},"plan.source.path":{"inspect":"value"},"plan.source.sha256":{"inspect":"value"},"plan.inventory.repository":{"inspect":"value"},"plan.inventory.identity":{"inspect":"value"},"plan.stop.boundary":{"inspect":"value"},"plan.repository.value.identity":{"inspect":"value"},"plan.repository.value.revision":{"inspect":"value"},"plan.repository.value.fingerprint":{"inspect":"value"},"plan.repository.value.inventory_identity":{"inspect":"value"},"plan.repository.value.scope":{"inspect":"value"},"plan.repository.value.compiler_test_inventories.*.path":{"inspect":"value"},"plan.repository.value.compiler_test_inventories.*.scope":{"inspect":"value"},"plan.repository.value.compiler_test_inventories.*.identity":{"inspect":"value"},"plan.excluded.*.identity":{"inspect":"value"},"plan.excluded.*.reason":{"inspect":"value"},"plan.excluded.*.lifecycle":{"inspect":"value"},"plan.repository.value.complete":{"scalar":true},"plan.impact.value.guarantee_domains":{"inspect":"values"},"plan.impact.value.change_kinds":{"inspect":"values"},"plan.impact.value.roots":{"inspect":"values"},"plan.stop.required_obligation_identities":{"inspect":"values"},"plan.stop.new_execution_required":{"inspect":"values"},"plan.stop.escalation_reasons":{"inspect":"values"},"plan.repository.value.required_obligation_identities":{"inspect":"values"},"plan.repository.value.selected_obligation_identities":{"inspect":"values"},"plan.repository.value.missing_obligation_identities":{"inspect":"values"},"plan.repository.value.compiler_test_inventories.*.test_case_identities":{"inspect":"values"}}
+    return structured_project(path, [109,110,99,115,46,116,101,115,116,46,111,98,108,105,103,97,116,105,111,110,45,112,108,97,110,47,49], [123,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,34,58,123,34,111,98,106,101,99,116,95,118,105,101,119,34,58,116,114,117,101,125,44,34,112,108,97,110,46,105,109,112,97,99,116,34,58,123,34,111,98,106,101,99,116,95,118,105,101,119,34,58,116,114,117,101,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,99,111,109,112,105,108,101,114,95,116,101,115,116,95,105,110,118,101,110,116,111,114,105,101,115,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,112,108,97,110,46,101,120,99,108,117,100,101,100,34,58,91,93,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,112,108,97,110,46,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,95,112,108,97,110,95,105,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,118,101,114,105,102,105,99,97,116,105,111,110,95,112,108,97,110,95,105,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,115,111,117,114,99,101,46,112,97,116,104,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,115,111,117,114,99,101,46,115,104,97,50,53,54,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,110,118,101,110,116,111,114,121,46,114,101,112,111,115,105,116,111,114,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,110,118,101,110,116,111,114,121,46,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,115,116,111,112,46,98,111,117,110,100,97,114,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,114,101,118,105,115,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,105,110,118,101,110,116,111,114,121,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,115,99,111,112,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,99,111,109,112,105,108,101,114,95,116,101,115,116,95,105,110,118,101,110,116,111,114,105,101,115,46,42,46,112,97,116,104,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,99,111,109,112,105,108,101,114,95,116,101,115,116,95,105,110,118,101,110,116,111,114,105,101,115,46,42,46,115,99,111,112,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,99,111,109,112,105,108,101,114,95,116,101,115,116,95,105,110,118,101,110,116,111,114,105,101,115,46,42,46,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,120,99,108,117,100,101,100,46,42,46,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,120,99,108,117,100,101,100,46,42,46,114,101,97,115,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,120,99,108,117,100,101,100,46,42,46,108,105,102,101,99,121,99,108,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,99,111,109,112,108,101,116,101,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,118,97,108,117,101,46,103,117,97,114,97,110,116,101,101,95,100,111,109,97,105,110,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,118,97,108,117,101,46,99,104,97,110,103,101,95,107,105,110,100,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,118,97,108,117,101,46,114,111,111,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,115,116,111,112,46,114,101,113,117,105,114,101,100,95,111,98,108,105,103,97,116,105,111,110,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,115,116,111,112,46,110,101,119,95,101,120,101,99,117,116,105,111,110,95,114,101,113,117,105,114,101,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,115,116,111,112,46,101,115,99,97,108,97,116,105,111,110,95,114,101,97,115,111,110,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,114,101,113,117,105,114,101,100,95,111,98,108,105,103,97,116,105,111,110,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,115,101,108,101,99,116,101,100,95,111,98,108,105,103,97,116,105,111,110,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,109,105,115,115,105,110,103,95,111,98,108,105,103,97,116,105,111,110,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,46,118,97,108,117,101,46,99,111,109,112,105,108,101,114,95,116,101,115,116,95,105,110,118,101,110,116,111,114,105,101,115,46,42,46,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,125]);
+}
+fn rows(path: [byte; up_to 1024]) -> (result: Rows)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"plan.obligations.*.identity":{"inspect":"value"},"plan.obligations.*.scope":{"inspect":"value"},"plan.obligations.*.status":{"inspect":"value"},"plan.obligations.*.lifecycle":{"inspect":"value"},"plan.obligations.*.guarantee_domain":{"inspect":"value"},"plan.obligations.*.evidence_role":{"inspect":"value"},"plan.obligations.*.reason":{"inspect":"value"},"plan.obligations.*.subject_identity":{"inspect":"value"},"plan.obligations.*.subject_fingerprint":{"inspect":"value"},"plan.obligations.*.definition_identity":{"inspect":"value"},"plan.obligations.*.executor_identity":{"inspect":"value"},"plan.obligations.*.verifier_identity":{"inspect":"value"},"plan.obligations.*.invalidation_identity":{"inspect":"value"},"plan.obligations.*.evidence_identities":{"inspect":"values"},"plan.obligations.*.test_case_identities":{"inspect":"values"},"plan.evidence.*.obligation_identity":{"inspect":"value"},"plan.evidence.*.evidence_identity":{"inspect":"value"},"plan.evidence.*.status":{"inspect":"value"},"plan.evidence.*.repository_identity":{"inspect":"value"},"plan.evidence.*.repository_revision":{"inspect":"value"},"plan.evidence.*.repository_fingerprint":{"inspect":"value"},"plan.evidence.*.reason":{"inspect":"value"},"plan.evidence.*.subject_identity":{"inspect":"value"},"plan.evidence.*.subject_fingerprint":{"inspect":"value"},"plan.evidence.*.definition_identity":{"inspect":"value"},"plan.evidence.*.executor_identity":{"inspect":"value"},"plan.evidence.*.verifier_identity":{"inspect":"value"},"plan.evidence.*.invalidation_identity":{"inspect":"value"},"plan.evidence":{"if_missing":[]}}
+    let body: Body = structured_project(path, [109,110,99,115,46,116,101,115,116,46,111,98,108,105,103,97,116,105,111,110,45,112,108,97,110,47,49], [123,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,115,99,111,112,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,115,116,97,116,117,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,108,105,102,101,99,121,99,108,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,103,117,97,114,97,110,116,101,101,95,100,111,109,97,105,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,118,105,100,101,110,99,101,95,114,111,108,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,97,115,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,115,117,98,106,101,99,116,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,100,101,102,105,110,105,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,105,110,118,97,108,105,100,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,118,105,100,101,110,99,101,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,111,98,108,105,103,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,101,118,105,100,101,110,99,101,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,115,116,97,116,117,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,114,101,112,111,115,105,116,111,114,121,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,114,101,112,111,115,105,116,111,114,121,95,114,101,118,105,115,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,114,101,112,111,115,105,116,111,114,121,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,114,101,97,115,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,115,117,98,106,101,99,116,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,100,101,102,105,110,105,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,101,120,101,99,117,116,111,114,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,46,42,46,105,110,118,97,108,105,100,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,101,118,105,100,101,110,99,101,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,125]);
+    return body.plan;
+}
+fn inspect(path: [byte; up_to 1024]) -> (result: check.Report)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,111,98,108,105,103,97,116,105,111,110,45,112,108,97,110,45,114,101,115,117,108,116,47,49];
+    // {"plan.repository":{"inspect":"value"},"plan.impact":{"inspect":"value"}}
+    let types: Shape = structured_project(path, [109,110,99,115,46,116,101,115,116,46,111,98,108,105,103,97,116,105,111,110,45,112,108,97,110,47,49], [123,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,125]);
+    if (!none(types.plan.repository) && types.plan.repository.kind != [111,98,106,101,99,116])
+        || (!none(types.plan.impact) && types.plan.impact.kind != [111,98,106,101,99,116]) {
+        return check.Report { schema_version: schema, plan_id: [], error: [105,110,118,97,108,105,100,32,114,101,112,111,115,105,116,111,114,121,32,111,114,32,105,109,112,97,99,116] };
+    }
+    if !executors.accepts(path, [109,110,99,115,46,116,101,115,116,46,111,98,108,105,103,97,116,105,111,110,45,112,108,97,110,47,49], false) {
+        return check.Report { schema_version: schema, plan_id: [], error: [105,110,118,97,108,105,100,32,111,98,108,105,103,97,116,105,111,110,32,101,120,101,99,117,116,111,114] };
+    }
+    // {"plan":{"object_pages":{"omit":["obligation_plan_id"]}}}
+    let material: check.Material = structured_project(path, [109,110,99,115,46,116,101,115,116,46,111,98,108,105,103,97,116,105,111,110,45,112,108,97,110,47,49], [123,34,112,108,97,110,34,58,123,34,111,98,106,101,99,116,95,112,97,103,101,115,34,58,123,34,111,109,105,116,34,58,91,34,111,98,108,105,103,97,116,105,111,110,95,112,108,97,110,95,105,100,34,93,125,125,125]);
+    let id: [byte; up_to 64] = ids.hex(sha256_pages(material.plan));
+    return check.Report { schema_version: schema, plan_id: id, error: validate(read(path), rows(path), id) };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    let report: check.Report = inspect(context.argv[0]);
+    if structured_write(context.argv[1], report.schema_version, report) == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,111,98,108,105,103,97,116,105,111,110,32,118,97,108,105,100,97,116,105,111,110], 3); }
+    return app.success([]);
+}

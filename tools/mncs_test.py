@@ -26,11 +26,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from family_contract import (
-    validate_obligation_inventory,
-    validate_obligation_plan,
-    validate_plan,
-)
 from mncs_test_native import (
     EXECUTION_BATCH_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES,
     EXECUTION_ADJUDICATION_MAX_CASES,
@@ -3198,32 +3193,68 @@ def manifest_provenance(
     }
 
 
+def family_schema(name: str, **transport) -> dict[str, Any]:
+    """Read the configured schema or verify its bundled bytes before decoding."""
+    bundle = Path(__file__).resolve().parents[1] / "schemas/family"
+    configured = os.environ.get("MNCS_COMMONS_ROOT")
+    if configured:
+        path = Path(configured).expanduser().resolve() / "schemas" / name
+        if path.is_file() and path.resolve().parent != bundle:
+            return json.loads(path.read_bytes())
+    payload = (bundle / name).read_bytes()
+    pins = json.loads((bundle / "manifest.json").read_bytes())["schemas"]
+    if _artifact_digests([], payload=payload, **transport)[0] != pins[name]["sha256"]:
+        raise ManifestError(f"family contract digest mismatch: {name}")
+    return json.loads(payload)
+
+
+def obligation_contract(kind, document, *, mncs, cwd, environment, **fields):
+    """Transport schema vocabularies and the unmodified document to MNCS."""
+    transport = dict(mncs=mncs, cwd=cwd, environment=environment)
+    try:
+        schema = family_schema("mncs-verification-obligation-plan-1.schema.json", **transport)
+        definitions = schema["$defs"]
+        vocab = family_schema("mncs-obligation-vocabulary-1.json", **transport)
+        properties = schema["properties"]["obligations"]["items"].get("properties", {})
+        vocab["statuses"] = properties.get("status", definitions["selectedObligation"]["properties"]["status"])["enum"]
+        for key, definition in (("guarantee_domains", "guaranteeDomain"), ("lifecycles", "lifecycle"), ("evidence_roles", "evidenceRole")):
+            if definition in definitions:
+                vocab[key] = definitions[definition]["enum"]
+        request = dict(schema_version=f"mncs.test.{kind}/1", plan=document, vocab=vocab, **fields)
+        return run_native_app(
+            f"test-{kind}.json", request, request_schema=request["schema_version"],
+            result_schema=f"mncs.test.{kind}-result/1", step_budget=128_000_000, **transport,
+        )
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError) as error:
+        raise ManifestError(f"cannot verify {kind}: {error}") from error
+
+
 def load_verification_plan(
-    path: Path,
-    *,
-    source_path: Path,
-    source_text: str,
+    path: Path, *, source_path: Path | None, mncs: str, cwd: Path, environment: dict[str, str],
 ) -> dict[str, Any]:
-    """Load and bind one Ravel-produced minimum-sufficient-proof plan.
-
-    The runner validates the transport shape and exact source binding, then
-    selects compiler-inventory identities. It does not reinterpret the
-    compiler graph or invent a second impact algorithm.
-    """
-
+    """Resolve file bindings and transport the plan and pinned schema to MNCS."""
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise ManifestError(f"cannot read verification plan {path}: {error}") from error
-    try:
-        value = validate_plan(value, source_path=source_path, plan_path=path)
-    except (RuntimeError, ValueError) as error:
-        raise ManifestError(str(error)) from error
-    current_sha256 = sha256_file(source_path)
-    reasons = value["selection"]["escalation_reasons"]
-    value["_source_path"] = str(source_path.resolve())
-    value["_source_sha256"] = current_sha256
-    value["_escalation_reasons"] = sorted(set(reasons))
+        declared = (path.parent / value["source"]["path"]).resolve(strict=True)
+        source = source_path.resolve(strict=True) if source_path is not None else declared
+        digest, plan_digest = _artifact_digests([source, path], mncs=mncs, cwd=cwd, environment=environment)
+        schema = family_schema("mncs-verification-plan-1.schema.json", mncs=mncs, cwd=cwd, environment=environment)
+        request = {
+            "schema_version": "mncs.test.verification-plan/1",
+            "plan": value, "source_digest": digest, "same_path": declared == source,
+            "definitions": schema["$defs"],
+        }
+        result = run_native_app(
+            "test-verification-plan.json", request, request_schema=request["schema_version"],
+            result_schema="mncs.test.verification-plan-result/1", mncs=mncs, cwd=cwd,
+            environment=environment, step_budget=128_000_000,
+        )
+    except (OSError, KeyError, TypeError, RuntimeError, ValueError, NativeTransportError) as error:
+        raise ManifestError(f"cannot verify plan {path}: {error}") from error
+    if result["error"]:
+        raise ManifestError(result["error"])
+    value["_source_path"] = str(source)
+    value["_plan_sha256"] = plan_digest
     return value
 
 
@@ -3381,10 +3412,15 @@ def _prepare_repository_obligation_context(
         raise ManifestError("repository-canonical plan repository identity is stale")
     if verification.get("test_runner_identity") != f"mncs-test/{RUNNER_VERSION}":
         raise ManifestError("repository project metadata names a different mncs-test executor version")
-    try:
-        inventory = validate_obligation_inventory(raw_inventory, repository=repository_identity)
-    except (RuntimeError, ValueError) as error:
-        raise ManifestError(f"repository obligation inventory is invalid: {error}") from error
+    normalized = obligation_contract(
+        "obligation-inventory", raw_inventory, repository=repository_identity,
+        mncs=mncs, cwd=cwd, environment=environment,
+    )
+    inventory = {
+        "schema_version": raw_inventory["schema_version"], "repository": normalized["repository"],
+        "revision": normalized["revision"],
+        "obligations": [json.loads("".join(row["pages"])) for row in normalized["obligations"]],
+    }
     project_tests = project.get("contracts", {}).get("tests", [])
     providers = project.get("contracts", {}).get("provides", [])
     if not isinstance(project_tests, list) or not isinstance(providers, list):
@@ -3905,10 +3941,9 @@ def load_obligation_plan(
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ManifestError(f"cannot read obligation plan {path}: {error}") from error
-    try:
-        value = validate_obligation_plan(value)
-    except (RuntimeError, ValueError) as error:
-        raise ManifestError(str(error)) from error
+    result = obligation_contract("obligation-plan", value, mncs=mncs, cwd=cwd, environment=environment)
+    if result["error"]:
+        raise ManifestError(result["error"])
     if verification_plan is not None and value.get("verification_plan_id") != verification_plan.get("plan_id"):
         raise ManifestError("obligation plan is bound to a different verification plan")
     repository = value.get("repository")
@@ -3918,7 +3953,12 @@ def load_obligation_plan(
         root = _repository_root_for_path(plan_source)
         if root is None or plan_source == root or not plan_source.is_file():
             raise ManifestError("repository-canonical plan source path is not a current repository file")
-    if value.get("source", {}).get("sha256") != sha256_file(plan_source):
+    if verification_plan is not None:
+        declared = verification_plan["_source_path"]
+        if declared != str(plan_source):
+            raise ManifestError("obligation and verification plans bind different sources")
+    source_digest = _artifact_digests([plan_source], mncs=mncs, cwd=cwd, environment=environment)[0]
+    if value["source"]["sha256"] != source_digest:
         raise ManifestError("obligation plan source identity is stale")
     value["_source_path"] = str(plan_source)
     summary = _plan_selection(value, None, mncs, cwd, environment, 180)
@@ -4095,7 +4135,7 @@ def selection_summary(
         "available_count": available_count,
         "affected_surface_count": impact.get("affected_count", len(impact_nodes)) if isinstance(impact, dict) else len(tests),
         "risk_flags": sorted(impact.get("risk_flags", [])) if isinstance(impact, dict) else [],
-        "escalation_reasons": sorted(plan.get("_escalation_reasons", [])) if plan is not None else [],
+        "escalation_reasons": sorted(selection["escalation_reasons"]) if plan is not None else [],
         "stop_sufficient": bool(plan.get("proof", {}).get("sufficient_to_stop", False)) if plan is not None else False,
     }
     if plan is not None:
@@ -5536,29 +5576,14 @@ def run_manifest(args: argparse.Namespace) -> int:
         obligation_selection: dict[str, Any] | None = None
         if args.verification_plan:
             verification_plan_path = resolve_path(args.verification_plan, cwd, must_exist=True)
-            try:
-                plan_source_document = json.loads(verification_plan_path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-                raise ManifestError(f"cannot read verification plan source identity: {error}") from error
-            plan_source_value = (
-                plan_source_document.get("source", {}).get("path")
-                if isinstance(plan_source_document, dict)
-                else None
-            )
-            plan_source_path = (
-                Path(plan_source_value).resolve()
-                if isinstance(plan_source_value, str)
-                else Path(manifest["source_path"])
-            )
             verification_plan = load_verification_plan(
-                verification_plan_path,
-                source_path=plan_source_path,
-                source_text=read_source(plan_source_path),
+                verification_plan_path, mncs=mncs, cwd=cwd, environment=environment,
+                source_path=None if args.obligation_plan else Path(manifest["source_path"]),
             )
             verification_plan_ref = {
                 "kind": "mncs-verification-plan",
                 "path": relative_path(verification_plan_path, cwd),
-                "sha256": sha256_file(verification_plan_path),
+                "sha256": verification_plan["_plan_sha256"],
                 "plan_id": verification_plan["plan_id"],
                 "schema_revision": VERIFICATION_PLAN_SCHEMA,
             }

@@ -1,0 +1,228 @@
+mncs 0.19;
+module mncs.test.verification_plan;
+use mncs.std.application.v1 as app;
+use mncs.test.identity_pages as ids;
+
+// Inspect strings explicitly. A numeric byte array must not impersonate
+// a JSON string, and a missing optional list differs from explicit null.
+record Field { kind: [byte; up_to 16], text: [byte; up_to 4096], blank: bool }
+record List { kind: [byte; up_to 16], count: u64, items: [Field; up_to 1024] }
+record Source { path: Field, sha256: Field, subject_identity: Field, subject_fingerprint: Field }
+record Coverage {
+    registry_identity: Field, registered_family_project_count: u64, classified_project_count: u64,
+    semantic_graph_participant_count: u64, explicit_nonparticipant_count: u64,
+    unclassified_project_count: u64, unclassified_repositories: List,
+    coverage_status: Field, topology_status: Field
+}
+record Edge {
+    producer_repository: Field, consumer_repository: Field, contract_identity: Field,
+    contract_revision: Field, provenance: Field, fingerprint: Field, consuming_identity: Field
+}
+record Cross {
+    graph_identity: Field, edges: [Edge; up_to 1024], selected_repositories: List,
+    complete: bool, limitations: List, coverage: Coverage
+}
+record Impact {
+    graph_identity: Field, roots: List, affected_count: u64, direct_dependents: List,
+    test_identities: List, risk_flags: List, guarantee_domains: List, change_kinds: List,
+    classification_schema_version: Field, complete: bool, limitations: List, cross_repository: Cross
+}
+record Selection {
+    level: Field, selected_test_identities: List, available_test_count: u64,
+    escalation_reasons: List, selected_repositories: List, available_repository_count: u64,
+    routing_scope: Field
+}
+record Boundary { claimed_scope: Field, established: bool, executor: Field, stop_condition: Field }
+record Proof { sufficient_to_stop: bool, required_evidence: List, boundary: Boundary }
+record Provenance { provider: Field, policy: Field }
+record Plan {
+    schema_version: Field, plan_id: Field, source: Source, impact: Impact,
+    selection: Selection, proof: Proof, provenance: Provenance
+}
+record Vocabulary {
+    levels: [[byte; up_to 256]; up_to 128], escalation_reasons: [[byte; up_to 256]; up_to 128],
+    risk_flags: [[byte; up_to 256]; up_to 128], guarantee_domains: [[byte; up_to 256]; up_to 128],
+    change_kinds: [[byte; up_to 256]; up_to 128], required_evidence: [[byte; up_to 256]; up_to 128],
+    proof_boundaries: [[byte; up_to 256]; up_to 128], routing_scopes: [[byte; up_to 256]; up_to 128]
+}
+record Options { choices: [[byte; up_to 256]; up_to 128] }
+record Repeated { items: Options }
+record ImpactProperties { risk_flags: Repeated, guarantee_domains: Repeated, change_kinds: Repeated }
+record ImpactDefinition { properties: ImpactProperties }
+record SelectionProperties { level: Options, escalation_reasons: Repeated, routing_scope: Options }
+record SelectionDefinition { properties: SelectionProperties }
+record BoundaryProperties { claimed_scope: Options }
+record BoundaryDefinition { properties: BoundaryProperties }
+record ProofProperties { required_evidence: Repeated, boundary: BoundaryDefinition }
+record ProofDefinition { properties: ProofProperties }
+record Definitions { impact: ImpactDefinition, selection: SelectionDefinition, proof: ProofDefinition }
+
+fn vocabulary(d: Definitions) -> (result: Vocabulary) {
+    let impact: ImpactProperties = d.impact.properties;
+    let selection: SelectionProperties = d.selection.properties;
+    let proof: ProofProperties = d.proof.properties;
+    return Vocabulary {
+        levels: selection.level.choices, escalation_reasons: selection.escalation_reasons.items.choices,
+        routing_scopes: selection.routing_scope.choices, risk_flags: impact.risk_flags.items.choices,
+        guarantee_domains: impact.guarantee_domains.items.choices, change_kinds: impact.change_kinds.items.choices,
+        required_evidence: proof.required_evidence.items.choices, proof_boundaries: proof.boundary.properties.claimed_scope.choices
+    };
+}
+record Input { plan: Plan, definitions: Definitions, source_digest: [byte; up_to 64], same_path: bool }
+record Material { plan: [[byte; up_to 4096]; up_to 1024] }
+record Report { schema_version: [byte; up_to 64], plan_id: [byte; up_to 64], error: [byte; up_to 256] }
+
+fn is_text(f: Field) -> (result: bool) {
+    return (f.kind == [115,116,114,105,110,103]) && !f.blank;
+}
+fn absent(f: Field) -> (result: bool) { return (f.kind == [109,105,115,115,105,110,103]); }
+fn same(f: Field, name: [byte; up_to 4096]) -> (result: bool) {
+    return is_text(f) && (f.text == name);
+}
+fn digest(f: Field) -> (result: bool) {
+    if !is_text(f) || f.text.len != 64 { return false; }
+    iterate i over f.text carrying valid: bool = true {
+        let c: byte = f.text[i];
+        next valid = valid && ((c >= 48 && c <= 57) || (c >= 97 && c <= 102));
+    }
+    return valid;
+}
+fn includes(list: List, value: [byte; up_to 4096]) -> (result: bool) {
+    iterate i over list.items carrying found: bool = false {
+        if (list.items[i].text == value) { return true; }
+        next found = false;
+    }
+    return found;
+}
+fn known(f: Field, options: [[byte; up_to 256]; up_to 128]) -> (result: bool) {
+    iterate i over options carrying found: bool = false {
+        if same(f, options[i]) { return true; }
+        next found = false;
+    }
+    return found;
+}
+fn valid(list: List) -> (result: bool) {
+    if !(list.kind == [97,114,114,97,121]) || list.count != list.items.len { return false; }
+    iterate i over list.items carrying ok: bool = true {
+        let f: Field = list.items[i];
+        if !(f.kind == [115,116,114,105,110,103]) || f.text.len == 0 { return false; }
+        iterate j over list.items carrying unique: bool = true {
+            if j < i && (f.text == list.items[j].text) { return false; }
+            next unique = true;
+        }
+        next ok = unique;
+    }
+    return ok;
+}
+fn allowed(list: List, options: [[byte; up_to 256]; up_to 128], optional: bool) -> (result: bool) {
+    if optional && (list.kind == [109,105,115,115,105,110,103]) { return true; }
+    if !valid(list) { return false; }
+    iterate i over list.items carrying ok: bool = true {
+        next ok = ok && known(list.items[i], options);
+    }
+    return ok;
+}
+fn cross_valid(c: Cross) -> (result: bool) {
+    let v: Coverage = c.coverage;
+    if !digest(c.graph_identity) || !digest(v.registry_identity) || !valid(c.selected_repositories)
+        || !valid(c.limitations) || !valid(v.unclassified_repositories) { return false; }
+    if !known(v.coverage_status, [[99,111,109,112,108,101,116,101],[105,110,99,111,109,112,108,101,116,101],[110,111,116,95,114,101,113,117,101,115,116,101,100]])
+        || !known(v.topology_status, [[99,111,109,112,108,101,116,101],[99,111,109,112,108,101,116,101,95,97,109,111,110,103,95,100,101,99,108,97,114,101,100,95,112,97,114,116,105,99,105,112,97,110,116,115],[105,110,99,111,109,112,108,101,116,101],[117,110,97,118,97,105,108,97,98,108,101],[110,111,116,95,114,101,113,117,101,115,116,101,100]]) { return false; }
+    iterate i over c.edges carrying ok: bool = true {
+        let e: Edge = c.edges[i];
+        if !is_text(e.producer_repository) || !is_text(e.consumer_repository) || !is_text(e.contract_identity)
+            || !is_text(e.contract_revision) || !is_text(e.provenance) || !digest(e.fingerprint)
+            || !is_text(e.consuming_identity) || !includes(c.selected_repositories, e.consumer_repository.text) { return false; }
+        next ok = true;
+    }
+    iterate j over c.selected_repositories.items carrying covered: bool = ok {
+        iterate k over c.edges carrying found: bool = false {
+            next found = found || same(c.edges[k].consumer_repository, c.selected_repositories.items[j].text);
+        }
+        next covered = covered && found;
+    }
+    return covered;
+}
+fn route(s: Selection) -> (result: [byte; up_to 4096]) {
+    if !absent(s.routing_scope) && !(s.routing_scope.kind == [110,117,108,108]) { return s.routing_scope.text; }
+    if !same(s.level, [102,97,109,105,108,121]) { return [108,111,99,97,108]; }
+    if s.selected_repositories.count == 0 { return [102,97,109,105,108,121]; }
+    return [115,101,108,101,99,116,101,100,95,114,101,112,111,115,105,116,111,114,105,101,115];
+}
+fn evidence_valid(s: Selection, p: Proof, v: Vocabulary, scope: [byte; up_to 4096]) -> (result: bool) {
+    let b: Boundary = p.boundary;
+    if !allowed(p.required_evidence, v.required_evidence, false) || !known(b.claimed_scope, v.proof_boundaries)
+        || !is_text(b.executor) || !is_text(b.stop_condition) || !includes(p.required_evidence, b.stop_condition.text)
+        || b.established != p.sufficient_to_stop || (same(s.level, [102,97,109,105,108,121]) && p.sufficient_to_stop) { return false; }
+    if (scope == [115,101,108,101,99,116,101,100,95,114,101,112,111,115,105,116,111,114,105,101,115]) {
+        return same(b.claimed_scope, [115,101,108,101,99,116,101,100,95,114,101,112,111,115,105,116,111,114,105,101,115]) && includes(p.required_evidence, [115,101,108,101,99,116,101,100,95,99,111,110,115,117,109,101,114,95,112,114,111,111,102,115,95,112,97,115,115]);
+    }
+    if (scope == [102,97,109,105,108,121]) && !includes(p.required_evidence, [102,97,109,105,108,121,95,118,101,114,105,102,105,99,97,116,105,111,110,95,112,97,115,115]) { return false; }
+    if same(s.level, [114,101,112,111,115,105,116,111,114,121,95,99,97,110,111,110,105,99,97,108]) { return same(b.claimed_scope, [114,101,112,111,115,105,116,111,114,121]); }
+    return same(b.claimed_scope, s.level.text);
+}
+fn validate(r: Input, identity: [byte; up_to 64]) -> (result: [byte; up_to 256]) {
+    let p: Plan = r.plan;
+    let v: Vocabulary = vocabulary(r.definitions);
+    let src: Source = p.source;
+    if !same(p.schema_version, [109,110,99,115,46,118,101,114,105,102,105,99,97,116,105,111,110,45,112,108,97,110,47,49]) { return [83,67,72,69,77,65,95,85,78,83,85,80,80,79,82,84,69,68,58,32,115,99,104,101,109,97,95,118,101,114,115,105,111,110]; }
+    if !digest(p.plan_id) || !same(p.plan_id, identity) { return [73,68,69,78,84,73,84,89,95,77,73,83,77,65,84,67,72,58,32,112,108,97,110,95,105,100]; }
+    if !is_text(src.path) || !digest(src.sha256) || (!absent(src.subject_identity) && !is_text(src.subject_identity))
+        || (!absent(src.subject_fingerprint) && !digest(src.subject_fingerprint)) { return [105,110,118,97,108,105,100,32,115,111,117,114,99,101,32,105,100,101,110,116,105,116,121]; }
+    if !same(src.sha256, r.source_digest) { return [83,79,85,82,67,69,95,83,84,65,76,69,58,32,115,111,117,114,99,101,46,115,104,97,50,53,54]; }
+    if !r.same_path { return [83,79,85,82,67,69,95,66,73,78,68,73,78,71,95,77,73,83,77,65,84,67,72,58,32,115,111,117,114,99,101,46,112,97,116,104]; }
+    let i: Impact = p.impact;
+    if !digest(i.graph_identity) || !valid(i.roots) || !valid(i.direct_dependents) || !valid(i.test_identities)
+        || !valid(i.limitations) || !allowed(i.risk_flags, v.risk_flags, false)
+        || !allowed(i.guarantee_domains, v.guarantee_domains, true) || !allowed(i.change_kinds, v.change_kinds, true)
+        || (!absent(i.classification_schema_version) && !same(i.classification_schema_version, [109,110,99,115,46,115,101,109,97,110,116,105,99,45,105,109,112,97,99,116,45,99,108,97,115,115,105,102,105,99,97,116,105,111,110,47,49])) {
+        return [105,110,118,97,108,105,100,32,105,109,112,97,99,116,32,101,118,105,100,101,110,99,101];
+    }
+    if !cross_valid(i.cross_repository) { return [105,110,118,97,108,105,100,32,99,114,111,115,115,45,114,101,112,111,115,105,116,111,114,121,32,99,111,118,101,114,97,103,101]; }
+    let s: Selection = p.selection;
+    let reasons: List = s.escalation_reasons;
+    if !known(s.level, v.levels) || !allowed(reasons, v.escalation_reasons, false)
+        || !valid(s.selected_test_identities) || !valid(s.selected_repositories)
+        || s.selected_test_identities.count > s.available_test_count
+        || s.selected_repositories.count > s.available_repository_count { return [73,78,86,69,78,84,79,82,89,95,77,73,83,77,65,84,67,72,58,32,115,101,108,101,99,116,105,111,110]; }
+    let scope: [byte; up_to 4096] = route(s);
+    if (!absent(s.routing_scope) && !(s.routing_scope.kind == [110,117,108,108]) && !known(s.routing_scope, v.routing_scopes))
+        || ((scope == [108,111,99,97,108]) && s.selected_repositories.count > 0)
+        || ((scope == [115,101,108,101,99,116,101,100,95,114,101,112,111,115,105,116,111,114,105,101,115]) && s.selected_repositories.count == 0)
+        || ((scope == [102,97,109,105,108,121]) && !same(s.level, [102,97,109,105,108,121])) { return [82,79,85,84,73,78,71,95,83,67,79,80,69,95,73,78,86,65,76,73,68]; }
+    if !evidence_valid(s, p.proof, v, scope) { return [80,82,79,79,70,95,66,79,85,78,68,65,82,89,95,73,78,86,65,76,73,68]; }
+    if !is_text(p.provenance.provider) || !is_text(p.provenance.policy) { return [105,110,118,97,108,105,100,32,112,114,111,118,101,110,97,110,99,101]; }
+    if (!i.complete && !includes(reasons, [105,109,112,97,99,116,95,101,118,105,100,101,110,99,101,95,116,114,117,110,99,97,116,101,100]) && !includes(reasons, [117,110,107,110,111,119,110,95,99,104,97,110,103,101,100,95,105,100,101,110,116,105,116,121]))
+        || (!i.cross_repository.complete && includes(reasons, [99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,95,99,111,110,116,114,97,99,116,95,99,104,97,110,103,101,100])
+            && !includes(reasons, [99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,95,103,114,97,112,104,95,105,110,99,111,109,112,108,101,116,101])) { return [67,79,77,80,76,69,84,69,78,69,83,83,95,82,69,65,83,79,78,95,77,73,83,83,73,78,71]; }
+    return [];
+}
+fn read(path: [byte; up_to 1024]) -> (result: Input)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"plan.schema_version":{"inspect":"value"},"plan.plan_id":{"inspect":"value"},"plan.source.path":{"inspect":"value"},"plan.source.sha256":{"inspect":"value"},"plan.source.subject_identity":{"inspect":"value"},"plan.source.subject_fingerprint":{"inspect":"value"},"plan.impact.graph_identity":{"inspect":"value"},"plan.impact.classification_schema_version":{"inspect":"value"},"plan.impact.cross_repository.graph_identity":{"inspect":"value"},"plan.impact.cross_repository.edges.*.producer_repository":{"inspect":"value"},"plan.impact.cross_repository.edges.*.consumer_repository":{"inspect":"value"},"plan.impact.cross_repository.edges.*.contract_identity":{"inspect":"value"},"plan.impact.cross_repository.edges.*.contract_revision":{"inspect":"value"},"plan.impact.cross_repository.edges.*.provenance":{"inspect":"value"},"plan.impact.cross_repository.edges.*.fingerprint":{"inspect":"value"},"plan.impact.cross_repository.edges.*.consuming_identity":{"inspect":"value"},"plan.impact.cross_repository.coverage.registry_identity":{"inspect":"value"},"plan.impact.cross_repository.coverage.coverage_status":{"inspect":"value"},"plan.impact.cross_repository.coverage.topology_status":{"inspect":"value"},"plan.selection.level":{"inspect":"value"},"plan.selection.routing_scope":{"inspect":"value"},"plan.proof.boundary.executor":{"inspect":"value"},"plan.proof.boundary.claimed_scope":{"inspect":"value"},"plan.proof.boundary.stop_condition":{"inspect":"value"},"plan.provenance.provider":{"inspect":"value"},"plan.provenance.policy":{"inspect":"value"},"plan.impact.roots":{"inspect":"values"},"plan.impact.direct_dependents":{"inspect":"values"},"plan.impact.test_identities":{"inspect":"values"},"plan.impact.risk_flags":{"inspect":"values"},"plan.impact.guarantee_domains":{"inspect":"values"},"plan.impact.change_kinds":{"inspect":"values"},"plan.impact.limitations":{"inspect":"values"},"plan.impact.cross_repository.selected_repositories":{"inspect":"values"},"plan.impact.cross_repository.limitations":{"inspect":"values"},"plan.impact.cross_repository.coverage.unclassified_repositories":{"inspect":"values"},"plan.selection.selected_test_identities":{"inspect":"values"},"plan.selection.escalation_reasons":{"inspect":"values"},"plan.selection.selected_repositories":{"inspect":"values"},"plan.proof.required_evidence":{"inspect":"values"},"definitions.impact.properties.risk_flags.items.choices":"enum","definitions.impact.properties.guarantee_domains.items.choices":"enum","definitions.impact.properties.change_kinds.items.choices":"enum","definitions.selection.properties.level.choices":"enum","definitions.selection.properties.routing_scope.choices":"enum","definitions.selection.properties.escalation_reasons.items.choices":"enum","definitions.proof.properties.required_evidence.items.choices":"enum","definitions.proof.properties.boundary.properties.claimed_scope.choices":"enum"}
+    return structured_project(path, [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,112,108,97,110,47,49], [123,34,112,108,97,110,46,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,112,108,97,110,95,105,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,115,111,117,114,99,101,46,112,97,116,104,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,115,111,117,114,99,101,46,115,104,97,50,53,54,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,115,111,117,114,99,101,46,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,115,111,117,114,99,101,46,115,117,98,106,101,99,116,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,103,114,97,112,104,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,108,97,115,115,105,102,105,99,97,116,105,111,110,95,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,103,114,97,112,104,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,101,100,103,101,115,46,42,46,112,114,111,100,117,99,101,114,95,114,101,112,111,115,105,116,111,114,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,101,100,103,101,115,46,42,46,99,111,110,115,117,109,101,114,95,114,101,112,111,115,105,116,111,114,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,101,100,103,101,115,46,42,46,99,111,110,116,114,97,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,101,100,103,101,115,46,42,46,99,111,110,116,114,97,99,116,95,114,101,118,105,115,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,101,100,103,101,115,46,42,46,112,114,111,118,101,110,97,110,99,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,101,100,103,101,115,46,42,46,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,101,100,103,101,115,46,42,46,99,111,110,115,117,109,105,110,103,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,99,111,118,101,114,97,103,101,46,114,101,103,105,115,116,114,121,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,99,111,118,101,114,97,103,101,46,99,111,118,101,114,97,103,101,95,115,116,97,116,117,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,99,111,118,101,114,97,103,101,46,116,111,112,111,108,111,103,121,95,115,116,97,116,117,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,115,101,108,101,99,116,105,111,110,46,108,101,118,101,108,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,115,101,108,101,99,116,105,111,110,46,114,111,117,116,105,110,103,95,115,99,111,112,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,112,114,111,111,102,46,98,111,117,110,100,97,114,121,46,101,120,101,99,117,116,111,114,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,112,114,111,111,102,46,98,111,117,110,100,97,114,121,46,99,108,97,105,109,101,100,95,115,99,111,112,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,112,114,111,111,102,46,98,111,117,110,100,97,114,121,46,115,116,111,112,95,99,111,110,100,105,116,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,112,114,111,118,101,110,97,110,99,101,46,112,114,111,118,105,100,101,114,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,112,114,111,118,101,110,97,110,99,101,46,112,111,108,105,99,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,114,111,111,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,100,105,114,101,99,116,95,100,101,112,101,110,100,101,110,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,116,101,115,116,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,114,105,115,107,95,102,108,97,103,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,103,117,97,114,97,110,116,101,101,95,100,111,109,97,105,110,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,104,97,110,103,101,95,107,105,110,100,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,108,105,109,105,116,97,116,105,111,110,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,115,101,108,101,99,116,101,100,95,114,101,112,111,115,105,116,111,114,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,108,105,109,105,116,97,116,105,111,110,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,105,109,112,97,99,116,46,99,114,111,115,115,95,114,101,112,111,115,105,116,111,114,121,46,99,111,118,101,114,97,103,101,46,117,110,99,108,97,115,115,105,102,105,101,100,95,114,101,112,111,115,105,116,111,114,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,115,101,108,101,99,116,105,111,110,46,115,101,108,101,99,116,101,100,95,116,101,115,116,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,115,101,108,101,99,116,105,111,110,46,101,115,99,97,108,97,116,105,111,110,95,114,101,97,115,111,110,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,115,101,108,101,99,116,105,111,110,46,115,101,108,101,99,116,101,100,95,114,101,112,111,115,105,116,111,114,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,112,114,111,111,102,46,114,101,113,117,105,114,101,100,95,101,118,105,100,101,110,99,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,100,101,102,105,110,105,116,105,111,110,115,46,105,109,112,97,99,116,46,112,114,111,112,101,114,116,105,101,115,46,114,105,115,107,95,102,108,97,103,115,46,105,116,101,109,115,46,99,104,111,105,99,101,115,34,58,34,101,110,117,109,34,44,34,100,101,102,105,110,105,116,105,111,110,115,46,105,109,112,97,99,116,46,112,114,111,112,101,114,116,105,101,115,46,103,117,97,114,97,110,116,101,101,95,100,111,109,97,105,110,115,46,105,116,101,109,115,46,99,104,111,105,99,101,115,34,58,34,101,110,117,109,34,44,34,100,101,102,105,110,105,116,105,111,110,115,46,105,109,112,97,99,116,46,112,114,111,112,101,114,116,105,101,115,46,99,104,97,110,103,101,95,107,105,110,100,115,46,105,116,101,109,115,46,99,104,111,105,99,101,115,34,58,34,101,110,117,109,34,44,34,100,101,102,105,110,105,116,105,111,110,115,46,115,101,108,101,99,116,105,111,110,46,112,114,111,112,101,114,116,105,101,115,46,108,101,118,101,108,46,99,104,111,105,99,101,115,34,58,34,101,110,117,109,34,44,34,100,101,102,105,110,105,116,105,111,110,115,46,115,101,108,101,99,116,105,111,110,46,112,114,111,112,101,114,116,105,101,115,46,114,111,117,116,105,110,103,95,115,99,111,112,101,46,99,104,111,105,99,101,115,34,58,34,101,110,117,109,34,44,34,100,101,102,105,110,105,116,105,111,110,115,46,115,101,108,101,99,116,105,111,110,46,112,114,111,112,101,114,116,105,101,115,46,101,115,99,97,108,97,116,105,111,110,95,114,101,97,115,111,110,115,46,105,116,101,109,115,46,99,104,111,105,99,101,115,34,58,34,101,110,117,109,34,44,34,100,101,102,105,110,105,116,105,111,110,115,46,112,114,111,111,102,46,112,114,111,112,101,114,116,105,101,115,46,114,101,113,117,105,114,101,100,95,101,118,105,100,101,110,99,101,46,105,116,101,109,115,46,99,104,111,105,99,101,115,34,58,34,101,110,117,109,34,44,34,100,101,102,105,110,105,116,105,111,110,115,46,112,114,111,111,102,46,112,114,111,112,101,114,116,105,101,115,46,98,111,117,110,100,97,114,121,46,112,114,111,112,101,114,116,105,101,115,46,99,108,97,105,109,101,100,95,115,99,111,112,101,46,99,104,111,105,99,101,115,34,58,34,101,110,117,109,34,125]);
+}
+fn inspect(path: [byte; up_to 1024]) -> (result: Report)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let request: Input = read(path);
+    // {"plan":{"object_pages":{"omit":["plan_id","presentation_extension","diagnostic_annotations"],"omit_prefixes":["_"]}}}
+    let material: Material = structured_project(path, [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,112,108,97,110,47,49], [123,34,112,108,97,110,34,58,123,34,111,98,106,101,99,116,95,112,97,103,101,115,34,58,123,34,111,109,105,116,34,58,91,34,112,108,97,110,95,105,100,34,44,34,112,114,101,115,101,110,116,97,116,105,111,110,95,101,120,116,101,110,115,105,111,110,34,44,34,100,105,97,103,110,111,115,116,105,99,95,97,110,110,111,116,97,116,105,111,110,115,34,93,44,34,111,109,105,116,95,112,114,101,102,105,120,101,115,34,58,91,34,95,34,93,125,125,125]);
+    let identity: [byte; up_to 64] = ids.hex(sha256_pages(material.plan));
+    return Report { schema_version: [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,45,112,108,97,110,45,114,101,115,117,108,116,47,49], plan_id: identity, error: validate(request, identity) };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,112,108,97,110,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    let report: Report = inspect(context.argv[0]);
+    if structured_write(context.argv[1], report.schema_version, report) == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,112,108,97,110,32,118,97,108,105,100,97,116,105,111,110], 3); }
+    return app.success([]);
+}

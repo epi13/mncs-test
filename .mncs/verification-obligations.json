@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-test",
-  "revision": 9,
+  "revision": 10,
   "obligations": [
     {
       "identity": "mncs-test.identity-bound-provider-execution",
@@ -165,7 +165,11 @@
         "native/mncs/test/obligation_selection.mncs",
         "native-applications/obligation-selection.json",
         "tools/mncs_test.py",
-        "tools/family_contract.py",
+        "native/mncs/test/verification_plan.mncs",
+        "native/mncs/test/obligation_plan.mncs",
+        "native/mncs/test/obligation_executor.mncs",
+        "native/mncs/test/obligation_inventory.mncs",
+        "tools/mncs_test_native.py",
         "tests/selection_contracts.mncs"
       ],
       "executor": {
@@ -201,7 +205,7 @@
     {
       "identity": "mncs-test.native-application-build-vm",
       "title": "Compiler application-build/4 executes through the retained canonical Test VM session and native suite fold",
-      "guarantee_domain": "native_application_execution",
+      "guarantee_domain": "integration",
       "evidence_role": "canonical_regression",
       "lifecycle": "permanent",
       "scope": "repository_canonical",
@@ -221,7 +225,7 @@
       "executor": {
         "provider": "mncs-test",
         "kind": "external_integration",
-        "entrypoint": "../mncs-language/target/release/mncs run-app native-applications/test-application-build-vm.json --grant-process compiler=../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe --grant-process vm=../mncs-vm/target/release/mncs-vm --grant-fs libraries=native/mncs/test --grant-read-page application=tests/native_application_build_readiness.mncs --grant-structured artifacts --step-budget 8000000 -- ../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe ../mncs-vm/target/release/mncs-vm",
+        "entrypoint": "../mncs-language/target/release/mncs run-app native-applications/test-application-build-vm.json --grant-process compiler=../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe --grant-process vm=../mncs-vm/target/release/mncs-vm --grant-fs libraries=native/mncs/test --grant-read-page application=tests/native_application_build_readiness.mncs --grant-structured artifacts --step-budget 8000000",
         "argv": [
           "../mncs-language/target/release/mncs",
           "run-app",
@@ -237,10 +241,7 @@
           "--grant-structured",
           "artifacts",
           "--step-budget",
-          "8000000",
-          "--",
-          "../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
-          "../mncs-vm/target/release/mncs-vm"
+          "8000000"
         ],
         "working_directory": ".",
         "timeout_seconds": 180,

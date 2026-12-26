@@ -21,7 +21,11 @@
     "native/mncs/test/runner.mncs",
     "native/mncs/test/obligation_selection.mncs",
     "native/mncs/test/snapshot.mncs",
-    "native/mncs/test/suite.mncs"
+    "native/mncs/test/suite.mncs",
+    "native/mncs/test/verification_plan.mncs",
+    "native/mncs/test/obligation_plan.mncs",
+    "native/mncs/test/obligation_executor.mncs",
+    "native/mncs/test/obligation_inventory.mncs"
   ],
   "trusted_bootstrap": [
     "Rust MNCS compiler/runtime/toolchain"
@@ -35,11 +39,6 @@
     {
       "path": "bin/mncs-test-compat",
       "role": "explicit_compatibility_adapter",
-      "canonical": false
-    },
-    {
-      "path": "tools/family_contract.py",
-      "role": "external_contract_generation_utility",
       "canonical": false
     }
   ],

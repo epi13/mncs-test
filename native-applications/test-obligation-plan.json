@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.obligation-plan",
+  "source": "../native/mncs/test/obligation_plan.mncs",
+  "module": "mncs.test.obligation_plan",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "882ba9aabba7c00189698f0171e6da310c13c17291c65dd48eaffd96421e107e",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

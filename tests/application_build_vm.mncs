@@ -189,6 +189,14 @@ fn digest(pages: [[byte; up_to 4096]; up_to 1024]) -> (result: [byte; 32])
     return sha256_pages(clean[0..pages.len]);
 }
 
+// For the repository obligation the executable names already occur in
+// the two process grants. Retain explicit paths for standalone callers.
+fn program_path(context: ApplicationContext, index: u64) -> (result: [byte; up_to 1024]) {
+    if context.argv_count == 2 { return context.argv[index]; }
+    if index == 0 { return [46, 46, 47, 109, 110, 99, 115, 45, 99, 111, 109, 112, 105, 108, 101, 114, 47, 46, 98, 111, 111, 116, 115, 116, 114, 97, 112, 47, 116, 97, 114, 103, 101, 116, 47, 114, 101, 108, 101, 97, 115, 101, 47, 109, 110, 99, 115, 45, 99, 111, 109, 112, 105, 108, 101, 114, 45, 115, 116, 97, 103, 101, 48, 45, 112, 114, 111, 98, 101]; }
+    return [46, 46, 47, 109, 110, 99, 115, 45, 118, 109, 47, 116, 97, 114, 103, 101, 116, 47, 114, 101, 108, 101, 97, 115, 101, 47, 109, 110, 99, 115, 45, 118, 109];
+}
+
 fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
     capability compiler
     capability vm
@@ -204,7 +212,7 @@ fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
     effect fs_read authorized_by libraries
     effect host_read authorized_by application
 {
-    if context.argv_count != 2 { return error([99,111,109,112,105,108,101,114,32,97,110,100,32,86,77,32,114,101,113,117,105,114,101,100], 2); }
+    if context.argv_count != 0 && context.argv_count != 2 { return error([99,111,109,112,105,108,101,114,32,97,110,100,32,86,77,32,114,101,113,117,105,114,101,100], 2); }
     let root: [byte; up_to 4096] = host_read();
     let encoded: [[byte; up_to 4096]; up_to 1024] = structured_encode(root);
     if encoded.len != 1 { return error([114,111,111,116,32,115,111,117,114,99,101,32,98,111,117,110,100], 1); }
@@ -226,7 +234,7 @@ fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
     let execution: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,69,88,69,67,85,84,73,79,78,95,77,79,68,85,76,69,83], value: [] };
     let cache: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,67,65,67,72,69,95,68,73,82], value: [46,109,110,99,115,47,97,112,112,108,105,99,97,116,105,111,110,45,99,97,99,104,101] };
     let toolchain: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,84,79,79,76,67,72,65,73,78,95,73,68,69,78,84,73,84,89,95,82,79,79,84], value: [46,46,47,109,110,99,115,45,99,111,109,112,105,108,101,114] };
-    let base: ProcessRequest = process(context, context.argv[0], [], wire.parts[0..wire.count]);
+    let base: ProcessRequest = process(context, program_path(context, 0), [], wire.parts[0..wire.count]);
     let compiled: ProcessCapture = emit(ProcessRequest { ..base, environment: [modules, execution, cache, toolchain], environment_count: 4 });
     if !exited(compiled) { return error([97,112,112,108,105,99,97,116,105,111,110,32,98,117,105,108,100,32,102,97,105,108,101,100], 1); }
     let product: Build = structured_decode(compiled.stdout, []);
@@ -247,7 +255,7 @@ fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
     let a: [[byte; up_to 4096]; up_to 1024] = structured_encode(first);
     let b: [[byte; up_to 4096]; up_to 1024] = structured_encode(Call { ..first, id: 2 });
     if a.len != 1 || b.len != 1 { return error([114,101,113,117,101,115,116,32,98,111,117,110,100], 1); }
-    let obs: ProcessCapture = serve(process(context, context.argv[1], [[115,101,114,118,101],[45,45,97,114,116,105,102,97,99,116],path], [a[0],b[0]]));
+    let obs: ProcessCapture = serve(process(context, program_path(context, 1), [[115,101,114,118,101],[45,45,97,114,116,105,102,97,99,116],path], [a[0],b[0]]));
     if !exited(obs) || obs.stdout.len > 16 { return error([86,77,32,102,97,105,108,101,100], 1); }
     let initial: Lines = Lines { ends: [0; 4], count: 0 };
     iterate j over obs.stdout carrying lines: Lines = initial {

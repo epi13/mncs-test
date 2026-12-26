@@ -1,0 +1,119 @@
+mncs 0.19;
+module mncs.test.obligation_executor;
+use mncs.test.verification_plan as check;
+
+record Number { kind: [byte; up_to 16], integer: i64 }
+record Payload { kind: [byte; up_to 16], count: u64, items: [Number; up_to 4096] }
+record Grant { permission: check.Field, locator: check.Field, bytes: Payload }
+record GrantRow { is_object: bool, keys: [[byte; up_to 4096]; up_to 16], value: Grant }
+record Grants { kind: [byte; up_to 16], count: u64, items: [GrantRow; up_to 1024] }
+record Set { test_case_identity: check.Field, grants: Grants }
+record Assignment { is_object: bool, keys: [[byte; up_to 4096]; up_to 16], value: Set }
+record Assignments { kind: [byte; up_to 16], count: u64, items: [Assignment; up_to 1024] }
+record Executor {
+    provider: check.Field, kind: check.Field, entrypoint: check.Field,
+    declaration_identities: check.List, test_case_identities: check.List,
+    source_paths: check.List, library_paths: check.List,
+    verifier_identity: check.Field, target_identity: check.Field, working_directory: check.Field,
+    argv: check.List, timeout_seconds: Number, host_grants: Assignments
+}
+record View { present: bool, value: Executor }
+record Row { executor: View }
+record Unit { obligations: [Row; up_to 1024] }
+record Input { plan: Unit }
+record Kind { executor: check.Field }
+record Kinds { obligations: [Kind; up_to 1024] }
+record Types { plan: Kinds }
+
+fn payload_ok(b: Payload) -> (result: bool) {
+    if b.kind == [109,105,115,115,105,110,103] { return true; }
+    if b.kind != [97,114,114,97,121] || b.count != b.items.len { return false; }
+    iterate i over b.items carrying ok: bool = true {
+        let item: Number = b.items[i];
+        next ok = ok && item.kind == [105,110,116,101,103,101,114] && item.integer >= 0 && item.integer <= 255;
+    }
+    return ok;
+}
+fn grants_ok(g: Grants) -> (result: bool) {
+    if g.kind != [97,114,114,97,121] || g.count == 0 || g.count != g.items.len { return false; }
+    iterate i over g.items carrying ok: bool = true {
+        let row: GrantRow = g.items[i];
+        let item: Grant = row.value;
+        if !row.is_object || !check.is_text(item.permission) || !payload_ok(item.bytes)
+            || (!check.absent(item.locator) && item.locator.kind != [115,116,114,105,110,103]) { return false; }
+        iterate j over row.keys carrying accepted: bool = true {
+            let k: [byte; up_to 4096] = row.keys[j];
+            if k != [99,97,112,97,98,105,108,105,116,121] && k != [108,111,99,97,116,111,114] && k != [98,121,116,101,115] { return false; }
+            next accepted = true;
+        }
+        iterate n over g.items carrying unique: bool = true {
+            let other: Grant = g.items[n].value;
+            if n < i && item.permission.text == other.permission.text && item.locator.text == other.locator.text { return false; }
+            next unique = true;
+        }
+        next ok = accepted && unique;
+    }
+    return ok;
+}
+fn assignments_ok(a: Assignments) -> (result: bool) {
+    if a.kind == [109,105,115,115,105,110,103] { return true; }
+    if a.kind != [97,114,114,97,121] || a.count != a.items.len { return false; }
+    iterate i over a.items carrying ok: bool = true {
+        let s: Assignment = a.items[i];
+        if !s.is_object || s.keys.len != 2 || !check.is_text(s.value.test_case_identity) || !grants_ok(s.value.grants) { return false; }
+        iterate j over a.items carrying unique: bool = true {
+            if j < i && a.items[j].value.test_case_identity.text == s.value.test_case_identity.text { return false; }
+            next unique = true;
+        }
+        next ok = unique;
+    }
+    return ok;
+}
+fn optional(f: check.Field) -> (result: bool) { return check.absent(f) || check.is_text(f); }
+fn optional_list(a: check.List) -> (result: bool) { return a.kind == [109,105,115,115,105,110,103] || check.valid(a); }
+fn arguments(a: check.List) -> (result: bool) {
+    if a.kind == [109,105,115,115,105,110,103] { return true; }
+    if a.kind != [97,114,114,97,121] || a.count == 0 || a.count > 16 || a.count != a.items.len { return false; }
+    iterate i over a.items carrying ok: bool = true {
+        next ok = ok && a.items[i].kind == [115,116,114,105,110,103] && a.items[i].text.len > 0;
+    }
+    return ok;
+}
+fn valid(e: Executor) -> (result: bool) {
+    let t: Number = e.timeout_seconds;
+    return check.is_text(e.provider) && check.is_text(e.entrypoint)
+        && check.known(e.kind, [[110,97,116,105,118,101,95,102,105,114,115,116,95,99,108,97,115,115,95,116,101,115,116],[99,111,109,112,105,108,101,95,101,120,112,101,114,105,109,101,110,116],[100,105,97,103,110,111,115,116,105,99,95,116,101,115,116],[98,97,99,107,101,110,100,95,99,104,101,99,107],[100,105,102,102,101,114,101,110,116,105,97,108,95,111,114,97,99,108,101],[109,105,103,114,97,116,105,111,110,95,112,97,114,105,116,121],[101,120,116,101,114,110,97,108,95,105,110,116,101,103,114,97,116,105,111,110]])
+        && optional(e.verifier_identity) && optional(e.target_identity) && optional(e.working_directory)
+        && optional_list(e.declaration_identities) && optional_list(e.test_case_identities)
+        && optional_list(e.source_paths) && optional_list(e.library_paths) && arguments(e.argv)
+        && (t.kind == [109,105,115,115,105,110,103] || (t.kind == [105,110,116,101,103,101,114] && t.integer >= 1 && t.integer <= 3600))
+        && assignments_ok(e.host_grants);
+}
+fn read(path: [byte; up_to 1024], schema: [byte; up_to 64]) -> (result: Unit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"plan.obligations.*.executor":{"object_view":true},"plan.obligations.*.executor.value.provider":{"inspect":"value"},"plan.obligations.*.executor.value.kind":{"inspect":"value"},"plan.obligations.*.executor.value.entrypoint":{"inspect":"value"},"plan.obligations.*.executor.value.verifier_identity":{"inspect":"value"},"plan.obligations.*.executor.value.target_identity":{"inspect":"value"},"plan.obligations.*.executor.value.working_directory":{"inspect":"value"},"plan.obligations.*.executor.value.timeout_seconds":{"inspect":"value"},"plan.obligations.*.executor.value.declaration_identities":{"inspect":"values"},"plan.obligations.*.executor.value.test_case_identities":{"inspect":"values"},"plan.obligations.*.executor.value.source_paths":{"inspect":"values"},"plan.obligations.*.executor.value.library_paths":{"inspect":"values"},"plan.obligations.*.executor.value.argv":{"inspect":"values"},"plan.obligations.*.executor.value.host_grants":{"inspect":"rows"},"plan.obligations.*.executor.value.host_grants.items.*.value.test_case_identity":{"inspect":"value"},"plan.obligations.*.executor.value.host_grants.items.*.value.grants":{"inspect":"rows"},"plan.obligations.*.executor.value.host_grants.items.*.value.grants.items.*.value.capability":{"inspect":"value"},"plan.obligations.*.executor.value.host_grants.items.*.value.grants.items.*.value.locator":{"inspect":"value"},"plan.obligations.*.executor.value.host_grants.items.*.value.grants.items.*.value.bytes":{"inspect":"values"},"plan.obligations.*.executor.value.host_grants.items.*.value.grants.items.*.value.permission":"capability"}
+    let input: Input = structured_project(path, schema, [123,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,34,58,123,34,111,98,106,101,99,116,95,118,105,101,119,34,58,116,114,117,101,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,112,114,111,118,105,100,101,114,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,107,105,110,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,101,110,116,114,121,112,111,105,110,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,116,97,114,103,101,116,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,119,111,114,107,105,110,103,95,100,105,114,101,99,116,111,114,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,116,105,109,101,111,117,116,95,115,101,99,111,110,100,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,100,101,99,108,97,114,97,116,105,111,110,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,115,111,117,114,99,101,95,112,97,116,104,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,108,105,98,114,97,114,121,95,112,97,116,104,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,97,114,103,118,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,104,111,115,116,95,103,114,97,110,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,114,111,119,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,104,111,115,116,95,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,104,111,115,116,95,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,114,111,119,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,104,111,115,116,95,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,99,97,112,97,98,105,108,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,104,111,115,116,95,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,108,111,99,97,116,111,114,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,104,111,115,116,95,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,98,121,116,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,118,97,108,117,101,46,104,111,115,116,95,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,112,101,114,109,105,115,115,105,111,110,34,58,34,99,97,112,97,98,105,108,105,116,121,34,125]);
+    return input.plan;
+}
+fn accepts(path: [byte; up_to 1024], schema: [byte; up_to 64], required: bool) -> (result: bool)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"plan.obligations.*.executor":{"inspect":"value"}}
+    let types: Types = structured_project(path, schema, [123,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,125]);
+    let unit: Unit = read(path, schema);
+    if unit.obligations.len != types.plan.obligations.len { return false; }
+    iterate i over unit.obligations carrying ok: bool = true {
+        let item: View = unit.obligations[i].executor;
+        let kind: [byte; up_to 16] = types.plan.obligations[i].executor.kind;
+        if item.present {
+            if !valid(item.value) { return false; }
+        } else {
+            if required || (kind != [109,105,115,115,105,110,103] && kind != [110,117,108,108]) { return false; }
+        }
+        next ok = true;
+    }
+    return ok;
+}

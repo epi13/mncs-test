@@ -134,7 +134,7 @@
       "contract_identity": "mncs.verification-plan/1",
       "contract_revision": "1",
       "consumer_identity": "mncs-test:verification-plan",
-      "evidence": "tools/family_contract.py",
+      "evidence": "native/mncs/test/verification_plan.mncs",
       "verification": {
         "check_identity": "mncs-test:verification-plan-contract",
         "executor": "mncs-test",
@@ -146,7 +146,7 @@
       "contract_identity": "mncs.verification-obligation-plan/1",
       "contract_revision": "1",
       "consumer_identity": "mncs-test:verification-obligation-plan",
-      "evidence": "tools/mncs_test.py",
+      "evidence": "native/mncs/test/obligation_plan.mncs",
       "verification": {
         "check_identity": "mncs-test:verification-obligation-plan-contract",
         "executor": "mncs-test",

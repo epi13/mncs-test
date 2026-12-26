@@ -1,0 +1,210 @@
+mncs 0.19;
+module mncs.test.obligation_inventory;
+use mncs.std.application.v1 as app;
+use mncs.test.verification_plan as check;
+use mncs.test.obligation_plan as plans;
+use mncs.test.obligation_executor as execs;
+use mncs.test.execution_requests as docs;
+
+record Evidence { subject_fields: check.List, definition_fields: check.List, execution_fields: check.List }
+record Backend { profiles: check.List, runtimes: check.List, backends: check.List }
+record BackendView { present: bool, value: Backend }
+record Retirement { trigger: check.Field, retain_as: check.Field, replacement: check.Field }
+record RetirementView { present: bool, value: Retirement }
+record Item {
+    identity: check.Field, title: check.Field, guarantee_domain: check.Field, evidence_role: check.Field,
+    lifecycle: check.Field, scope: check.Field, subjects: check.List, invalidation_dependencies: check.List,
+    evidence_identity: Evidence, backend_requirements: BackendView, retirement: RetirementView, notes: check.Field
+}
+record Inventory {
+    schema_version: check.Field, repository: check.Field, revision: u64, obligations: [Item; up_to 1024]
+}
+record Input { plan: Inventory, repository: [byte; up_to 4096], vocab: plans.Vocabulary }
+record Kinds { backend_requirements: check.Field, retirement: check.Field }
+record Rows { obligations: [Kinds; up_to 1024] }
+record Shape { plan: Rows }
+record Row { pages: [[byte; up_to 4096]; up_to 1024] }
+record Report {
+    schema_version: [byte; up_to 64], repository: [byte; up_to 4096], revision: u64, obligations: [Row; up_to 1024]
+}
+
+fn accepted(list: check.List) -> (result: bool) {
+    return list.kind == [110,117,108,108] || plans.optional_list(list);
+}
+fn valid(o: Item, fields: Kinds, v: plans.Vocabulary) -> (result: bool) {
+    let evidence: Evidence = o.evidence_identity;
+    if !check.is_text(o.identity) || !execs.optional(o.title) || !check.known(o.guarantee_domain, v.guarantee_domains)
+        || !check.known(o.evidence_role, v.evidence_roles) || !check.known(o.lifecycle, v.lifecycles)
+        || !check.known(o.scope, [[108,111,99,97,108],[99,111,110,115,117,109,101,114],[102,97,109,105,108,121],[114,101,112,111,115,105,116,111,114,121,95,99,97,110,111,110,105,99,97,108]])
+        || !check.valid(o.subjects) || !check.valid(o.invalidation_dependencies)
+        || !check.valid(evidence.subject_fields) || !check.valid(evidence.definition_fields)
+        || !check.valid(evidence.execution_fields) || !plans.optional(o.notes) { return false; }
+    if !check.absent(fields.backend_requirements) {
+        let b: Backend = o.backend_requirements.value;
+        if !o.backend_requirements.present || !accepted(b.profiles) || !accepted(b.runtimes) || !accepted(b.backends) { return false; }
+    }
+    if !check.absent(fields.retirement) {
+        let r: Retirement = o.retirement.value;
+        if !o.retirement.present || !check.is_text(r.trigger) || !plans.optional(r.replacement)
+            || !check.known(r.retain_as, [[100,101,108,101,116,101],[114,101,102,101,114,101,110,99,101,95,111,110,108,121],[115,99,104,101,100,117,108,101,100]]) { return false; }
+    }
+    return true;
+}
+
+// Keep optional fields absent. Build one independently bounded document
+// per obligation so the 1024 page limit does not span the entire inventory.
+fn text(d: docs.Document, key: [byte; up_to 4096], f: check.Field) -> (result: docs.Document)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if plans.none(f) { return d; }
+    let pages: [[byte; up_to 4096]; up_to 1024] = structured_encode(f.text);
+    return docs.append(docs.put(d, key), pages);
+}
+fn strings(d: docs.Document, key: [byte; up_to 4096], list: check.List) -> (result: docs.Document)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if list.kind == [109,105,115,115,105,110,103] { return d; }
+    let blank: [byte; up_to 4096] = [];
+    iterate i over list.items carrying values: [[byte; up_to 4096]; 1024] = [blank; 1024] {
+        next values = replace(values, i, list.items[i].text);
+    }
+    let pages: [[byte; up_to 4096]; up_to 1024] = structured_encode(values[0..list.items.len]);
+    return docs.append(docs.put(d, key), pages);
+}
+fn separator(d: docs.Document, i: u64) -> (result: docs.Document) {
+    if i == 0 { return d; }
+    return docs.put(d, [44]);
+}
+fn grant(d: docs.Document, item: execs.Grant) -> (result: docs.Document)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    let name: docs.Document = text(d, [123,34,99,97,112,97,98,105,108,105,116,121,34,58], item.permission);
+    let locator: [[byte; up_to 4096]; up_to 1024] = structured_encode(item.locator.text);
+    let loc: docs.Document = docs.append(docs.put(name, [44,34,108,111,99,97,116,111,114,34,58]), locator);
+    iterate i over item.bytes.items carrying bytes: [i64; 4096] = [0; 4096] {
+        next bytes = replace(bytes, i, item.bytes.items[i].integer);
+    }
+    let payload: [[byte; up_to 4096]; up_to 1024] = structured_encode(bytes[0..item.bytes.items.len]);
+    return docs.put(docs.append(docs.put(loc, [44,34,98,121,116,101,115,34,58]), payload), [125]);
+}
+fn grants(d: docs.Document, a: execs.Assignments) -> (result: docs.Document)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if a.kind == [109,105,115,115,105,110,103] { return d; }
+    iterate i over a.items carrying sets: docs.Document = docs.put(d, [44,34,104,111,115,116,95,103,114,97,110,116,115,34,58,91]) {
+        let item: execs.Set = a.items[i].value;
+        let header: docs.Document = text(separator(sets, i), [123,34,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,121,34,58], item.test_case_identity);
+        iterate j over item.grants.items carrying entries: docs.Document = docs.put(header, [44,34,103,114,97,110,116,115,34,58,91]) {
+            next entries = grant(separator(entries, j), item.grants.items[j].value);
+        }
+        next sets = docs.put(entries, [93,125]);
+    }
+    return docs.put(sets, [93]);
+}
+fn timeout(d: docs.Document, n: execs.Number) -> (result: docs.Document)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if n.kind == [109,105,115,115,105,110,103] { return d; }
+    let pages: [[byte; up_to 4096]; up_to 1024] = structured_encode(n.integer);
+    return docs.append(docs.put(d, [44,34,116,105,109,101,111,117,116,95,115,101,99,111,110,100,115,34,58]), pages);
+}
+fn executor(d: docs.Document, e: execs.Executor) -> (result: docs.Document)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    let a: docs.Document = text(d, [44,34,101,120,101,99,117,116,111,114,34,58,123,34,112,114,111,118,105,100,101,114,34,58], e.provider);
+    let b: docs.Document = text(a, [44,34,107,105,110,100,34,58], e.kind);
+    let c: docs.Document = text(b, [44,34,101,110,116,114,121,112,111,105,110,116,34,58], e.entrypoint);
+    let decl: docs.Document = strings(c, [44,34,100,101,99,108,97,114,97,116,105,111,110,95,105,100,101,110,116,105,116,105,101,115,34,58], e.declaration_identities);
+    let cases: docs.Document = strings(decl, [44,34,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,105,101,115,34,58], e.test_case_identities);
+    let sources: docs.Document = strings(cases, [44,34,115,111,117,114,99,101,95,112,97,116,104,115,34,58], e.source_paths);
+    let libs: docs.Document = strings(sources, [44,34,108,105,98,114,97,114,121,95,112,97,116,104,115,34,58], e.library_paths);
+    let verifier: docs.Document = text(libs, [44,34,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58], e.verifier_identity);
+    let target: docs.Document = text(verifier, [44,34,116,97,114,103,101,116,95,105,100,101,110,116,105,116,121,34,58], e.target_identity);
+    let dir: docs.Document = text(target, [44,34,119,111,114,107,105,110,103,95,100,105,114,101,99,116,111,114,121,34,58], e.working_directory);
+    let args: docs.Document = strings(dir, [44,34,97,114,103,118,34,58], e.argv);
+    return docs.put(grants(timeout(args, e.timeout_seconds), e.host_grants), [125]);
+}
+fn backend(d: docs.Document, view: BackendView) -> (result: docs.Document)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !view.present { return d; }
+    let b: Backend = view.value;
+    let base: docs.Document = docs.put(d, [44,34,98,97,99,107,101,110,100,95,114,101,113,117,105,114,101,109,101,110,116,115,34,58,123]);
+    let profiles: docs.Document = strings(base, [34,112,114,111,102,105,108,101,115,34,58], b.profiles);
+    let runtimes: docs.Document = strings(profiles, select(profiles.count == base.count, [34,114,117,110,116,105,109,101,115,34,58], [44,34,114,117,110,116,105,109,101,115,34,58]), b.runtimes);
+    let all: docs.Document = strings(runtimes, select(runtimes.count == base.count, [34,98,97,99,107,101,110,100,115,34,58], [44,34,98,97,99,107,101,110,100,115,34,58]), b.backends);
+    return docs.put(all, [125]);
+}
+fn retire(d: docs.Document, view: RetirementView) -> (result: docs.Document)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !view.present { return d; }
+    let a: docs.Document = text(d, [44,34,114,101,116,105,114,101,109,101,110,116,34,58,123,34,116,114,105,103,103,101,114,34,58], view.value.trigger);
+    let b: docs.Document = text(a, [44,34,114,101,116,97,105,110,95,97,115,34,58], view.value.retain_as);
+    return docs.put(text(b, [44,34,114,101,112,108,97,99,101,109,101,110,116,34,58], view.value.replacement), [125]);
+}
+fn normalize(o: Item, e: execs.Executor) -> (result: Row)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    let a: docs.Document = text(docs.start(), [123,34,105,100,101,110,116,105,116,121,34,58], o.identity);
+    let b: docs.Document = text(a, [44,34,116,105,116,108,101,34,58], select(check.absent(o.title), o.identity, o.title));
+    let c: docs.Document = text(b, [44,34,103,117,97,114,97,110,116,101,101,95,100,111,109,97,105,110,34,58], o.guarantee_domain);
+    let role: docs.Document = text(c, [44,34,101,118,105,100,101,110,99,101,95,114,111,108,101,34,58], o.evidence_role);
+    let life: docs.Document = text(role, [44,34,108,105,102,101,99,121,99,108,101,34,58], o.lifecycle);
+    let scope: docs.Document = text(life, [44,34,115,99,111,112,101,34,58], o.scope);
+    let subjects: docs.Document = strings(scope, [44,34,115,117,98,106,101,99,116,115,34,58], o.subjects);
+    let deps: docs.Document = strings(subjects, [44,34,105,110,118,97,108,105,100,97,116,105,111,110,95,100,101,112,101,110,100,101,110,99,105,101,115,34,58], o.invalidation_dependencies);
+    let sub: docs.Document = strings(deps, [44,34,101,118,105,100,101,110,99,101,95,105,100,101,110,116,105,116,121,34,58,123,34,115,117,98,106,101,99,116,95,102,105,101,108,100,115,34,58], o.evidence_identity.subject_fields);
+    let def: docs.Document = strings(sub, [44,34,100,101,102,105,110,105,116,105,111,110,95,102,105,101,108,100,115,34,58], o.evidence_identity.definition_fields);
+    let run_fields: docs.Document = strings(def, [44,34,101,120,101,99,117,116,105,111,110,95,102,105,101,108,100,115,34,58], o.evidence_identity.execution_fields);
+    let exec_doc: docs.Document = executor(docs.put(run_fields, [125]), e);
+    let extra: docs.Document = retire(backend(exec_doc, o.backend_requirements), o.retirement);
+    return Row { pages: docs.finish(text(extra, [44,34,110,111,116,101,115,34,58], o.notes)) };
+}
+fn read(path: [byte; up_to 1024]) -> (result: Input)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"plan.schema_version":{"inspect":"value"},"plan.repository":{"inspect":"value"},"plan.obligations.*.identity":{"inspect":"value"},"plan.obligations.*.title":{"inspect":"value"},"plan.obligations.*.guarantee_domain":{"inspect":"value"},"plan.obligations.*.evidence_role":{"inspect":"value"},"plan.obligations.*.lifecycle":{"inspect":"value"},"plan.obligations.*.scope":{"inspect":"value"},"plan.obligations.*.notes":{"inspect":"value"},"plan.obligations.*.subjects":{"inspect":"values"},"plan.obligations.*.invalidation_dependencies":{"inspect":"values"},"plan.obligations.*.evidence_identity.subject_fields":{"inspect":"values"},"plan.obligations.*.evidence_identity.definition_fields":{"inspect":"values"},"plan.obligations.*.evidence_identity.execution_fields":{"inspect":"values"},"plan.obligations.*.backend_requirements.value.profiles":{"inspect":"values"},"plan.obligations.*.backend_requirements.value.runtimes":{"inspect":"values"},"plan.obligations.*.backend_requirements.value.backends":{"inspect":"values"},"plan.obligations.*.retirement.value.trigger":{"inspect":"value"},"plan.obligations.*.retirement.value.retain_as":{"inspect":"value"},"plan.obligations.*.retirement.value.replacement":{"inspect":"value"},"plan.obligations.*.backend_requirements":{"object_view":true},"plan.obligations.*.retirement":{"object_view":true}}
+    return structured_project(path, [109,110,99,115,46,116,101,115,116,46,111,98,108,105,103,97,116,105,111,110,45,105,110,118,101,110,116,111,114,121,47,49], [123,34,112,108,97,110,46,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,114,101,112,111,115,105,116,111,114,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,116,105,116,108,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,103,117,97,114,97,110,116,101,101,95,100,111,109,97,105,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,118,105,100,101,110,99,101,95,114,111,108,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,108,105,102,101,99,121,99,108,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,115,99,111,112,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,110,111,116,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,115,117,98,106,101,99,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,105,110,118,97,108,105,100,97,116,105,111,110,95,100,101,112,101,110,100,101,110,99,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,118,105,100,101,110,99,101,95,105,100,101,110,116,105,116,121,46,115,117,98,106,101,99,116,95,102,105,101,108,100,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,118,105,100,101,110,99,101,95,105,100,101,110,116,105,116,121,46,100,101,102,105,110,105,116,105,111,110,95,102,105,101,108,100,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,118,105,100,101,110,99,101,95,105,100,101,110,116,105,116,121,46,101,120,101,99,117,116,105,111,110,95,102,105,101,108,100,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,98,97,99,107,101,110,100,95,114,101,113,117,105,114,101,109,101,110,116,115,46,118,97,108,117,101,46,112,114,111,102,105,108,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,98,97,99,107,101,110,100,95,114,101,113,117,105,114,101,109,101,110,116,115,46,118,97,108,117,101,46,114,117,110,116,105,109,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,98,97,99,107,101,110,100,95,114,101,113,117,105,114,101,109,101,110,116,115,46,118,97,108,117,101,46,98,97,99,107,101,110,100,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,116,105,114,101,109,101,110,116,46,118,97,108,117,101,46,116,114,105,103,103,101,114,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,116,105,114,101,109,101,110,116,46,118,97,108,117,101,46,114,101,116,97,105,110,95,97,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,116,105,114,101,109,101,110,116,46,118,97,108,117,101,46,114,101,112,108,97,99,101,109,101,110,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,98,97,99,107,101,110,100,95,114,101,113,117,105,114,101,109,101,110,116,115,34,58,123,34,111,98,106,101,99,116,95,118,105,101,119,34,58,116,114,117,101,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,116,105,114,101,109,101,110,116,34,58,123,34,111,98,106,101,99,116,95,118,105,101,119,34,58,116,114,117,101,125,125]);
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    let path: [byte; up_to 1024] = context.argv[0];
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,111,98,108,105,103,97,116,105,111,110,45,105,110,118,101,110,116,111,114,121,47,49];
+    let input: Input = read(path);
+    let inv: Inventory = input.plan;
+    if !check.same(inv.schema_version, [109,110,99,115,45,102,97,109,105,108,121,46,118,101,114,105,102,105,99,97,116,105,111,110,45,111,98,108,105,103,97,116,105,111,110,45,105,110,118,101,110,116,111,114,121,47,118,49])
+        || !check.same(inv.repository, input.repository) || inv.revision == 0 { return app.failure([105,110,118,97,108,105,100,32,105,110,118,101,110,116,111,114,121,32,98,105,110,100,105,110,103], 2); }
+    if !execs.accepts(path, schema, true) { return app.failure([105,110,118,97,108,105,100,32,105,110,118,101,110,116,111,114,121,32,101,120,101,99,117,116,111,114], 2); }
+    let executors: execs.Unit = execs.read(path, schema);
+    // {"plan.obligations.*.backend_requirements":{"inspect":"value"},"plan.obligations.*.retirement":{"inspect":"value"}}
+    let types: Shape = structured_project(path, schema, [123,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,98,97,99,107,101,110,100,95,114,101,113,117,105,114,101,109,101,110,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,116,105,114,101,109,101,110,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,125]);
+    let empty: Row = Row { pages: [] };
+    iterate i over inv.obligations carrying result: [Row; 1024] = [empty; 1024] {
+        let item: Item = inv.obligations[i];
+        if !valid(item, types.plan.obligations[i], input.vocab) { return app.failure([105,110,118,97,108,105,100,32,105,110,118,101,110,116,111,114,121,32,111,98,108,105,103,97,116,105,111,110], 2); }
+        iterate j over inv.obligations carrying unique: bool = true {
+            if j < i && item.identity.text == inv.obligations[j].identity.text { return app.failure([100,117,112,108,105,99,97,116,101,32,111,98,108,105,103,97,116,105,111,110], 2); }
+            next unique = true;
+        }
+        next result = replace(result, i, normalize(item, executors.obligations[i].executor.value));
+    }
+    let report: Report = Report { schema_version: [109,110,99,115,46,116,101,115,116,46,111,98,108,105,103,97,116,105,111,110,45,105,110,118,101,110,116,111,114,121,45,114,101,115,117,108,116,47,49], repository: inv.repository.text,
+        revision: inv.revision, obligations: result[0..inv.obligations.len] };
+    if structured_write(context.argv[1], report.schema_version, report) == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,111,98,108,105,103,97,116,105,111,110,115], 3); }
+    return app.success([]);
+}

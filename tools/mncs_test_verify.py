@@ -1506,9 +1506,7 @@ APPLICATION_VM_COMMAND = (
     "--grant-process vm=../mncs-vm/target/release/mncs-vm "
     "--grant-fs libraries=native/mncs/test "
     "--grant-read-page application=tests/native_application_build_readiness.mncs "
-    "--grant-structured artifacts --step-budget 8000000 -- "
-    "../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe "
-    "../mncs-vm/target/release/mncs-vm"
+    "--grant-structured artifacts --step-budget 8000000"
 ).split()
 
 

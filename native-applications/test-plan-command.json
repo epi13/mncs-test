@@ -1,0 +1,21 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.plan-command",
+  "source": "../tests/plan_command.mncs",
+  "module": "tests.plan_command",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "91aad36219e63a2fcdd3400f0235d5e1cde3c0afec1868a70442b25f3e475f37",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    ".."
+  ],
+  "environment_keys": [
+    "PATH",
+    "XDG_RUNTIME_DIR"
+  ],
+  "required_capabilities": [
+    "runner",
+    "results"
+  ]
+}

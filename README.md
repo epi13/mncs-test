@@ -319,8 +319,8 @@ The Python adapter still opens the compiler provider and VM session.
 
 Run the Project entry commands from the repository root. Twenty-four suites
 exercise 168 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Twenty-two MNCS applications
-check inventory bindings, suite requests, status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
+skip. Each suite retains its own native result in `.mncs/`. The native applications
+check family plans, obligation evidence, inventory bindings, suite requests, status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
 result projection, JSON rendering and key ordering, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires PATH, XDG_RUNTIME_DIR for nested process supervision, the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
@@ -649,11 +649,30 @@ The machine-readable lifecycle is recorded in
 explicit compatibility/differential oracle through
 [`bin/mncs-test-compat`](bin/mncs-test-compat).
 
-The compatibility adapter still consumes `--verification-plan` and the
-legacy `mncs.verification-plan/1` transport contract. The native command
-currently consumes exact `--test-identity` values and compiler inventory
-directly; typed verification-plan ingestion is a next runtime/library slice.
-No stale or incomplete plan is silently widened to the full suite.
+## Family plans
+
+The compatibility runner transports verification plans, obligation plans
+and repository inventories to the MNCS validators. Use the Gen 10 compiler
+with the `object_pages` projection. The verification digest omits only the
+top-level plan ID, presentation extension, diagnostic annotations and
+underscore-prefixed fields. The obligation digest omits only its own ID.
+Both include nested keys and other extensions.
+
+Relative verification source paths resolve beside the plan. Single-source
+runs bind the declared path to the manifest source. Paired plans must agree
+on the source and verification plan ID. The runner checks the bundled schema
+pins unless a configured Commons schema is selected.
+
+The validators accept up to 1,024 rows per list, including evidence and
+obligations, and up to 4,096 UTF-8 bytes per identity. The structured input,
+projection and execution limits also apply. Executor argument vectors are
+limited to 16 entries and grant payloads to 4,096 bytes. An invalid plan
+cannot widen selection to the full suite.
+
+The VM integration obligation uses 15 arguments. It reuses the sibling
+compiler and VM paths named by the process grants. Standalone callers can
+still pass both paths explicitly after `--`. Both forms require the same
+grants and step budget.
 
 ## Quick start
 
@@ -728,6 +747,9 @@ bin/mncs-test-verification-report tests/fixtures/verification-report/mixed.json 
 ../mncs-language/target/release/mncs run-app native-applications/test-history-selection-integration.json --grant-structured test_artifact --step-budget 128000000
 ../mncs-language/target/release/mncs run-app native-applications/test-inventory-cases-integration.json --grant-structured test_artifact --step-budget 8000000
 ../mncs-language/target/release/mncs run-app native-applications/test-suite-requests-integration.json --grant-structured test_artifact --step-budget 8000000
+../mncs-language/target/release/mncs run-app native-applications/test-verification-plan-integration.json --grant-structured test_artifact --step-budget 128000000
+../mncs-language/target/release/mncs run-app native-applications/test-obligation-plan-integration.json --grant-structured test_artifact --step-budget 128000000
+../mncs-language/target/release/mncs run-app native-applications/test-plan-command.json --grant-process runner=bin/mncs-test-compat --grant-structured results --step-budget 8000000 -- bin/mncs-test-compat ../mncs-language/target/release/mncs
 ```
 
 From an entered MNCS session the same operation is one command:
@@ -917,7 +939,7 @@ witnesses or platform-specific action checks.
 
 Current limitations are recorded in [`pressures/`](pressures/README.md) and
 linked to existing Commons records. The important remaining boundaries are
-native manifest/verification-plan ingestion, platform process supervision for
+compatibility CLI and file transport, platform process supervision for
 tests that themselves need child processes, and compiler-owned typed inventory
 consumption by future MNCS modules. Compiler-owned inventory removes source
 regex discovery, and retained embed sessions remove subprocess-per-test from

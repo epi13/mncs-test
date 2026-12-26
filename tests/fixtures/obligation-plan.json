@@ -1,0 +1,148 @@
+{
+  "schema_version": "mncs.test.obligation-plan/1",
+  "vocab": {
+    "statuses": [
+      "required",
+      "current",
+      "new_execution_required",
+      "stale",
+      "contradictory",
+      "selection_unresolved",
+      "escalation_required",
+      "not_selected"
+    ],
+    "guarantee_domains": [
+      "semantic",
+      "parser_front_end",
+      "type_system",
+      "compiler",
+      "runtime",
+      "backend_portability",
+      "integration",
+      "family_contract"
+    ],
+    "lifecycles": [
+      "permanent",
+      "transitional",
+      "scheduled",
+      "reference_only",
+      "retired"
+    ],
+    "evidence_roles": [
+      "canonical_regression",
+      "conformance",
+      "differential_oracle",
+      "migration_parity",
+      "pressure_reproducer",
+      "historical_reference"
+    ]
+  },
+  "plan": {
+    "schema_version": "mncs.verification-obligation-plan/1",
+    "verification_plan_id": "8461b9433f673142442183aaef67b04aa1abf79d5506acbcf8dffbb613dd8d6c",
+    "source": {
+      "path": "../self_suite.mncs",
+      "sha256": "792b52e6b17ac58ea0dcd3657c1adf6d7fcbb3f67a1a6596bdc9b323616ee8f3",
+      "subject_identity": "mncs:0.2:program:tests.self_suite",
+      "subject_fingerprint": "b710fbb02de20d032d1a931d48b74cfa601b72e2a70d0ebdf01c678a4d049534"
+    },
+    "impact_identity": "impact",
+    "inventory": {
+      "identity": "inventory",
+      "revision": 1,
+      "repository": "example"
+    },
+    "repository": {
+      "identity": "example",
+      "revision": "r1",
+      "fingerprint": "fp1",
+      "inventory_identity": "inventory",
+      "scope": "repository_canonical",
+      "complete": true,
+      "required_obligation_identities": [
+        "check"
+      ],
+      "selected_obligation_identities": [
+        "check"
+      ],
+      "missing_obligation_identities": [],
+      "compiler_test_inventories": [
+        {
+          "path": "test.mncs",
+          "scope": "source_module",
+          "identity": "source",
+          "test_case_identities": [
+            "test"
+          ]
+        }
+      ]
+    },
+    "obligations": [
+      {
+        "identity": "check",
+        "scope": "repository_canonical",
+        "status": "current",
+        "lifecycle": "permanent",
+        "guarantee_domain": "integration",
+        "evidence_role": "conformance",
+        "reason": "unchanged",
+        "executor": {
+          "provider": "mncs-test",
+          "kind": "native_first_class_test",
+          "entrypoint": "mncs test",
+          "argv": [
+            "check",
+            "check"
+          ],
+          "timeout_seconds": 300,
+          "host_grants": [
+            {
+              "test_case_identity": "test",
+              "grants": [
+                {
+                  "capability": "read",
+                  "bytes": [
+                    0,
+                    128,
+                    255
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "subject_identity": "subject_identity-one",
+        "subject_fingerprint": "subject_fingerprint-one",
+        "definition_identity": "definition_identity-one",
+        "executor_identity": "executor_identity-one",
+        "verifier_identity": "verifier_identity-one",
+        "invalidation_identity": "invalidation_identity-one"
+      }
+    ],
+    "evidence": [
+      {
+        "status": "PASS",
+        "evidence_identity": "e1",
+        "obligation_identity": "check",
+        "repository_identity": "example",
+        "repository_fingerprint": "fp1",
+        "subject_identity": "subject_identity-one",
+        "subject_fingerprint": "subject_fingerprint-one",
+        "definition_identity": "definition_identity-one",
+        "executor_identity": "executor_identity-one",
+        "verifier_identity": "verifier_identity-one",
+        "invalidation_identity": "invalidation_identity-one"
+      }
+    ],
+    "stop": {
+      "sufficient_to_stop": true,
+      "required_obligation_identities": [
+        "check"
+      ],
+      "new_execution_required": [],
+      "escalation_reasons": [],
+      "boundary": "repository"
+    },
+    "obligation_plan_id": "9eef6db02daff843ed31589df7271c24f781bb29592588cc5c18f1b6642fe355"
+  }
+}

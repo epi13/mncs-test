@@ -8,6 +8,10 @@
     "mncs-verification-plan-1.schema.json": {
       "id": "https://github.com/epi13/MNCS-Commons/blob/main/schemas/mncs-verification-plan-1.schema.json",
       "sha256": "5f42ed4beaf02259dd9083249f017f303fc8a63d040e34b0d2677cc6b77ec3e1"
+    },
+    "mncs-obligation-vocabulary-1.json": {
+      "id": "mncs.test.obligation-vocabulary/1",
+      "sha256": "af51b37646e5878cda193e861136aece4c1dde1f2c8547c0cdf37991d7a4347c"
     }
   }
 }
