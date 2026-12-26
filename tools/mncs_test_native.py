@@ -190,7 +190,7 @@ def _materialize_application_descriptor(
 
 def run_native_app(
     descriptor_name: str,
-    request: dict,
+    request: dict | bytes,
     *,
     request_schema: str,
     result_schema: str,
@@ -205,9 +205,11 @@ def run_native_app(
     filesystem: tuple[str, Path] | None = None,
 ) -> dict:
     """Evaluate one native application and return its validated result."""
-    if not isinstance(request, dict):
-        raise NativeTransportError("native application request must be an object")
-    if request.get("schema_version") != request_schema:
+    # Raw JSON goes to the descriptor's schema-checked structured reader.
+    # Preserve escaping, duplicate keys and byte boundaries until that read.
+    if not isinstance(request, (dict, bytes)):
+        raise NativeTransportError("native application request must be an object or JSON bytes")
+    if isinstance(request, dict) and request.get("schema_version") != request_schema:
         raise NativeTransportError("native application request has an invalid schema version")
     descriptor = repo_root() / "native-applications" / descriptor_name
     if not descriptor.is_file():
@@ -245,7 +247,7 @@ def run_native_app(
             extra_result_paths = {
                 name: directory_path / name for name in extra_result_filenames
             }
-            request_path.write_text(json.dumps(request), encoding="utf-8")
+            request_path.write_bytes(request if isinstance(request, bytes) else json.dumps(request).encode())
             relative_request = request_path.relative_to(cwd).as_posix()
             relative_result = result_path.relative_to(cwd).as_posix()
             command = [mncs, "run-app", str(invocation_descriptor)]

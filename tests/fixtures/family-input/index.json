@@ -1,0 +1,203 @@
+{
+  "schema_version": "mncs.test.family-input-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/family-input/ordinary.json",
+      "manifest": false,
+      "valid": true,
+      "digest": "30bed062b2d5865b2508df7991481aebd34c7770fba721f99d6b49ca275b975c"
+    },
+    {
+      "path": "tests/fixtures/family-input/escapes.json",
+      "manifest": false,
+      "valid": true,
+      "digest": "9deb9b4d92677ba8aeaa8ce5b90d05c43fd79631bb71c83a44792046e3f96189"
+    },
+    {
+      "path": "tests/fixtures/family-input/escaped-510.json",
+      "manifest": false,
+      "valid": true,
+      "digest": "c9aebff9d9bd8785217942a6d84656e0bffc4773949cee3a7116bc0e9c2af7af"
+    },
+    {
+      "path": "tests/fixtures/family-input/escaped-516.json",
+      "manifest": false,
+      "valid": true,
+      "digest": "6b226554f691d3a576e95e00bd64dec0f03c666c42f436c23061d1e9cf984a5d"
+    },
+    {
+      "path": "tests/fixtures/family-input/extensions.json",
+      "manifest": false,
+      "valid": true,
+      "digest": "30bed062b2d5865b2508df7991481aebd34c7770fba721f99d6b49ca275b975c"
+    },
+    {
+      "path": "tests/fixtures/family-input/duplicate-key.json",
+      "manifest": false,
+      "valid": true,
+      "digest": "30bed062b2d5865b2508df7991481aebd34c7770fba721f99d6b49ca275b975c"
+    },
+    {
+      "path": "tests/fixtures/family-input/padding.json",
+      "manifest": false,
+      "valid": true,
+      "digest": "30bed062b2d5865b2508df7991481aebd34c7770fba721f99d6b49ca275b975c"
+    },
+    {
+      "path": "tests/fixtures/family-input/long.json",
+      "manifest": false,
+      "valid": true,
+      "digest": "8de754e86b846cf2b121a400af7c06481ec9a10e751bcc8351e56f9cf01c9379"
+    },
+    {
+      "path": "tests/fixtures/family-input/schema.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/malformed.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/bad-check_identity.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/bad-contract_identity.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/bad-contract_revision.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/bad-verification_plan_id.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/bad-family_graph_identity.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/bad-edge_fingerprint.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/bad-source_change_sha256.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/no-source.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/number.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/null.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/non-string.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/not-present.json",
+      "manifest": false,
+      "valid": false,
+      "digest": ""
+    },
+    {
+      "path": "tests/fixtures/family-input/repository.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "34eedb0b48256cee3b3c884eb151a7fe0d56b1f90001637042f0ca5f6de3e27c"
+    },
+    {
+      "path": "tests/fixtures/family-input/reversed.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "34eedb0b48256cee3b3c884eb151a7fe0d56b1f90001637042f0ca5f6de3e27c"
+    },
+    {
+      "path": "tests/fixtures/family-input/duplicates.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/quoted.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "c0ea9aa9ef2df13048c69ce76187786aa4b6ed32fce944a3f91ae5237bd99fb9"
+    },
+    {
+      "path": "tests/fixtures/family-input/long-escape.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "2f6bfdf0ef3d1367ed69fd56cb2e8801a22f0f932fcc0766ccaf98bd39cb8b84"
+    },
+    {
+      "path": "tests/fixtures/family-input/unsafe.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/parent.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    },
+    {
+      "path": "tests/fixtures/family-input/count-64.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "0ca53dec27bdbd02ea8b863ec263f49a96a27dd21e076909ee1e028dccf62824"
+    },
+    {
+      "path": "tests/fixtures/family-input/count-65.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "99615b836c85d5713d6225e13436bff467925bb72cba095b4269ac8e0ddcf61f"
+    },
+    {
+      "path": "tests/fixtures/family-input/count-256.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "a0ad5a1720af9352e18512c8cd2c74abdd1b13bcd0dc43b4d887185f2ebffb9f"
+    },
+    {
+      "path": "tests/fixtures/family-input/count-257.json",
+      "manifest": true,
+      "valid": true,
+      "digest": "fe6ad6b871953ac2179d869e660afd7447cdeece620ec745becc596c1ec53739"
+    }
+  ]
+}

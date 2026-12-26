@@ -1,0 +1,68 @@
+mncs 0.19;
+module mncs.test.family_request;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+
+// Project only fields consumed by the runner. Extensions remain opaque.
+record Scalar { kind: [byte; up_to 16], text: [byte; up_to 4096] }
+record Input {
+    check_identity: Scalar,
+    contract_identity: Scalar,
+    contract_revision: Scalar,
+    verification_plan_id: Scalar,
+    family_graph_identity: Scalar,
+    edge_fingerprint: Scalar,
+    source_change_sha256: Scalar
+}
+record Binding {
+    schema_version: [byte; up_to 64],
+    check_identity: [byte; up_to 4096],
+    contract_identity: [byte; up_to 4096],
+    contract_revision: [byte; up_to 4096],
+    verification_plan_id: [byte; up_to 4096],
+    family_graph_identity: [byte; up_to 4096],
+    edge_fingerprint: [byte; up_to 4096],
+    source_change_sha256: [byte; up_to 4096]
+}
+
+fn nonempty(value: Scalar) -> (result: bool) {
+    return seq.equals_byte_view(value.kind, [115,116,114,105,110,103]) && value.text.len > 0;
+}
+fn digest(value: Scalar) -> (result: bool) {
+    if !nonempty(value) || value.text.len != 64 { return false; }
+    iterate i over value.text carrying valid: bool = true {
+        let c: byte = value.text[i];
+        next valid = valid && ((c >= 48 && c <= 57) || (c >= 97 && c <= 102));
+    }
+    return valid;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    // {"check_identity":{"scalar":true},"contract_identity":{"scalar":true},"contract_revision":{"scalar":true},"verification_plan_id":{"scalar":true},"family_graph_identity":{"scalar":true},"edge_fingerprint":{"scalar":true},"source_change_sha256":{"scalar":true}}
+    let input: Input = structured_project(context.argv[0], [109,110,99,115,46,102,97,109,105,108,121,45,99,104,101,99,107,45,114,101,113,117,101,115,116,47,49], [123,34,99,104,101,99,107,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,99,111,110,116,114,97,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,99,111,110,116,114,97,99,116,95,114,101,118,105,115,105,111,110,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,118,101,114,105,102,105,99,97,116,105,111,110,95,112,108,97,110,95,105,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,102,97,109,105,108,121,95,103,114,97,112,104,95,105,100,101,110,116,105,116,121,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,101,100,103,101,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,115,111,117,114,99,101,95,99,104,97,110,103,101,95,115,104,97,50,53,54,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,125]);
+    if !nonempty(input.check_identity) { return app.failure([102,97,109,105,108,121,32,99,104,101,99,107,32,114,101,113,117,101,115,116,32,99,104,101,99,107,95,105,100,101,110,116,105,116,121,32,109,117,115,116,32,98,101,32,110,111,110,45,101,109,112,116,121], 3); }
+    if !nonempty(input.contract_identity) { return app.failure([102,97,109,105,108,121,32,99,104,101,99,107,32,114,101,113,117,101,115,116,32,99,111,110,116,114,97,99,116,95,105,100,101,110,116,105,116,121,32,109,117,115,116,32,98,101,32,110,111,110,45,101,109,112,116,121], 3); }
+    if !nonempty(input.contract_revision) { return app.failure([102,97,109,105,108,121,32,99,104,101,99,107,32,114,101,113,117,101,115,116,32,99,111,110,116,114,97,99,116,95,114,101,118,105,115,105,111,110,32,109,117,115,116,32,98,101,32,110,111,110,45,101,109,112,116,121], 3); }
+    if !digest(input.verification_plan_id) { return app.failure([102,97,109,105,108,121,32,99,104,101,99,107,32,114,101,113,117,101,115,116,32,118,101,114,105,102,105,99,97,116,105,111,110,95,112,108,97,110,95,105,100,32,109,117,115,116,32,98,101,32,97,32,108,111,119,101,114,99,97,115,101,32,100,105,103,101,115,116], 3); }
+    if !digest(input.family_graph_identity) { return app.failure([102,97,109,105,108,121,32,99,104,101,99,107,32,114,101,113,117,101,115,116,32,102,97,109,105,108,121,95,103,114,97,112,104,95,105,100,101,110,116,105,116,121,32,109,117,115,116,32,98,101,32,97,32,108,111,119,101,114,99,97,115,101,32,100,105,103,101,115,116], 3); }
+    if !digest(input.edge_fingerprint) { return app.failure([102,97,109,105,108,121,32,99,104,101,99,107,32,114,101,113,117,101,115,116,32,101,100,103,101,95,102,105,110,103,101,114,112,114,105,110,116,32,109,117,115,116,32,98,101,32,97,32,108,111,119,101,114,99,97,115,101,32,100,105,103,101,115,116], 3); }
+    if !digest(input.source_change_sha256) { return app.failure([102,97,109,105,108,121,32,99,104,101,99,107,32,114,101,113,117,101,115,116,32,115,111,117,114,99,101,95,99,104,97,110,103,101,95,115,104,97,50,53,54,32,109,117,115,116,32,98,101,32,97,32,108,111,119,101,114,99,97,115,101,32,100,105,103,101,115,116], 3); }
+    let output: Binding = Binding {
+        schema_version: [109,110,99,115,46,116,101,115,116,46,102,97,109,105,108,121,45,98,105,110,100,105,110,103,47,49],
+        check_identity: input.check_identity.text,
+        contract_identity: input.contract_identity.text,
+        contract_revision: input.contract_revision.text,
+        verification_plan_id: input.verification_plan_id.text,
+        family_graph_identity: input.family_graph_identity.text,
+        edge_fingerprint: input.edge_fingerprint.text,
+        source_change_sha256: input.source_change_sha256.text
+    };
+    let size: u64 = structured_write(context.argv[1], output.schema_version, output);
+    if size == 0 { return app.failure([98,105,110,100,105,110,103,32,112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 4); }
+    return app.success([]);
+}

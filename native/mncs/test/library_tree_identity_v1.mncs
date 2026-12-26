@@ -16,7 +16,7 @@ record LibraryTreeEntryV2 {
 record LibraryTreeIdentityRequestV2 {
     schema_version: [byte; up_to 64],
     entry_count: u64,
-    entries: [LibraryTreeEntryV2; up_to 512]
+    entries: [LibraryTreeEntryV2; up_to 1024]
 }
 
 record LibraryTreeIdentityResultV1 {
@@ -33,8 +33,8 @@ record LibraryTreePathCompareStateV1 {
 }
 
 record LibraryTreeMergeStateV1 {
-    source: [LibraryTreeEntryV2; 512],
-    target: [LibraryTreeEntryV2; 512],
+    source: [LibraryTreeEntryV2; 1024],
+    target: [LibraryTreeEntryV2; 1024],
     count: u64,
     width: u64,
     middle: u64,
@@ -73,7 +73,7 @@ fn valid_entry(entry: LibraryTreeEntryV2) -> (result: bool) {
 fn valid_request(request: LibraryTreeIdentityRequestV2) -> (result: bool) {
     if !same_bytes(request.schema_version, request_schema())
         || request.entry_count != request.entries.len
-        || request.entry_count > 512 {
+        || request.entry_count > 1024 {
         return false;
     }
     iterate i over request.entries carrying valid: bool = true {
@@ -201,21 +201,21 @@ fn merge_min(left: u64, right: u64) -> (result: u64) {
     return select(left < right, left, right);
 }
 
-fn pad_entries(entries: [LibraryTreeEntryV2; up_to 512]) -> (result: [LibraryTreeEntryV2; 512]) {
+fn pad_entries(entries: [LibraryTreeEntryV2; up_to 1024]) -> (result: [LibraryTreeEntryV2; 1024]) {
     let empty: LibraryTreeEntryV2 = empty_tree_entry();
-    iterate i over entries carrying values: [LibraryTreeEntryV2; 512] = [empty; 512] {
+    iterate i over entries carrying values: [LibraryTreeEntryV2; 1024] = [empty; 1024] {
         next values = replace(values, i, entries[i]);
     }
     return values;
 }
 
-fn empty_tree_merge(entries: [LibraryTreeEntryV2; 512], count: u64) -> (result: LibraryTreeMergeStateV1) {
+fn empty_tree_merge(entries: [LibraryTreeEntryV2; 1024], count: u64) -> (result: LibraryTreeMergeStateV1) {
     let empty: LibraryTreeEntryV2 = empty_tree_entry();
     let middle: u64 = merge_min(1, count);
     let end: u64 = merge_min(2, count);
     return LibraryTreeMergeStateV1 {
         source: entries,
-        target: [empty; 512],
+        target: [empty; 1024],
         count: count,
         width: 1,
         middle: middle,
@@ -271,10 +271,10 @@ fn tree_merge_output_step(state: LibraryTreeMergeStateV1, index: u64) -> (result
 
 fn tree_merge_pass(state: LibraryTreeMergeStateV1) -> (result: LibraryTreeMergeStateV1) {
     if state.width >= state.count { return state; }
-    iterate i up_to 512 carrying current: LibraryTreeMergeStateV1 = state {
+    iterate i up_to 1024 carrying current: LibraryTreeMergeStateV1 = state {
         next current = tree_merge_output_step(current, i);
     }
-    let merged: [LibraryTreeEntryV2; 512] = current.target;
+    let merged: [LibraryTreeEntryV2; 1024] = current.target;
     let width: u64 = state.width *% 2;
     let middle: u64 = merge_min(width, state.count);
     let end: u64 = merge_min(width *% 2, state.count);
@@ -291,40 +291,43 @@ fn tree_merge_pass(state: LibraryTreeMergeStateV1) -> (result: LibraryTreeMergeS
     };
 }
 
-fn sort_entries(entries: [LibraryTreeEntryV2; up_to 512], count: u64) -> (result: [LibraryTreeEntryV2; 512]) {
+fn sort_entries(entries: [LibraryTreeEntryV2; up_to 1024], count: u64) -> (result: [LibraryTreeEntryV2; 1024]) {
     let initial: LibraryTreeMergeStateV1 = empty_tree_merge(pad_entries(entries), count);
-    iterate pass up_to 9 carrying current: LibraryTreeMergeStateV1 = initial {
+    iterate pass up_to 10 carrying current: LibraryTreeMergeStateV1 = initial {
         next current = tree_merge_pass(current);
     }
     return current.source;
 }
 
 // The v2 wire still carries four little-endian words per leaf.
-// Use two pages per entry so no path truncation or padding enters the hash.
-fn put_page(pages: [[byte; up_to 4096]; 1024], index: u64, part: [byte; up_to 4096]) -> (result: [[byte; up_to 4096]; 1024]) {
-    return replace(pages, index, part);
+// One live page holds the path, NUL separator, hexadecimal digest and LF.
+// This preserves the byte stream and uses one page per file at the limit.
+fn tree_line(item: LibraryTreeEntryV2) -> (result: [byte; up_to 4096]) {
+    let hex: [byte; 64] = leaf_digest_hex(item.leaf_sha256_words);
+    let size: u64 = item.path.len;
+    iterate i over item.path carrying path: [byte; 1090] = [0; 1090] {
+        next path = replace(path, i, item.path[i]);
+    }
+    iterate j over hex carrying row: [byte; 1090] = path {
+        next row = replace(row, size + 1 + j, hex[j]);
+    }
+    let line: [byte; 1090] = replace(row, size + 65, 10);
+    return line[0..size + 66];
 }
 
 fn tree_digest(request: LibraryTreeIdentityRequestV2) -> (result: [byte; 32])
     capability test_artifact
     effect sha256_digest authorized_by test_artifact
 {
-    let sorted: [LibraryTreeEntryV2; 512] = sort_entries(request.entries, request.entry_count);
+    let sorted: [LibraryTreeEntryV2; 1024] = sort_entries(request.entries, request.entry_count);
     let blank: [byte; up_to 4096] = [];
     iterate i over request.entries carrying pages: [[byte; up_to 4096]; 1024] = [blank; 1024] {
-        let item: LibraryTreeEntryV2 = sorted[i];
-        let hex: [byte; 64] = leaf_digest_hex(item.leaf_sha256_words);
-        iterate j up_to 64 carrying suffix: [byte; 66] = [0; 66] {
-            next suffix = replace(suffix, j + 1, hex[j]);
-        }
-        let line: [byte; 66] = replace(suffix, 65, 10);
-        let path: [[byte; up_to 4096]; 1024] = put_page(pages, 2 * i, item.path);
-        next pages = put_page(path, 2 * i + 1, line[0..66]);
+        next pages = replace(pages, i, tree_line(sorted[i]));
     }
-    return sha256_pages(pages[0..request.entry_count * 2]);
+    return sha256_pages(pages[0..request.entry_count]);
 }
 
-fn library_tree_identity_app_v1(context: ApplicationContext) -> (result: ApplicationExit)
+fn publish_tree(context: ApplicationContext, limit: u64) -> (result: ApplicationExit)
     capability test_artifact
     effect sha256_digest authorized_by test_artifact
     effect structured_read authorized_by test_artifact
@@ -334,7 +337,7 @@ fn library_tree_identity_app_v1(context: ApplicationContext) -> (result: Applica
         return failure([97, 114, 103, 118, 32, 114, 101, 113, 117, 105, 114, 101, 115, 32, 50, 32, 108, 105, 98, 114, 97, 114, 121, 32, 116, 114, 101, 101, 32, 105, 100, 101, 110, 116, 105, 116, 121, 32, 112, 97, 116, 104, 115], 2);
     }
     let request: LibraryTreeIdentityRequestV2 = structured_read(context.argv[0], request_schema());
-    if !valid_request(request) {
+    if request.entry_count > limit || !valid_request(request) {
         return failure([105, 110, 118, 97, 108, 105, 100, 32, 84, 101, 115, 116, 32, 108, 105, 98, 114, 97, 114, 121, 32, 116, 114, 101, 101, 32, 105, 100, 101, 110, 116, 105, 116, 121, 32, 114, 101, 113, 117, 101, 115, 116], 4);
     }
     let result: LibraryTreeIdentityResultV1 = LibraryTreeIdentityResultV1 {
@@ -347,4 +350,22 @@ fn library_tree_identity_app_v1(context: ApplicationContext) -> (result: Applica
         return failure([108, 105, 98, 114, 97, 114, 121, 32, 116, 114, 101, 101, 32, 105, 100, 101, 110, 116, 105, 116, 121, 32, 112, 117, 98, 108, 105, 115, 104, 32, 102, 97, 105, 108, 101, 100], 3);
     }
     return success([]);
+}
+
+fn library_tree_identity_app_v1(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    return publish_tree(context, 512);
+}
+
+fn wide_tree(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    return publish_tree(context, 1024);
 }

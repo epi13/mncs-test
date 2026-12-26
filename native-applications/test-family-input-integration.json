@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.family-input-integration",
+  "source": "../tests/family_input_integration.mncs",
+  "module": "tests.family_input_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "6110189c5ec14630cd27511d99fc8d5651845bd16b32e605e48ddb865dd0e04a",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}

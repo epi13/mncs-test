@@ -85,7 +85,7 @@ NATIVE_EXECUTION_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES = (
 )
 REPLAY_SCHEMA_REQUEST_SCHEMA = "mncs.test.replay-view-request/1"
 REPLAY_SCHEMA_RESULT_SCHEMA = "mncs.test.replay-view/1"
-FAMILY_CHECK_MANIFEST_NATIVE_REQUEST_SCHEMA = "mncs.test.family-check-manifest-request/1"
+FAMILY_CHECK_MANIFEST_NATIVE_REQUEST_SCHEMA = "mncs.test.family-manifest-input/1"
 FAMILY_CHECK_MANIFEST_NATIVE_RESULT_SCHEMA = "mncs.test.family-check-manifest/2"
 FAMILY_CHECK_MANIFEST_NATIVE_MAX_BYTES = 65_536
 PUBLIC_RESULT_JSON_INPUT_CHUNK_BYTES = 1024
@@ -141,7 +141,8 @@ TEST_RESULT_SUMMARY_REQUEST_SCHEMA = "mncs.test.summary-rows/1"
 TEST_RESULT_SUMMARY_RESULT_SCHEMA = "mncs.test-result-summary/1"
 LIBRARY_TREE_IDENTITY_REQUEST_SCHEMA = "mncs.test-library-tree-identity-request/2"
 LIBRARY_TREE_IDENTITY_RESULT_SCHEMA = "mncs.test-library-tree-identity/1"
-LIBRARY_TREE_IDENTITY_MAX_ENTRIES = 512
+LIBRARY_TREE_IDENTITY_MAX_ENTRIES = 1024
+ARTIFACT_COLLECTOR_MAX_FILES = 512
 LIBRARY_TREE_IDENTITY_MAX_PATH_BYTES = 1024
 DIGEST_BATCH_SIZE = 128
 TEST_LINEAGE_IDENTITY_REQUEST_SCHEMA = "mncs.test.lineage-input/1"
@@ -985,7 +986,7 @@ def library_tree_identity_sha256(
     """Hash bounded path/leaf records through the native Test sorter and fold."""
     if len(entries) > LIBRARY_TREE_IDENTITY_MAX_ENTRIES:
         raise NativeInputBoundError(
-            "library tree exceeds the 512-entry native identity bound",
+            "library tree exceeds the 1024-entry native identity bound",
             reason="library_tree_entry_count",
         )
     wire_entries: list[dict[str, list[int]]] = []
@@ -1015,7 +1016,7 @@ def library_tree_identity_sha256(
         "entries": wire_entries,
     }
     result = run_native_app(
-        "test-library-tree-identity.json",
+        "test-library-tree-identity-wide.json" if len(entries) > 512 else "test-library-tree-identity.json",
         request,
         request_schema=LIBRARY_TREE_IDENTITY_REQUEST_SCHEMA,
         result_schema=LIBRARY_TREE_IDENTITY_RESULT_SCHEMA,
@@ -1061,7 +1062,7 @@ def _artifact_digests(
         len(sources) > DIGEST_BATCH_SIZE and payload is None
         and all(len(os.fsencode(name)) <= 1017 for name in sources)
     )
-    width = LIBRARY_TREE_IDENTITY_MAX_ENTRIES if grouped else DIGEST_BATCH_SIZE
+    width = ARTIFACT_COLLECTOR_MAX_FILES if grouped else DIGEST_BATCH_SIZE
     result: list[str] = []
     for start in range(0, len(sources), width):
         batch = sources[start:start + width]
@@ -1135,7 +1136,7 @@ def _hash_tree_with_method(
         for name in names
     ]
     if len(files) > LIBRARY_TREE_IDENTITY_MAX_ENTRIES:
-        raise NativeInputBoundError("library tree exceeds 512 entries", reason="library_tree_entry_count")
+        raise NativeInputBoundError("library tree exceeds 1024 entries", reason="library_tree_entry_count")
     digests = _artifact_digests(files, **context)
     entries = [(item.relative_to(path).as_posix(), digest) for item, digest in zip(files, digests, strict=True)]
     return library_tree_identity_sha256(entries, **context), {
@@ -6676,9 +6677,7 @@ def _finish_check_result_projection(
 
 FAMILY_CHECK_REQUEST_SCHEMA = "mncs.family-check-request/1"
 FAMILY_CHECK_RESPONSE_SCHEMA = "mncs.family-check-response/1"
-FAMILY_CHECK_REQUEST_NATIVE_REQUEST_SCHEMA = "mncs.test.family-check-request-native-request/1"
-FAMILY_CHECK_REQUEST_NATIVE_RESULT_SCHEMA = "mncs.test.family-check-request-native/1"
-FAMILY_CHECK_REQUEST_NATIVE_MAX_BYTES = 8192
+FAMILY_BINDING_SCHEMA = "mncs.test.family-binding/1"
 
 
 def _native_family_check_response_payload(
@@ -6849,23 +6848,20 @@ def _native_family_check_manifest_projection(
                 return None
         except UnicodeEncodeError:
             return None
-    packed = _native_public_result_document_request(document)
-    if packed is None:
+    try:
+        raw = document.decode("utf-8")
+    except UnicodeDecodeError:
         return None
-    packed_request, packed_length = packed
-    if packed_length != len(document):
-        raise AdapterError("MNCS family-check manifest packing changed its length")
     native_request = {
         "schema_version": FAMILY_CHECK_MANIFEST_NATIVE_REQUEST_SCHEMA,
-        "document": packed_request["document"],
-        "input_sha256": packed_request["input_sha256"],
+        "document": raw,
         "repository_id": repository_id,
         "check_identity": check_identity,
         "contract_identity": contract_identity,
     }
     try:
         response = run_native_app(
-            "test-family-check-manifest-native.json",
+            "test-family-manifest.json",
             native_request,
             request_schema=FAMILY_CHECK_MANIFEST_NATIVE_REQUEST_SCHEMA,
             result_schema=FAMILY_CHECK_MANIFEST_NATIVE_RESULT_SCHEMA,
@@ -6921,138 +6917,23 @@ def _native_family_check_manifest_projection(
     }
 
 
-def load_family_check_request(path: Path) -> dict[str, Any]:
-    try:
-        request = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ManifestError(f"cannot read family check request: {error}") from error
-    if not isinstance(request, dict) or request.get("schema_version") != FAMILY_CHECK_REQUEST_SCHEMA:
-        raise ManifestError(f"family check request must be {FAMILY_CHECK_REQUEST_SCHEMA}")
-    for field in (
-        "check_identity",
-        "contract_identity",
-        "contract_revision",
-        "verification_plan_id",
-        "family_graph_identity",
-        "edge_fingerprint",
-    ):
-        value = request.get(field)
-        if not isinstance(value, str) or not value:
-            raise ManifestError(f"family check request {field} must be non-empty")
-    for field in (
-        "verification_plan_id",
-        "family_graph_identity",
-        "edge_fingerprint",
-        "source_change_sha256",
-    ):
-        value = request[field]
-        if not SHA256_HEX.fullmatch(value):
-            raise ManifestError(f"family check request {field} must be a lowercase digest")
-    return request
-
-
-def _native_family_check_request_projection(
-    path: Path,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> dict[str, str] | None:
-    """Project the family-check request's consumed scalar fields from JSON tokens."""
+def _load_family_check_request(
+    path: Path, *, mncs: str, cwd: Path, environment: dict[str, str],
+) -> dict[str, Any]:
+    """Carry the original request to the native schema and binding validator."""
     try:
         document = path.read_bytes()
-    except OSError:
-        return None
-    if not document or len(document) > FAMILY_CHECK_REQUEST_NATIVE_MAX_BYTES:
-        return None
-    packed = _native_public_result_document_request(document)
-    if packed is None:
-        return None
-    packed_request, packed_length = packed
-    if packed_length != len(document):
-        raise AdapterError("MNCS family-check request packing changed its length")
-    native_request = {
-        "schema_version": FAMILY_CHECK_REQUEST_NATIVE_REQUEST_SCHEMA,
-        "document": packed_request["document"],
-        "input_sha256": packed_request["input_sha256"],
-    }
+    except OSError as error:
+        raise ManifestError(f"cannot read family check request: {error}") from error
     try:
-        response = run_native_app(
-            "test-family-check-request-native.json",
-            native_request,
-            request_schema=FAMILY_CHECK_REQUEST_NATIVE_REQUEST_SCHEMA,
-            result_schema=FAMILY_CHECK_REQUEST_NATIVE_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            step_budget=8_000_000,
+        binding = run_native_app(
+            "test-family-request.json", document,
+            request_schema=FAMILY_CHECK_REQUEST_SCHEMA, result_schema=FAMILY_BINDING_SCHEMA,
+            mncs=mncs, cwd=cwd, environment=environment,
         )
-    except (NativeInputBoundError, NativeBudgetExhaustedError):
-        return None
     except NativeTransportError as error:
-        raise AdapterError(f"native Test family-check request projection failed: {error}") from error
-
-    if (
-        response.get("schema_version") != FAMILY_CHECK_REQUEST_NATIVE_RESULT_SCHEMA
-        or type(response.get("supported")) is not bool
-    ):
-        raise AdapterError("native Test family-check request app returned malformed support metadata")
-    if not response["supported"]:
-        return None
-
-    fields = (
-        "check_schema_version",
-        "check_identity",
-        "contract_identity",
-        "contract_revision",
-        "verification_plan_id",
-        "family_graph_identity",
-        "edge_fingerprint",
-        "source_change_sha256",
-    )
-    values = {field: response.get(field) for field in fields}
-    if (
-        values["check_schema_version"] != FAMILY_CHECK_REQUEST_SCHEMA
-        or any(
-            not isinstance(values[field], str)
-            or not values[field]
-            or len(values[field].encode("utf-8")) > 512
-            for field in fields[1:]
-        )
-        or any(
-            not SHA256_HEX.fullmatch(values[field])
-            for field in (
-                "verification_plan_id",
-                "family_graph_identity",
-                "edge_fingerprint",
-                "source_change_sha256",
-            )
-        )
-    ):
-        raise AdapterError("native Test family-check request app returned malformed projection metadata")
-    return {
-        "schema_version": FAMILY_CHECK_REQUEST_SCHEMA,
-        **{field: str(values[field]) for field in fields[1:]},
-    }
-
-
-def _load_family_check_request(
-    path: Path,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> dict[str, Any]:
-    """Use the native scalar projection when supported, preserving Python fallback."""
-    projected = _native_family_check_request_projection(
-        path,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if projected is not None:
-        return projected
-    return load_family_check_request(path)
+        raise ManifestError(f"invalid family check request: {error}") from error
+    return {**binding, "schema_version": FAMILY_CHECK_REQUEST_SCHEMA}
 
 
 def run_family_check(args: argparse.Namespace) -> int:

@@ -22,6 +22,39 @@ using its embedded build receipt. Structured entries otherwise use the
 descriptor cache. Python compatibility callers retain their per-toolchain
 Git common-directory cache for older compilers.
 
+## Family checks
+
+Run the native readers directly with `MNCS` pointing to the release compiler.
+
+```sh
+bin/mncs-test-family-request tests/fixtures/family-input/ordinary.json .mncs/binding.json
+bin/mncs-test-family-manifest tests/fixtures/family-input/repository.json .mncs/check.json
+```
+
+The request reader accepts the original `mncs.family-check-request/1`
+document. It validates three nonempty strings and four lowercase SHA-256
+identifiers and writes the seven consumed fields as `mncs.test.family-binding/1`.
+The structured reader decodes escapes and uses the last value of a repeated
+key. It ignores extension metadata. Each consumed string must fit 4,096
+UTF-8 bytes. Invalid requests fail before publication.
+
+The manifest reader takes a `mncs.test.family-manifest-input/1` object
+containing `repository_id`, `check_identity`, `contract_identity`, and the
+original manifest text in `document`. It forms up to 64 UTF-8 chunks of
+1,024 bytes and applies the existing family manifest parser. Only use a
+`mncs.test.family-check-manifest/2` response when `supported` is true.
+The compatibility runner still uses its legacy validator for manifests
+outside this parser's bounds or supported representation.
+
+The native integration verifies canonical output bytes, sorted identity
+sets through 256 entries, selector rejection and preserved output after
+invalid requests. The missing-file case deliberately names an absent path.
+
+```sh
+"$MNCS" run-app native-applications/test-family-input-integration.json \
+  --grant-process compiler="$MNCS" --grant-structured results --step-budget 8000000 -- "$MNCS"
+```
+
 ## Inventory search
 
 With Language 95465e1 or newer, run the selector directly from this checkout.

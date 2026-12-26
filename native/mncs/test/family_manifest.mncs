@@ -1,0 +1,40 @@
+mncs 0.19;
+module mncs.test.family_manifest;
+use mncs.std.application.v1 as app;
+use mncs.test.family_check_manifest_native_v1 as manifest;
+use mncs.test.public_result_json_key_order_v1 as tokens;
+
+// Use the same token parser and canonical definition as the packed document
+// interface. The document and its UTF-8 chunk boundaries come from one read.
+record Input {
+    document: tokens.JsonTokenDocumentV1,
+    repository_id: [byte; up_to 512],
+    check_identity: [byte; up_to 512],
+    contract_identity: [byte; up_to 512]
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,109,97,110,105,102,101,115,116,32,114,101,113,117,101,115,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    // {"document":{"text_chunks":1024}}
+    let input: Input = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,102,97,109,105,108,121,45,109,97,110,105,102,101,115,116,45,105,110,112,117,116,47,49], [123,34,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,125]);
+    let shape: tokens.DocumentShapeV1 = tokens.document_shape(input.document);
+    let parsed: tokens.ParseStateV1 = tokens.parse_checked(input.document, shape.valid);
+    let request: manifest.FamilyCheckManifestRequestV1 = manifest.FamilyCheckManifestRequestV1 {
+        schema_version: manifest.request_schema(), document: input.document,
+        input_sha256: tokens.document_digest(input.document), repository_id: input.repository_id,
+        check_identity: input.check_identity, contract_identity: input.contract_identity
+    };
+    let projection: manifest.ManifestProjectionV1 = manifest.project_root(parsed, request, input.document);
+    let result: manifest.FamilyCheckManifestResultV1 = manifest.FamilyCheckManifestResultV1 {
+        schema_version: manifest.result_schema(), supported: projection.supported,
+        manifest: projection.manifest, inventory_identity: projection.inventory_identity,
+        test_identities: projection.test_identities, test_identities_digest: projection.test_identities_digest,
+        check_definition_identity: projection.check_definition_identity
+    };
+    let size: u64 = structured_write(context.argv[1], result.schema_version, result);
+    if size == 0 { return app.failure([109,97,110,105,102,101,115,116,32,112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 4); }
+    return app.success([]);
+}

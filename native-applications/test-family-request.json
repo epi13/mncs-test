@@ -1,0 +1,16 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.family-request",
+  "source": "../native/mncs/test/family_request.mncs",
+  "module": "mncs.test.family_request",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "4239cf1e3ce56522a23ba84fd4e28da8c1400bb81deaa8760900b806ccc90f84",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

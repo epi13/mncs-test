@@ -491,20 +491,21 @@ Environment's default local Stdlib binding remains two commits behind
 `origin/main`; its existing read-only Test scope cannot reconcile that provider
 checkout, so provider selection remains an open Environment pressure.
 
-P-021 moves the family-check request's supported flat JSON projection into
-`mncs.test.family_check_request_native_v1`. MNCS validates the request schema,
-required scalar fields, and lowercase digest fields directly from bounded JSON
-tokens, then returns only the eight strings consumed by the runner. Requests
-up to 8,192 bytes with plain string values no longer pass through Python's
-`json.loads` value tree. P-023 initially added native decoding for escaped
-strings; P-024 raises the shared raw-string bound to 512 bytes. Duplicate keys,
-unknown extension fields, oversized requests, and
-other unsupported forms retain the established `load_family_check_request`
-compatibility path and its validation behavior.
-The native request app reuses Test's existing JSON token parser; no duplicate
-Stdlib parser was added. Differential and compatibility tests cover the
-supported projection and fallback boundaries, and the compiler-backed live
-family-check runner passes end to end with the integrated Stdlib provider.
+P-021 introduced the original packed request reader. The current
+`mncs.test.family_request` entry uses a structured projection on the raw
+request file. It enforces the external schema, string kinds, required
+values and lowercase digests before publishing the binding. Extension
+metadata is ignored and duplicate keys use the last value. A consumed
+string can occupy up to 4,096 UTF-8 bytes after decoding. Invalid and
+oversized requests fail without calling a Python request loader.
+
+`mncs.test.family_manifest` accepts manifest text with the three selection
+fields. Its structured projection creates the token chunks in MNCS. The
+original packed manifest entry remains available. Both use the same
+selector rules and canonical definition digest. Unsupported manifests
+still reach the compatibility validator. The native integration checks
+output against independent golden hashes and verifies that rejected
+requests do not replace the last successful output.
 
 P-022 extends the native family-check manifest projection to valid escaped
 selector text and unsorted test-identity lists of up to 32 entries. MNCS decodes
@@ -536,7 +537,7 @@ request projectors now use the same bounded escape, surrogate-pair, and UTF-8
 decoder, removing their duplicated projector-local value-copy and decode paths.
 The decoder admits raw string content up to 512 bytes; JSON object keys retain
 their existing 256-byte ordering limit. Independent comparisons cover a
-510-byte escaped request string, fallback above the bound, and a 330-byte
+510-byte and 516-byte escaped request strings and a 330-byte
 escaped manifest identity with its loader-normalized digest. The related
 request, manifest, and public-result suites pass against the release MNCS
 toolchain and integrated Stdlib JSON cursor provider; the compiler-backed live
@@ -686,10 +687,12 @@ compiler, runner and source hashes use the same path from the first call.
 Missing or oversized grants fail before an identity is returned.
 
 The adapter enumerates library leaves and batches their grants. The
-library-tree application accepts up to 512 entries with relative paths of
-up to 1024 UTF-8 bytes. It orders paths by component, visiting files before
-subdirectories. It hashes two pages per entry, the path followed by a NUL,
-64 lowercase digest characters and a newline. The v2 request still carries
+original library-tree entry accepts up to 512 files. The wide entry accepts
+up to 1,024 files, with the same limit of 1,024 UTF-8 bytes per relative
+path. The artifact collector accepts up to 512 paths per request. Both
+tree entries use the same merge sort, visiting files before subdirectories.
+Each file contributes one live page containing the path, a NUL, 64
+lowercase digest characters and a newline. The v2 request still carries
 four little-endian words per leaf and accepts packed UTF-8 path strings.
 Empty trees use SHA-256 of the empty stream. Larger trees and unreadable
 entries fail explicitly. The adapter no longer selects a different digest

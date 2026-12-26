@@ -936,7 +936,7 @@ class RunnerTests(unittest.TestCase):
             def observe_native_app(name, native_request, **kwargs):
                 response = original_run_native_app(name, native_request, **kwargs)
                 native_applications.append(name)
-                if name == "test-family-check-manifest-native.json":
+                if name == "test-family-manifest.json":
                     family_manifest_results.append(response)
                 if name == "test-public-result-json-key-order.json":
                     native_key_order_requests.append(native_request)
@@ -1021,7 +1021,7 @@ class RunnerTests(unittest.TestCase):
         response = json.loads(output.getvalue())
         self.assertEqual(len(family_manifest_results), 1)
         self.assertTrue(family_manifest_results[0]["supported"])
-        self.assertIn("test-family-check-manifest-native.json", native_applications)
+        self.assertIn("test-family-manifest.json", native_applications)
         self.assertNotIn(checks_path.read_bytes(), decoded_json_documents)
         self.assertIn("test-check-result-json-native.json", native_applications)
         self.assertEqual(len(family_metadata_results), 1)

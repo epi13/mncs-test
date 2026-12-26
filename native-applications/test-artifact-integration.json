@@ -5,7 +5,7 @@
   "module": "tests.artifact_integration",
   "entry_function": "run",
   "profile": "0.19",
-  "interface_identity": "20a8f2bcf9126c0a028ba53dffed17dd95c137a339443ad7cad288d8a615a697",
+  "interface_identity": "dd66e30b28b9e3737da9f088c532fae0e2f44fe9a805d3249719c8586ff67021",
   "libraries": ["../../mncs-stdlib/library"],
   "environment_keys": [],
   "required_capabilities": ["compiler", "results"]
