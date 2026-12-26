@@ -1,0 +1,57 @@
+{
+  "schema_version": "mncs.test.inventory-cases/1",
+  "module": "example",
+  "profile": "0.19",
+  "vm": true,
+  "inventory": {
+    "schema_version": "mncs.test-inventory/1",
+    "module": "example",
+    "source_profile": "0.19",
+    "subject_identity": "module-subject",
+    "tests": [
+      {
+        "name": "a",
+        "test_case_identity": "test-a",
+        "function_identity": "fn-a",
+        "declaration_identity": "decl-a",
+        "source_span": {
+          "column": 5
+        }
+      },
+      {
+        "name": "b",
+        "test_case_identity": "test-b",
+        "function_identity": "fn-b",
+        "declaration_identity": "decl-b",
+        "source_span": {
+          "column": 5
+        }
+      }
+    ]
+  },
+  "bindings": [
+    {
+      "module": "example",
+      "function": "helper",
+      "callable_identity": "helper",
+      "declaration_identity": "h",
+      "signature_identity": "sig-h"
+    },
+    {
+      "module": "example",
+      "function": "b",
+      "callable_identity": "fn-b",
+      "declaration_identity": "decl-b",
+      "test_case_identity": "test-b",
+      "signature_identity": "sig-b"
+    },
+    {
+      "module": "example",
+      "function": "a",
+      "callable_identity": "fn-a",
+      "declaration_identity": "decl-a",
+      "test_case_identity": "test-a",
+      "signature_identity": "sig-a"
+    }
+  ]
+}

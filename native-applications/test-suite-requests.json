@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.suite-requests",
+  "source": "../native/mncs/test/suite_requests.mncs",
+  "module": "mncs.test.suite_requests",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "fd91e88ca0e210c705a99463f9687c3be7060bebaef06b2ec3e94d4d94bfded4",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

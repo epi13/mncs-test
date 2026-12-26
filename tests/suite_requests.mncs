@@ -1,0 +1,29 @@
+mncs 0.19;
+module tests.suite_requests;
+use mncs.std.application.v1 as app;
+use mncs.test.suite_requests as suite;
+
+record Example {
+    request: suite.Request, canonical: [[byte; up_to 4096]; up_to 16],
+    transport: [[byte; up_to 4096]; up_to 16]
+}
+record Examples { cases: [Example; up_to 4] }
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let examples: Examples = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,117,105,116,101,45,114,101,113,117,101,115,116,115,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,45,101,120,97,109,112,108,101,115,47,49]);
+    if examples.cases.len != 3 { return app.failure([109,105,115,115,105,110,103,32,115,117,105,116,101,32,114,101,113,117,101,115,116,32,101,120,97,109,112,108,101,115], 1); }
+    iterate i over examples.cases carrying checked: u64 = 0 {
+        let example: Example = examples.cases[i];
+        let pair: suite.Report = suite.build(example.request);
+        if sha256_pages(pair.canonical) != sha256_pages(example.canonical)
+            || sha256_pages(pair.transport) != sha256_pages(example.transport) {
+            return app.failure([115,117,105,116,101,32,116,97,114,103,101,116,44,32,97,114,103,117,109,101,110,116,115,32,111,114,32,98,117,100,103,101,116,32,99,104,97,110,103,101,100], 1);
+        }
+        next checked = checked + 1;
+    }
+    return app.success([51,32,115,117,105,116,101,32,114,101,113,117,101,115,116,32,112,97,105,114,115,32,112,97,115,115,101,100]);
+}

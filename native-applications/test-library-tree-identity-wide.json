@@ -5,7 +5,7 @@
   "module": "mncs.test.library_tree_identity_v1",
   "entry_function": "wide_tree",
   "profile": "0.19",
-  "interface_identity": "7eb2fe85b4bd399f18c7548a592b50e343fb835301837b8b777b8710bf57172f",
+  "interface_identity": "166c7b306e8cfd4ede17229c44bfcbadf2253ddbd0f38a3574557dfe32cc3c22",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

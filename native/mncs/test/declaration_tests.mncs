@@ -1,0 +1,113 @@
+mncs 0.19;
+module mncs.test.declaration_tests;
+use mncs.std.application.v1 as app;
+use mncs.test.execution_requests as docs;
+
+record Callable {
+    callable_kind: [byte; up_to 64], callable_identity: [byte; up_to 1024],
+    declaration_identity: [byte; up_to 1024], signature_identity: [byte; up_to 1024],
+    test_case_identity: [byte; up_to 1024], module: [byte; up_to 1024], name: [byte; up_to 1024],
+    qualified_name: [byte; up_to 1024], profile: [byte; up_to 1024],
+    source_span: [[byte; up_to 4096]; up_to 1024],
+    generic_params: [[byte; up_to 4096]; up_to 1024],
+    inputs: [[byte; up_to 4096]; up_to 1024],
+    outputs: [[byte; up_to 4096]; up_to 1024],
+    effects: [[byte; up_to 4096]; up_to 1024],
+    capabilities: [[byte; up_to 4096]; up_to 1024]
+}
+record Inventory {
+    schema_version: [byte; up_to 64], scope: [byte; up_to 128], module: [byte; up_to 1024],
+    source_artifact_identity: [byte; up_to 1024], source_profile: [byte; up_to 1024],
+    subject_identity: [byte; up_to 1024], subject_fingerprint: [byte; up_to 1024],
+    inventory_identity: [byte; up_to 1024], callables: [Callable; up_to 1024]
+}
+record Input { source_path: [byte; up_to 4096], inventory: Inventory }
+record Entry {
+    declaration_identity: [byte; up_to 1024], function_identity: [byte; up_to 1024],
+    signature_identity: [byte; up_to 1024], test_case_identity: [byte; up_to 1024],
+    module: [byte; up_to 1024], name: [byte; up_to 1024],
+    qualified_name: [byte; up_to 1024], profile: [byte; up_to 1024],
+    subject_identity: [byte; up_to 1024], subject_fingerprint: [byte; up_to 1024],
+    semantic_fingerprint: [byte; up_to 1024], metadata: [[byte; up_to 4096]; up_to 1024]
+}
+record Output {
+    schema_version: [byte; up_to 64], scope: [byte; up_to 128], module: [byte; up_to 1024],
+    source_path: [byte; up_to 4096], source_artifact_identity: [byte; up_to 1024], source_profile: [byte; up_to 1024],
+    subject_identity: [byte; up_to 1024], subject_fingerprint: [byte; up_to 1024],
+    declaration_inventory_identity: [byte; up_to 1024], tests: [Entry; up_to 1024]
+}
+record Order { indices: [u64; 1024], count: u64, valid: bool }
+// Insert in declaration order, keeping source order on identical keys.
+fn insert(items: [Callable; up_to 1024], i: u64, sorted: Order) -> (result: Order) {
+    let current: Callable = items[i];
+    if current.callable_kind != [116,101,115,116] { return sorted; }
+    if current.test_case_identity.len == 0 { return Order { ..sorted, valid: false }; }
+    let active: [u64; up_to 1024] = sorted.indices[0..sorted.count];
+    iterate j over active carrying positions: [u64; 1024] = sorted.indices {
+        let at: u64 = active.len - j;
+        let prior: Callable = items[active[at - 1]];
+        if prior.declaration_identity < current.declaration_identity
+            || (prior.declaration_identity == current.declaration_identity && prior.name <= current.name) {
+            return Order { ..sorted, indices: replace(positions, at, i), count: active.len + 1 };
+        }
+        next positions = replace(positions, at, active[at - 1]);
+    }
+    return Order { ..sorted, indices: replace(positions, 0, i), count: active.len + 1 };
+}
+fn order(items: [Callable; up_to 1024]) -> (result: Order) {
+    let empty: Order = Order { indices: [0; 1024], count: 0, valid: true };
+    iterate i over items carrying sorted: Order = empty {
+        next sorted = insert(items, i, sorted);
+    }
+    return sorted;
+}
+fn entry(t: Callable, inv: Inventory) -> (result: Entry) {
+    let d0: docs.Document = docs.append(docs.put(docs.start(), [123,34,115,111,117,114,99,101,95,115,112,97,110,34,58]),
+        select(t.source_span.len == 0, [[110,117,108,108]], t.source_span));
+    let d1: docs.Document = docs.append(docs.put(d0, [44,34,103,101,110,101,114,105,99,95,112,97,114,97,109,115,34,58]),
+        select(t.generic_params.len == 0, [[91,93]], t.generic_params));
+    let d2: docs.Document = docs.append(docs.put(d1, [44,34,105,110,112,117,116,115,34,58]),
+        select(t.inputs.len == 0, [[91,93]], t.inputs));
+    let d3: docs.Document = docs.append(docs.put(d2, [44,34,111,117,116,112,117,116,115,34,58]),
+        select(t.outputs.len == 0, [[91,93]], t.outputs));
+    let d4: docs.Document = docs.append(docs.put(d3, [44,34,101,102,102,101,99,116,115,34,58]),
+        select(t.effects.len == 0, [[91,93]], t.effects));
+    let d5: docs.Document = docs.append(docs.put(d4, [44,34,99,97,112,97,98,105,108,105,116,105,101,115,34,58]),
+        select(t.capabilities.len == 0, [[91,93]], t.capabilities));
+    return Entry { declaration_identity: t.declaration_identity, function_identity: t.callable_identity,
+        test_case_identity: t.test_case_identity, signature_identity: t.signature_identity,
+        module: t.module, name: t.name, qualified_name: t.qualified_name, profile: t.profile,
+        semantic_fingerprint: t.test_case_identity, subject_identity: inv.subject_identity,
+        subject_fingerprint: inv.subject_fingerprint, metadata: docs.finish(d5) };
+}
+fn read(path: [byte; up_to 1024]) -> (result: Input)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let input: Input = structured_project(path, [109,110,99,115,46,116,101,115,116,46,100,101,99,108,97,114,97,116,105,111,110,45,116,101,115,116,115,47,49], [123,34,105,110,118,101,110,116,111,114,121,46,99,97,108,108,97,98,108,101,115,46,42,46,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,121,34,58,91,93,44,34,105,110,118,101,110,116,111,114,121,46,99,97,108,108,97,98,108,101,115,46,42,46,115,111,117,114,99,101,95,115,112,97,110,34,58,123,34,111,112,116,105,111,110,97,108,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,105,110,118,101,110,116,111,114,121,46,99,97,108,108,97,98,108,101,115,46,42,46,103,101,110,101,114,105,99,95,112,97,114,97,109,115,34,58,123,34,111,112,116,105,111,110,97,108,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,105,110,118,101,110,116,111,114,121,46,99,97,108,108,97,98,108,101,115,46,42,46,105,110,112,117,116,115,34,58,123,34,111,112,116,105,111,110,97,108,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,105,110,118,101,110,116,111,114,121,46,99,97,108,108,97,98,108,101,115,46,42,46,111,117,116,112,117,116,115,34,58,123,34,111,112,116,105,111,110,97,108,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,105,110,118,101,110,116,111,114,121,46,99,97,108,108,97,98,108,101,115,46,42,46,101,102,102,101,99,116,115,34,58,123,34,111,112,116,105,111,110,97,108,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,105,110,118,101,110,116,111,114,121,46,99,97,108,108,97,98,108,101,115,46,42,46,99,97,112,97,98,105,108,105,116,105,101,115,34,58,123,34,111,112,116,105,111,110,97,108,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    return input;
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([116,119,111,32,112,97,116,104,115,32,114,101,113,117,105,114,101,100], 2); }
+    let input: Input = read(context.argv[0]);
+    let inv: Inventory = input.inventory;
+    let sorted: Order = order(inv.callables);
+    if inv.schema_version != [109,110,99,115,46,100,101,99,108,97,114,97,116,105,111,110,45,105,110,118,101,110,116,111,114,121,47,49] || !sorted.valid { return app.failure([105,110,118,97,108,105,100,32,100,101,99,108,97,114,97,116,105,111,110,115], 2); }
+    let blank: Entry = Entry { declaration_identity: [], function_identity: [], signature_identity: [],
+        test_case_identity: [], module: [], name: [], qualified_name: [], profile: [], semantic_fingerprint: [],
+        subject_identity: [], subject_fingerprint: [], metadata: [] };
+    let indices: [u64; up_to 1024] = sorted.indices[0..sorted.count];
+    iterate i over indices carrying tests: [Entry; 1024] = [blank; 1024] {
+        next tests = replace(tests, i, entry(inv.callables[indices[i]], inv));
+    }
+    let out: Output = Output { schema_version: [109,110,99,115,46,116,101,115,116,45,105,110,118,101,110,116,111,114,121,47,49], source_path: input.source_path,
+        scope: inv.scope, module: inv.module, source_artifact_identity: inv.source_artifact_identity,
+        source_profile: inv.source_profile, subject_identity: inv.subject_identity, subject_fingerprint: inv.subject_fingerprint,
+        declaration_inventory_identity: inv.inventory_identity, tests: tests[0..indices.len] };
+    if structured_write(context.argv[1], out.schema_version, out) == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,105,110,118,101,110,116,111,114,121], 3); }
+    return app.success([]);
+}

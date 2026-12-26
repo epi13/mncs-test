@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.inventory-cases-integration",
+  "source": "../tests/inventory_cases.mncs",
+  "module": "tests.inventory_cases",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "440aaf2cf3add1d09244e75f5f3929bda60f9cc32ea99de8c58a2ef9099f95e4",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

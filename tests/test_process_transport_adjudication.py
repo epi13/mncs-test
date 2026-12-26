@@ -173,77 +173,6 @@ def test_raw_result_json_fragment_splice_preserves_nested_value() -> None:
     }
 
 
-def test_suite_fold_many_sends_raw_returned_values_in_one_request() -> None:
-    class RawDocumentSession:
-        timings: list[dict[str, object]] = []
-        request_document: bytes | None = None
-        request_count = 0
-
-        def call_batch_request_document(
-            self, request_document: bytes, *, request_count: int = 1
-        ) -> bytes:
-            self.request_document = request_document
-            self.request_count = request_count
-            return b'[{"status":"returned","returned":[{"summary":"next"}]}]'
-
-    values = [
-        json.dumps(_returned_pass_result(), separators=(",", ":")).encode(),
-        json.dumps(_returned_pass_result(), separators=(",", ":")).encode(),
-    ]
-    session = RawDocumentSession()
-    output = mncs_test._suite_many_with_values(
-        session=session,  # type: ignore[arg-type]
-        function="fold_many",
-        summary_value=None,
-        values=values,
-        step_budget=4096,
-        index=0,
-    )
-
-    assert session.request_count == 1
-    assert output == {"status": "returned", "returned": [{"summary": "next"}]}
-    request = json.loads(session.request_document or b"")[0]
-    assert request["function"] == "fold_many"
-    assert request["args"] == [{
-        "sequence": {"values": [_returned_pass_result(), _returned_pass_result()]}
-    }]
-    for value in values:
-        assert value in (session.request_document or b"")
-
-
-def test_suite_observe_many_retains_incremental_summary_argument() -> None:
-    class RawDocumentSession:
-        timings: list[dict[str, object]] = []
-        request_document: bytes | None = None
-        request_count = 0
-
-        def call_batch_request_document(
-            self, request_document: bytes, *, request_count: int = 1
-        ) -> bytes:
-            self.request_document = request_document
-            self.request_count = request_count
-            return b'[{"status":"returned","returned":[{"summary":"next"}]}]'
-
-    session = RawDocumentSession()
-    output = mncs_test._suite_many_with_values(
-        session=session,  # type: ignore[arg-type]
-        function="observe_many",
-        summary_value={"summary": "before"},
-        values=[json.dumps(_returned_pass_result(), separators=(",", ":")).encode()],
-        step_budget=4096,
-        index=0,
-    )
-
-    assert session.request_count == 1
-    assert output == {"status": "returned", "returned": [{"summary": "next"}]}
-    request = json.loads(session.request_document or b"")[0]
-    assert request["function"] == "observe_many"
-    assert request["args"][0] == {"summary": "before"}
-    assert request["args"][1] == {
-        "sequence": {"values": [_returned_pass_result()]}
-    }
-
-
 def test_native_suite_fold_uses_fold_many_then_incremental_observers(monkeypatch) -> None:
     class RetainedSession:
         timings: list[dict[str, object]] = []
@@ -276,9 +205,7 @@ def test_native_suite_fold_uses_fold_many_then_incremental_observers(monkeypatch
         test_results=results,
         session=session,  # type: ignore[arg-type]
         step_budget=8192,
-        mncs="mncs",
-        cwd=Path(mncs_test.__file__).resolve().parents[1],
-        environment={},
+        mncs=str(MNCS), cwd=ROOT, environment=_environment(),
     )
 
     assert summary == expected_summary
@@ -529,8 +456,16 @@ def test_execute_entry_preserves_platform_failure_if_native_classifier_cannot_st
     expected_class: str,
     expected_message: str,
 ) -> None:
-    monkeypatch.setattr(mncs_test, "run_process", lambda *args, **kwargs: process)
+    # The native request builder runs before the process boundary. Lose the
+    # executable at that boundary so the classifier really cannot start.
     missing_mncs = tmp_path / "missing-mncs"
+    missing_mncs.symlink_to(MNCS.resolve())
+
+    def fail_process(*args, **kwargs):
+        missing_mncs.unlink()
+        return process
+
+    monkeypatch.setattr(mncs_test, "run_process", fail_process)
     result = mncs_test.execute_entry(
         test={"id": "unavailable-classifier", "entry": "exercise", "kind": "unit"},
         source_path=tmp_path / "case.mncs",

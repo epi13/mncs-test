@@ -1,0 +1,60 @@
+{
+  "schema_version": "mncs.test.declaration-tests/1",
+  "source_path": "example.mncs",
+  "inventory": {
+    "schema_version": "mncs.declaration-inventory/1",
+    "scope": "source_module",
+    "module": "example",
+    "source_artifact_identity": "source",
+    "source_profile": "0.19",
+    "subject_identity": "module-subject",
+    "subject_fingerprint": "fingerprint",
+    "inventory_identity": "inventory",
+    "callables": [
+      {
+        "callable_kind": "test",
+        "name": "z",
+        "module": "example",
+        "profile": "0.19",
+        "qualified_name": "example::z",
+        "callable_identity": "fn-z",
+        "signature_identity": "sig-z",
+        "declaration_identity": "b",
+        "test_case_identity": "test-z"
+      },
+      {
+        "callable_kind": "function",
+        "name": "helper",
+        "module": "example",
+        "profile": "0.19",
+        "qualified_name": "example::helper",
+        "callable_identity": "fn-helper",
+        "signature_identity": "sig-helper",
+        "declaration_identity": "a",
+        "test_case_identity": null
+      },
+      {
+        "callable_kind": "test",
+        "name": "y",
+        "module": "example",
+        "profile": "0.19",
+        "qualified_name": "example::y",
+        "callable_identity": "fn-y",
+        "signature_identity": "sig-y",
+        "declaration_identity": "a",
+        "test_case_identity": "test-y"
+      },
+      {
+        "callable_kind": "test",
+        "name": "x",
+        "module": "example",
+        "profile": "0.19",
+        "qualified_name": "example::x",
+        "callable_identity": "fn-x",
+        "signature_identity": "sig-x",
+        "declaration_identity": "a",
+        "test_case_identity": "test-x"
+      }
+    ]
+  }
+}

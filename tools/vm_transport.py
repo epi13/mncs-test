@@ -6,7 +6,6 @@ falls back to another compiler/runtime. Stage-0 stays an independent lane.
 from __future__ import annotations
 import importlib.util
 import json
-import sys
 import time
 from pathlib import Path
 
@@ -29,50 +28,35 @@ def prepare(*, checkout, executable, source, libraries, cache, timeout):
     inventory = evidence['test_inventory']
     if not isinstance(inventory, dict):
         raise RuntimeError('canonical compiler omitted first-class test inventory')
-    bindings = {r['callable_identity']:r for r in evidence['callable_bindings']}
-    for test in inventory['tests']:
-        binding = bindings[test['function_identity']]
-        test['signature_identity'] = binding['signature_identity']
     return product, evidence, inventory
 
 
 class VmTestSession:
-    def __init__(self, *, vm_checkout, vm_executable, product, evidence, timeout, adapter_error):
+    def __init__(self, *, vm_checkout, vm_executable, product, timeout, adapter_error):
         path = Path(vm_checkout).resolve() / 'python/mncs_vm_client/__init__.py'
         spec = importlib.util.spec_from_file_location('test_selected_vm_transport', path)
         client = importlib.util.module_from_spec(spec); spec.loader.exec_module(client)
         Session = client.Session
         self.runtime = Session(Path(vm_executable), Path(product['cache']) / product['artifact']['address'], timeout=timeout, build_receipt=product['build_receipt'])
-        self.product, self.evidence = product, evidence
+        self.product = product
         self.adapter_error = adapter_error
         self.timings = []
-        self.bindings = {r['callable_identity']:r for r in evidence['callable_bindings']}
 
     def info(self):
         return {'artifact_identity':self.runtime.info['artifact_id'], 'artifact_sha256':self.runtime.artifact_sha256,
                 'runtime':self.runtime.runtime, 'producer':self.product['producer']}
 
-    def call_batch(self, requests):
+    def call_batch(self, requests, *, documents, suite=False):
         started = time.perf_counter()
         results = []
         try:
-            for raw in requests:
-                if raw.get('grants'):
-                    raise RuntimeError('canonical Test VM lane has no host-grant bindings')
-                ref = raw.get('callable_reference')
-                if ref:
-                    if ref['artifact_identity'] != self.runtime.info['artifact_id']:
-                        raise RuntimeError('test callable artifact mismatch')
-                    binding = self.bindings[ref['callable_identity']]
-                    for field in ('declaration_identity','test_case_identity','signature_identity'):
-                        if binding[field] != ref[field]:
-                            raise RuntimeError('test callable compiler binding mismatch: ' + field)
-                    module, function = binding['module'], binding['function']
-                else:
-                    module, function = raw['module'], raw['function']
-                request = {'schema_version':'0.1', 'target':{'module':module,'function':function},
-                           'arguments':raw['args'], 'step_budget':raw['step_budget']}
-                if 'type_arguments' in raw: request['type_arguments'] = raw['type_arguments']
+            for index, raw in enumerate(requests):
+                if raw.get("grants"):
+                    raise RuntimeError("canonical Test VM lane has no host-grant bindings")
+                # MNCS emits both requests together. The VM independently checks
+                # first-class references. Suite folds use a named target.
+                request = documents[index]
+                ref = None if suite else raw["callable_reference"]
                 result = self.runtime.call(request, callable_reference=ref)
                 result['execution']['vm_record'] = result['record']
                 result['execution']['execution_provenance'] = result['execution_provenance']

@@ -308,12 +308,19 @@ selector runs before a route-specific MNCS override takes effect. Keep
 the sibling standard library available for the selector. The VM,
 compatibility and verification routes still invoke Python adapters.
 
+The MNCS declaration filter and case builder accept up to 1024 declarations
+and 1024 callable bindings per structured input. Identity fields are bounded
+to 1024 UTF-8 bytes. The VM independently verifies the selected callable
+reference. The suite request builder preserves returned JSON fragments and
+uses the previous summary for each subsequent batch of up to 16 values.
+The Python adapter still opens the compiler provider and VM session.
+
 ## Native verification
 
 Run the Project entry commands from the repository root. Twenty-four suites
 exercise 168 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Twenty MNCS applications
-check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
+skip. Each suite retains its own native result in `.mncs/`. Twenty-two MNCS applications
+check inventory bindings, suite requests, status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
 result projection, JSON rendering and key ordering, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires PATH, XDG_RUNTIME_DIR for nested process supervision, the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
@@ -350,6 +357,11 @@ stdin or longer platform paths.
   --grant-process compiler="$MNCS" --grant-structured results --step-budget 8000000 \
   -- "$MNCS" native-applications/test-artifact-identity.json tests/fixtures/result-identity/boundary.json
 ```
+
+For library provenance, the wide tree application sorts up to 2,048
+paths of at most 1,024 UTF-8 bytes each. It packs two consecutive records
+per SHA-256 page. Odd counts leave the last record on its own, preserving
+the digest stream used by the 512-entry application.
 
 The native result identity integration checks binary files against fixed
 answers and matches seven of them to independently generated stdin streams.
@@ -714,6 +726,8 @@ bin/mncs-test-verification-report tests/fixtures/verification-report/mixed.json 
 ../mncs-language/target/release/mncs run-app native-applications/test-verification-report-integration.json --grant-structured test_artifact --step-budget 128000000
 ../mncs-language/target/release/mncs run-app native-applications/test-measured-coherence-integration.json --grant-structured test_artifact --step-budget 8000000
 ../mncs-language/target/release/mncs run-app native-applications/test-history-selection-integration.json --grant-structured test_artifact --step-budget 128000000
+../mncs-language/target/release/mncs run-app native-applications/test-inventory-cases-integration.json --grant-structured test_artifact --step-budget 8000000
+../mncs-language/target/release/mncs run-app native-applications/test-suite-requests-integration.json --grant-structured test_artifact --step-budget 8000000
 ```
 
 From an entered MNCS session the same operation is one command:

@@ -1,0 +1,71 @@
+mncs 0.19;
+module mncs.test.suite_requests;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as writer;
+use mncs.test.execution_requests as docs;
+
+// Returned values are opaque UTF-8 fragments from the retained session.
+// Keep the original order and spelling across both transports.
+record Fragment { pages: [[byte; up_to 4096]; up_to 128] }
+record Request {
+    schema_version: [byte; up_to 64], step_budget: u64,
+    summary: Fragment, values: [Fragment; up_to 16]
+}
+record Report {
+    schema_version: [byte; up_to 64],
+    canonical: [[byte; up_to 4096]; up_to 1024],
+    transport: [[byte; up_to 4096]; up_to 1024]
+}
+fn arguments(r: Request) -> (result: docs.Document) {
+    let first: docs.Document = docs.put(docs.start(), [91]);
+    let prefix: docs.Document = initial(first, r.summary);
+    let sequence_start: docs.Document = docs.put(prefix, [123,34,115,101,113,117,101,110,99,101,34,58,123,34,118,97,108,117,101,115,34,58,91]);
+    iterate i over r.values carrying parts: docs.Document = sequence_start {
+        let item: Fragment = r.values[i];
+        next parts = docs.append(separator(parts, i), item.pages);
+    }
+    return docs.put(parts, [93,125,125,93]);
+}
+fn separator(d: docs.Document, i: u64) -> (result: docs.Document) {
+    if i == 0 { return d; }
+    return docs.put(d, [44]);
+}
+fn initial(d: docs.Document, summary: Fragment) -> (result: docs.Document) {
+    if summary.pages.len == 0 { return d; }
+    return docs.put(docs.append(d, summary.pages), [44]);
+}
+fn operation(r: Request) -> (result: [byte; up_to 4096]) {
+    if r.summary.pages.len == 0 { return [34,102,111,108,100,95,109,97,110,121,34]; }
+    return [34,111,98,115,101,114,118,101,95,109,97,110,121,34];
+}
+fn build(r: Request) -> (result: Report) {
+    let args: docs.Document = arguments(r);
+    let budget: [byte; up_to 4096] = writer.finish(writer.put_u64(writer.open(), r.step_budget));
+    let a: docs.Document = docs.append(docs.put(docs.start(), [123,34,97,114,103,117,109,101,110,116,115,34,58]), args.parts[0..args.count]);
+    let b: docs.Document = docs.put(docs.put(a, [44,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,48,46,49,34,44,34,115,116,101,112,95,98,117,100,103,101,116,34,58]), budget);
+    let c: docs.Document = docs.put(docs.put(b, [44,34,116,97,114,103,101,116,34,58,123,34,102,117,110,99,116,105,111,110,34,58]), operation(r));
+    let canonical: docs.Document = docs.put(c, [44,34,109,111,100,117,108,101,34,58,34,109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,34,125,125]);
+    let x: docs.Document = docs.append(docs.put(docs.start(), [91,123,34,97,114,103,115,34,58]), args.parts[0..args.count]);
+    let y: docs.Document = docs.put(docs.put(x, [44,34,102,117,110,99,116,105,111,110,34,58]), operation(r));
+    let z: docs.Document = docs.put(docs.put(y, [44,34,109,111,100,117,108,101,34,58,34,109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,34,44,34,115,116,101,112,95,98,117,100,103,101,116,34,58]), budget);
+    let transport: docs.Document = docs.put(z, [125,93]);
+    return Report { schema_version: [109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,45,114,101,113,117,101,115,116,115,45,114,101,115,117,108,116,47,49],
+        canonical: canonical.parts[0..canonical.count], transport: transport.parts[0..transport.count] };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    let r: Request = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,45,114,101,113,117,101,115,116,115,47,49]);
+    if r.values.len == 0 { return app.failure([101,109,112,116,121,32,115,117,105,116,101,32,98,97,116,99,104], 2); }
+    iterate i over r.values carrying count: u64 = r.summary.pages.len {
+        if r.values[i].pages.len == 0 { return app.failure([101,109,112,116,121,32,114,101,115,117,108,116,32,102,114,97,103,109,101,110,116], 2); }
+        next count = count + r.values[i].pages.len;
+    }
+    if count > 990 { return app.failure([115,117,105,116,101,32,98,97,116,99,104,32,116,111,111,32,108,97,114,103,101], 2); }
+    let report: Report = build(r);
+    if structured_write(context.argv[1], report.schema_version, report) == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,114,101,113,117,101,115,116,115], 3); }
+    return app.success([]);
+}

@@ -8,12 +8,13 @@ use mncs.core.sequences.v1 as seq;
 record Vector { size: u64, digest: [byte; up_to 64] }
 record Known {
     vectors: [Vector; up_to 32], binary: [byte; up_to 64], bulk: [byte; up_to 64],
-    nested: [byte; up_to 64], full: [byte; up_to 64], wide: [byte; up_to 64]
+    nested: [byte; up_to 64], full: [byte; up_to 64], wide: [byte; up_to 64],
+    odd: [byte; up_to 64], maximum: [byte; up_to 64]
 }
 record Digests { schema_version: [byte; up_to 64], digests: [[byte; up_to 64]; up_to 128] }
 record Bulk { schema_version: [byte; up_to 64], pages: [[byte; up_to 4096]; up_to 513] }
 record Entry { path: [byte; up_to 1024], leaf_sha256_words: [u64; 4] }
-record Tree { schema_version: [byte; up_to 64], entry_count: u64, entries: [Entry; up_to 1025] }
+record Tree { schema_version: [byte; up_to 64], entry_count: u64, entries: [Entry; up_to 2049] }
 record TreeDigest { entry_count: u64, digest: [byte; up_to 64] }
 
 fn request(context: ApplicationContext, argv: [[byte; up_to 1024]; up_to 256],
@@ -55,7 +56,7 @@ fn single(context: ApplicationContext, page: [byte; up_to 4096], item: Vector) -
         && seq.equals_byte_view(report.digests[0], item.digest);
 }
 
-fn tree(context: ApplicationContext, entries: [Entry; up_to 1025], expected: [byte; up_to 64], limit: u64) -> (result: bool)
+fn tree(context: ApplicationContext, entries: [Entry; up_to 2049], expected: [byte; up_to 64], limit: u64) -> (result: bool)
     capability compiler capability results
     effect process_run authorized_by compiler
     effect structured_read authorized_by results
@@ -81,7 +82,7 @@ fn tree(context: ApplicationContext, entries: [Entry; up_to 1025], expected: [by
 }
 
 fn row(i: u64) -> (result: Entry) {
-    let n: u64 = 1023 -% i;
+    let n: u64 = 2047 -% i;
     return Entry { path: [105,116,101,109,(48 + n / 1000) as byte, (48 + n / 100 % 10) as byte, (48 + n / 10 % 10) as byte,
         (48 + n % 10) as byte,46,109,110,99,115], leaf_sha256_words: [0; 4] };
 }
@@ -121,13 +122,16 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     if !tree(context, [], known.vectors[0].digest, 512) || !tree(context, [nested, file], known.nested, 512) {
         return app.failure([101,109,112,116,121,32,111,114,32,110,101,115,116,101,100,32,116,114,101,101], 1);
     }
-    iterate k up_to 1024 carrying rows: [Entry; 1025] = [file; 1025] {
-        next rows = replace(rows, k, row(k));
+    iterate k up_to 1024 carrying rows: [Entry; 2049] = [file; 2049] {
+        next rows = replace(replace(rows, k, row(k)), k + 1024, row(k + 1024));
     }
-    if !tree(context, rows[512..1024], known.full, 512) || !tree(context, rows[512..1025], known.full, 512) {
+    if !tree(context, rows[1536..2048], known.full, 512) || !tree(context, rows[1536..2049], known.full, 512) {
         return app.failure([116,114,101,101,32,98,111,117,110,100], 1);
     }
-    if !tree(context, rows[0..1024], known.wide, 1024) || !tree(context, rows[0..1025], known.wide, 1024) {
+    if !tree(context, rows[1024..2048], known.wide, 2048)
+        || !tree(context, rows[1023..2048], known.odd, 2048)
+        || !tree(context, rows[0..2048], known.maximum, 2048)
+        || !tree(context, rows[0..2049], known.maximum, 2048) {
         return app.failure([119,105,100,101,32,116,114,101,101,32,98,111,117,110,100], 1);
     }
     return app.success([97,114,116,105,102,97,99,116,32,105,100,101,110,116,105,116,105,101,115,32,112,97,115,115,101,100]);

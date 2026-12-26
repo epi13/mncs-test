@@ -1,0 +1,56 @@
+mncs 0.19;
+module tests.inventory_cases;
+use mncs.std.application.v1 as app;
+use mncs.test.inventory_cases as cases;
+use mncs.test.declaration_tests as declarations;
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let source: declarations.Input = declarations.read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,101,99,108,97,114,97,116,105,111,110,45,116,101,115,116,115,46,106,115,111,110]);
+    let list: [declarations.Callable; up_to 1024] = source.inventory.callables;
+    let order: declarations.Order = declarations.order(list);
+    if !order.valid || order.count != 3 || order.indices[0] != 3 || order.indices[1] != 2 || order.indices[2] != 0 {
+        return app.failure([100,101,99,108,97,114,97,116,105,111,110,32,115,101,108,101,99,116,105,111,110,32,97,110,100,32,111,114,100,101,114], 1);
+    }
+    let bad: declarations.Callable = declarations.Callable { ..list[0], test_case_identity: [] };
+    let invalid: declarations.Order = declarations.order([bad, list[2]]);
+    if invalid.valid { return app.failure([117,110,98,111,117,110,100,32,100,101,99,108,97,114,97,116,105,111,110], 1); }
+    let item: declarations.Entry = declarations.entry(list[3], source.inventory);
+    if item.function_identity != [102,110,45,120] || item.semantic_fingerprint != [116,101,115,116,45,120]
+        || item.subject_identity != [109,111,100,117,108,101,45,115,117,98,106,101,99,116] { return app.failure([119,114,111,110,103,32,99,97,108,108,97,98,108,101,32,109,101,116,97,100,97,116,97], 1); }
+    let r: cases.Request = cases.read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,110,118,101,110,116,111,114,121,45,99,97,115,101,115,46,106,115,111,110]);
+    if r.inventory.tests.len != 2 || r.bindings.len != 3 { return app.failure([119,114,111,110,103,32,102,105,120,116,117,114,101], 1); }
+    let a: cases.Declaration = r.inventory.tests[0];
+    let b: cases.Declaration = r.inventory.tests[1];
+    let sig: [byte; up_to 1024] = cases.signature(r, a);
+    let row: cases.Case = cases.make(a, r.inventory, sig);
+    if sig != [115,105,103,45,97] || cases.signature(r, b) != [115,105,103,45,98] || row.entry != [97] || row.id != [116,101,115,116,45,97]
+        || row.module != [101,120,97,109,112,108,101] || row.profile != [48,46,49,57] || row.qualified_name != [97]
+        || row.tags.len != 2 || row.kind != [117,110,105,116] || !row.first_class {
+        return app.failure([105,110,118,101,110,116,111,114,121,32,109,97,112,112,105,110,103], 1);
+    }
+    let meta: [[byte; up_to 4096]; up_to 1024] = row.metadata;
+    let col: u64 = structured_decode(meta, [47,115,111,117,114,99,101,95,115,112,97,110,47,99,111,108,117,109,110]);
+    let subject: [byte; up_to 1024] = structured_decode(meta, [47,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121]);
+    let inputs: [u64; up_to 1] = structured_decode(meta, [47,105,110,112,117,116,115]);
+    if col != 5 || subject != [109,111,100,117,108,101,45,115,117,98,106,101,99,116] || inputs.len != 0 { return app.failure([109,101,116,97,100,97,116,97,32,100,101,102,97,117,108,116,115], 1); }
+    let changed: cases.Declaration = cases.Declaration { ..a, signature_identity: [102,111,114,103,101,100] };
+    if cases.signature(cases.Request { ..r, vm: false }, changed) != [102,111,114,103,101,100]
+        || cases.signature(r, changed).len != 0
+        || cases.signature(r, cases.Declaration { ..a, test_case_identity: b.test_case_identity }).len != 0
+        || cases.signature(r, cases.Declaration { ..a, declaration_identity: b.declaration_identity }).len != 0
+        || cases.signature(r, cases.Declaration { ..a, function_identity: [97,98,115,101,110,116] }).len != 0
+        || cases.signature(r, cases.Declaration { ..a, name: b.name }).len != 0
+        || cases.signature(cases.Request { ..r, module: [111,116,104,101,114] }, a).len != 0 {
+        return app.failure([117,110,98,111,117,110,100,32,116,101,115,116,32,97,99,99,101,112,116,101,100], 1);
+    }
+    let repeated: cases.Request = cases.Request { ..r, bindings: [r.bindings[2],r.bindings[2]] };
+    if cases.signature(repeated, a).len != 0 || !cases.unique(r.inventory.tests, 1)
+        || cases.unique([a, cases.Declaration { ..b, name: a.name }], 1)
+        || cases.unique([a, cases.Declaration { ..b, test_case_identity: a.test_case_identity }], 1) {
+        return app.failure([100,117,112,108,105,99,97,116,101,32,98,105,110,100,105,110,103,32,111,114,32,105,110,118,101,110,116,111,114,121], 1);
+    }
+    return app.success([105,110,118,101,110,116,111,114,121,32,99,97,115,101,115,32,112,97,115,115,101,100]);
+}

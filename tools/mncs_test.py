@@ -100,7 +100,7 @@ TEST_RESULT_SUMMARY_REQUEST_SCHEMA = "mncs.test.summary-rows/1"
 TEST_RESULT_SUMMARY_RESULT_SCHEMA = "mncs.test-result-summary/1"
 LIBRARY_TREE_IDENTITY_REQUEST_SCHEMA = "mncs.test-library-tree-identity-request/2"
 LIBRARY_TREE_IDENTITY_RESULT_SCHEMA = "mncs.test-library-tree-identity/1"
-LIBRARY_TREE_IDENTITY_MAX_ENTRIES = 1024
+LIBRARY_TREE_IDENTITY_MAX_ENTRIES = 2048
 ARTIFACT_COLLECTOR_MAX_FILES = 512
 LIBRARY_TREE_IDENTITY_MAX_PATH_BYTES = 1024
 DIGEST_BATCH_SIZE = 128
@@ -464,7 +464,7 @@ def library_tree_identity_sha256(
     """Hash bounded path/leaf records through the native Test sorter and fold."""
     if len(entries) > LIBRARY_TREE_IDENTITY_MAX_ENTRIES:
         raise NativeInputBoundError(
-            "library tree exceeds the 1024-entry native identity bound",
+            "library tree exceeds the 2048-entry native identity bound",
             reason="library_tree_entry_count",
         )
     wire_entries: list[dict[str, list[int]]] = []
@@ -611,7 +611,7 @@ def _hash_tree_with_method(
         for name in names
     ]
     if len(files) > LIBRARY_TREE_IDENTITY_MAX_ENTRIES:
-        raise NativeInputBoundError("library tree exceeds 1024 entries", reason="library_tree_entry_count")
+        raise NativeInputBoundError("library tree exceeds 2048 entries", reason="library_tree_entry_count")
     digests = _artifact_digests(files, **context)
     entries = [(item.relative_to(path).as_posix(), digest) for item, digest in zip(files, digests, strict=True)]
     return library_tree_identity_sha256(entries, **context), {
@@ -1610,125 +1610,41 @@ def compiler_inventory(
     declaration_inventory = decoded.get("inventory")
     if decoded.get("valid") is not True or not isinstance(declaration_inventory, dict):
         return None, {"process": process, "document": decoded}
-    callables = declaration_inventory.get("callables", [])
-    if not isinstance(callables, list):
-        return None, {"process": process, "document": decoded}
-    tests = []
-    for callable_ in callables:
-        if not isinstance(callable_, dict) or callable_.get("callable_kind") != "test":
-            continue
-        if not callable_.get("test_case_identity"):
-            return None, {"process": process, "document": decoded}
-        tests.append(
-            {
-                "declaration_identity": callable_.get("declaration_identity"),
-                "test_case_identity": callable_.get("test_case_identity"),
-                "function_identity": callable_.get("callable_identity"),
-                "signature_identity": callable_.get("signature_identity"),
-                "module": callable_.get("module"),
-                "name": callable_.get("name"),
-                "qualified_name": callable_.get("qualified_name"),
-                "source_span": callable_.get("source_span"),
-                "profile": callable_.get("profile"),
-                "generic_params": callable_.get("generic_params", []),
-                "inputs": callable_.get("inputs", []),
-                "outputs": callable_.get("outputs", []),
-                "effects": callable_.get("effects", []),
-                "capabilities": callable_.get("capabilities", []),
-                "semantic_fingerprint": callable_.get("test_case_identity"),
-                "subject_identity": declaration_inventory.get("subject_identity"),
-                "subject_fingerprint": declaration_inventory.get("subject_fingerprint"),
-            }
+    schema = "mncs.test.declaration-tests/1"
+    try:
+        inventory = run_native_app(
+            "test-declaration-tests.json",
+            dict(schema_version=schema, source_path=str(source_path.resolve()), inventory=declaration_inventory),
+            request_schema=schema, result_schema=INVENTORY_SCHEMA, mncs=mncs, cwd=cwd,
+            environment=environment, step_budget=128_000_000, timeout_seconds=timeout_seconds,
         )
-    tests.sort(key=lambda item: (item.get("declaration_identity", ""), item.get("name", "")))
-    inventory = {
-        "schema_version": INVENTORY_SCHEMA,
-        "source_path": str(source_path.resolve()),
-        "scope": declaration_inventory.get("scope"),
-        "module": declaration_inventory.get("module"),
-        "source_artifact_identity": declaration_inventory.get("source_artifact_identity"),
-        "source_profile": declaration_inventory.get("source_profile"),
-        "subject_identity": declaration_inventory.get("subject_identity"),
-        "subject_fingerprint": declaration_inventory.get("subject_fingerprint"),
-        "declaration_inventory_identity": declaration_inventory.get("inventory_identity"),
-        "tests": tests,
-    }
+    except NativeTransportError:
+        return None, {"process": process, "document": decoded}
+    for row in inventory["tests"]:
+        row.update(json.loads("".join(row.pop("metadata"))))
     return inventory, {"process": process, "document": decoded}
 
 
-def normalize_inventory_tests(
-    inventory: dict[str, Any], manifest: dict[str, Any]
-) -> list[dict[str, Any]]:
-    """Convert compiler inventory entries to runner selection records.
-
-    The conversion adds runner-local tags/kind only.  It does not create a
-    second declaration registry or infer names from source text.
-    """
-
-    if inventory.get("schema_version") != INVENTORY_SCHEMA:
-        raise ManifestError(f"compiler emitted an unsupported inventory schema: {inventory.get('schema_version')!r}")
-    if inventory.get("module") != manifest["module"]:
-        raise ManifestError(
-            "manifest module does not match compiler inventory: "
-            f"{manifest['module']!r} != {inventory.get('module')!r}"
+def normalize_inventory_tests(inventory, manifest, *, mncs, cwd, environment, bindings=None):
+    """Carry the native inventory projection and its opaque compiler metadata."""
+    schema = "mncs.test.inventory-cases/1"
+    try:
+        report = run_native_app(
+            "test-inventory-cases.json",
+            dict(schema_version=schema, inventory=inventory, module=manifest["module"],
+                 profile=manifest["profile"], vm=bindings is not None,
+                 bindings=[] if bindings is None else bindings),
+            request_schema=schema, result_schema="mncs.test.inventory-cases-result/1",
+            mncs=mncs, cwd=cwd, environment=environment, step_budget=128_000_000,
         )
-    if inventory.get("source_profile") != manifest["profile"]:
-        raise ManifestError(
-            "manifest profile does not match compiler inventory: "
-            f"{manifest['profile']!r} != {inventory.get('source_profile')!r}"
-        )
-    entries = inventory.get("tests")
-    if not isinstance(entries, list):
-        raise ManifestError("compiler inventory tests must be an array")
-    normalized: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
-    seen_names: set[str] = set()
-    for index, entry in enumerate(entries):
-        if not isinstance(entry, dict):
-            raise ManifestError(f"compiler inventory tests[{index}] must be an object")
-        required = (
-            "test_case_identity",
-            "declaration_identity",
-            "function_identity",
-            "signature_identity",
-            "name",
-        )
-        if not all(isinstance(entry.get(field), str) and entry[field] for field in required):
-            raise ManifestError(f"compiler inventory tests[{index}] is missing a canonical identity")
-        test_id = entry["test_case_identity"]
-        name = entry["name"]
-        if test_id in seen_ids or name in seen_names:
-            raise ManifestError(f"compiler inventory contains a duplicate test identity/name: {name!r}")
-        seen_ids.add(test_id)
-        seen_names.add(name)
-        tags = ["first-class", "mncs"]
-        normalized.append(
-            {
-                "id": test_id,
-                "entry": name,
-                "kind": "unit",
-                "tags": tags,
-                "arguments": [],
-                "declaration_identity": entry["declaration_identity"],
-                "test_case_identity": test_id,
-                "function_identity": entry["function_identity"],
-                "signature_identity": entry["signature_identity"],
-                "module": entry.get("module", manifest["module"]),
-                "qualified_name": entry.get("qualified_name", name),
-                "profile": entry.get("profile", inventory.get("source_profile", manifest["profile"])),
-                "source_span": entry.get("source_span"),
-                "generic_params": entry.get("generic_params", []),
-                "semantic_fingerprint": entry.get("semantic_fingerprint"),
-                "subject_identity": entry.get("subject_identity", inventory.get("subject_identity")),
-                "subject_fingerprint": entry.get("subject_fingerprint", inventory.get("subject_fingerprint")),
-                "inputs": entry.get("inputs", []),
-                "outputs": entry.get("outputs", []),
-                "effects": entry.get("effects", []),
-                "capabilities": entry.get("capabilities", []),
-                "first_class": True,
-            }
-        )
-    return normalized
+    except NativeTransportError as error:
+        raise ManifestError(f"native inventory admission failed: {error}") from error
+    rows = report["tests"]
+    for row, original in zip(rows, inventory["tests"], strict=True):
+        row.update(json.loads("".join(row.pop("metadata"))))
+        if bindings is not None:
+            original["signature_identity"] = row["signature_identity"]
+    return rows
 
 
 class ArtifactStore:
@@ -2065,10 +1981,6 @@ class EmbedSession:
 
     def __exit__(self, _type: Any, _value: Any, _traceback: Any) -> None:
         self.close()
-
-
-def _host_sequence(values: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"sequence": {"values": values}}
 
 
 def embed_library_candidates(mncs: str, requested: str | None) -> list[Path]:
@@ -2447,10 +2359,23 @@ def execute_entry(
     entry = test["entry"]
     step_budget = int(test.get("step_budget", default_step_budget))
     timeout_seconds = int(test.get("timeout_seconds", default_timeout))
-    documents, _ = execution_requests(
-        [test], module, default_step_budget, retained=False, artifact_identity=None,
-        mncs=mncs, cwd=cwd, environment=environment,
-    )
+    try:
+        documents, _ = execution_requests(
+            [test], module, default_step_budget, retained=False, artifact_identity=None,
+            mncs=mncs, cwd=cwd, environment=environment,
+        )
+    except OSError as error:
+        return result_failure(
+            base_test_result(test, source_path, source_text),
+            failure_class="infrastructure_failure",
+            message="MNCS process could not be started", error=str(error),
+        )
+    except subprocess.TimeoutExpired as error:
+        return result_failure(
+            base_test_result(test, source_path, source_text),
+            failure_class="timeout", message="MNCS request construction timed out",
+            timeout_seconds=error.timeout,
+        )
     request = documents[0]
     request_path = artifacts.root / "requests" / f"{artifact_key}.json"
     request_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2718,6 +2643,8 @@ def execute_batch(
                     raise AdapterError(f"mncs-embed batch response is invalid JSON: {error}") from error
                 if not isinstance(decoded, list) or not all(isinstance(item, dict) for item in decoded):
                     raise AdapterError("mncs-embed batch response is not an array of call outputs")
+        elif transport.get("mode") == "canonical-vm-session":
+            decoded = session.call_batch(transport_requests, documents=request_documents)
         else:
             decoded = session.call_batch(transport_requests)
         transport["timing"] = session.timings[-1] if session.timings else None
@@ -2877,70 +2804,38 @@ def execute_batch(
 
 
 def _suite_many_with_values(
-    *,
-    session: EmbedSession,
-    function: str,
-    summary_value: dict[str, Any] | None,
-    values: list[Any],
-    step_budget: int,
-    index: int,
+    *, session: EmbedSession, summary_value: dict[str, Any] | None, values: list[Any],
+    step_budget: int, mncs: str, cwd: Path, environment: dict[str, str],
 ) -> dict[str, Any]:
-    if not 1 <= len(values) <= 16:
-        raise AdapterError(f"native suite.{function} accepts one through 16 TestResult values")
-    if function not in {"fold_many", "observe_many"}:
-        raise AdapterError("native suite batch function is not supported")
-    if function == "observe_many" and summary_value is None:
-        raise AdapterError("native suite.observe_many requires an existing SuiteSummary value")
-    if function == "fold_many" and summary_value is not None:
-        raise AdapterError("native suite.fold_many starts from the canonical empty summary")
-    request_values: list[Any] = []
-    fragments: list[tuple[str, bytes]] = []
-    for offset, value in enumerate(values):
-        if isinstance(value, bytes):
-            marker = _native_json_fragment_marker(value, index + offset)
-            request_values.append(marker)
-            fragments.append((marker, value))
+    def fragment(value):
+        text = value.decode("utf-8") if isinstance(value, bytes) else compact_json(value)
+        # Each Unicode scalar takes at most four bytes in the structured page.
+        return {"pages": [text[i:i + 1024] for i in range(0, len(text), 1024)]}
+
+    try:
+        payload = {
+            "schema_version": "mncs.test.suite-requests/1", "step_budget": step_budget,
+            "summary": fragment(summary_value) if summary_value is not None else {"pages": []},
+            "values": [fragment(value) for value in values],
+        }
+        report = run_native_app(
+            "test-suite-requests.json", payload, request_schema=payload["schema_version"],
+            result_schema="mncs.test.suite-requests-result/1", mncs=mncs, cwd=cwd,
+            environment=environment, step_budget=8_000_000,
+        )
+        document = "".join(report["transport"]).encode("utf-8")
+        if len(document) > EXECUTION_BATCH_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES + 4096:
+            raise AdapterError("native suite request exceeds its bounded document")
+        if callable(getattr(session, "call_batch_request_document", None)):
+            outputs = json.loads(session.call_batch_request_document(document, request_count=1))
         else:
-            request_values.append(value)
-    arguments = [_host_sequence(request_values)]
-    if function == "observe_many":
-        arguments.insert(0, summary_value)
-    request = {
-        "module": "mncs.test.suite",
-        "function": function,
-        "args": arguments,
-        "step_budget": step_budget,
-    }
-    if callable(getattr(session, "call_batch_request_document", None)):
-        request_document = (
-            _compact_json_with_raw_fragments([request], fragments)
-            if fragments else compact_json([request]).encode("utf-8")
-        )
-        if len(request_document) > EXECUTION_BATCH_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES + 4096:
-            raise AdapterError(f"native suite.{function} request exceeds its bounded document")
-        response_document = session.call_batch_request_document(
-            request_document, request_count=1
-        )
-        try:
-            outputs = json.loads(response_document.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise AdapterError(f"mncs-embed suite.{function} response is invalid JSON: {error}") from error
-        if not isinstance(outputs, list) or len(outputs) != 1 or not isinstance(outputs[0], dict):
-            raise AdapterError(f"mncs-embed suite.{function} response is not one call output")
-        return outputs[0]
-    for offset, value in enumerate(values):
-        if not isinstance(value, bytes):
-            continue
-        try:
-            request_values[offset] = json.loads(value.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise AdapterError(f"native returned value fragment is invalid JSON: {error}") from error
-    request_document = compact_json([request]).encode("utf-8")
-    if len(request_document) > EXECUTION_BATCH_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES + 4096:
-        raise AdapterError(f"native suite.{function} request exceeds its bounded document")
-    outputs = session.call_batch([request])
-    if len(outputs) != 1 or not isinstance(outputs[0], dict):
-        raise AdapterError(f"retained MNCS suite.{function} returned an invalid output count")
+            outputs = session.call_batch(
+                json.loads(document), documents=[json.loads("".join(report["canonical"]))], suite=True,
+            )
+    except (NativeTransportError, UnicodeError, ValueError, TypeError, KeyError) as error:
+        raise AdapterError(f"native suite transport failed: {error}") from error
+    if not isinstance(outputs, list) or len(outputs) != 1 or not isinstance(outputs[0], dict):
+        raise AdapterError("retained MNCS suite returned an invalid output count")
     return outputs[0]
 
 
@@ -3016,11 +2911,10 @@ def native_suite_fold(
             function = "fold_many" if start == 0 else "observe_many"
             summary_output = _suite_many_with_values(
                 session=session,
-                function=function,
+                mncs=mncs, cwd=cwd, environment=environment,
                 summary_value=summary_value,
                 values=values,
                 step_budget=step_budget,
-                index=start,
             )
             calls += 1
             returned = summary_output.get("returned") if isinstance(summary_output, dict) else None
@@ -3035,6 +2929,8 @@ def native_suite_fold(
                     "output": summary_output,
                 }
             summary_value = returned[0]
+            if summary_value is None:
+                raise AdapterError("native suite returned a null summary")
             start += len(values)
             batch_count += 1
         projected_summaries, projection_stats = native_result_projection_batch(
@@ -5773,12 +5669,6 @@ def run_manifest(args: argparse.Namespace) -> int:
                         cache=args.vm_cache, timeout=args.timeout_seconds or manifest["timeout_seconds"])
                 except (OSError, ValueError, RuntimeError) as error:
                     raise AdapterError("canonical compiler preparation refused: " + str(error)) from error
-                inventory_path = artifacts.write_json(
-                    "compiler/direct-test-inventory.json",
-                    test_inventory,
-                    "compiler-test-inventory",
-                )
-                inventory_transport = {"process": {"stdout_artifact": inventory_path}, "document": test_inventory}
             else:
                 test_inventory, inventory_transport = compiler_inventory(
                     source_path=Path(manifest["source_path"]),
@@ -5800,7 +5690,17 @@ def run_manifest(args: argparse.Namespace) -> int:
                         test_inventory,
                         mncs=mncs, cwd=cwd, environment=environment,
                     )
-                configured_tests = normalize_inventory_tests(test_inventory, manifest)
+                configured_tests = normalize_inventory_tests(
+                    test_inventory, manifest, mncs=mncs, cwd=cwd, environment=environment,
+                    bindings=vm_evidence["callable_bindings"] if vm_evidence is not None else None,
+                )
+                if vm_evidence is not None:
+                    inventory_path = artifacts.write_json(
+                        "compiler/direct-test-inventory.json",
+                        test_inventory,
+                        "compiler-test-inventory",
+                    )
+                    inventory_transport = {"process": {"stdout_artifact": inventory_path}, "document": test_inventory}
                 if verification_plan is not None and not repository_plan:
                     if verification_plan.get("source", {}).get("subject_identity") not in (None, test_inventory.get("subject_identity")):
                         raise ManifestError("verification plan subject identity does not match the current compiler inventory")
@@ -5924,7 +5824,7 @@ def run_manifest(args: argparse.Namespace) -> int:
                 if getattr(args, "execution", "stage0-reference") == "canonical-vm":
                     from vm_transport import VmTestSession
                     session = VmTestSession(vm_checkout=args.vm_checkout, vm_executable=args.vm_executable,
-                        product=vm_product, evidence=vm_evidence, timeout=args.timeout_seconds or manifest["timeout_seconds"], adapter_error=AdapterError)
+                        product=vm_product, timeout=args.timeout_seconds or manifest["timeout_seconds"], adapter_error=AdapterError)
                     execution_detail = {"mode":"canonical-vm-session", "artifact_identity":vm_product["artifact"]["identity"],
                         "artifact":vm_product["artifact"], "compiler_producer":vm_product["producer"],
                         "build_receipt":vm_product["build_receipt"], "runtime":session.runtime.runtime,

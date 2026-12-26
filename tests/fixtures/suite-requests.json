@@ -1,0 +1,162 @@
+{
+  "schema_version": "mncs.test.suite-examples/1",
+  "cases": [
+    {
+      "request": {
+        "schema_version": "mncs.test.suite-requests/1",
+        "step_budget": 4096,
+        "summary": {
+          "pages": []
+        },
+        "values": [
+          {
+            "pages": [
+              "{\"record\":{\"name\":\"TestResult\",\"type_identity\":\"test-result\",\"fields\":[[\"verdict\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::Verdict\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS\",\"discriminant\":0}}],[\"verdict_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failure_kind\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::FailureKind\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure\",\"discriminant\":0}}],[\"failure_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertions\",{\"integer\":{\"value\":1,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failures\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"expected\",{\"integer\":{\"value\":0",
+              ",\"type\":{\"bits\":64,\"signed\":false}}}],[\"actual\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertion_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}]]}}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"record\":{\"name\":\"TestResult\",\"type_identity\":\"test-result\",\"fields\":[[\"verdict\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::Verdict\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS\",\"discriminant\":0}}],[\"verdict_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failure_kind\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::FailureKind\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure\",\"discriminant\":0}}],[\"failure_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertions\",{\"integer\":{\"value\":1,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failures\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"expected\",{\"integer\":{\"value\":0",
+              ",\"type\":{\"bits\":64,\"signed\":false}}}],[\"actual\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertion_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}]]}}"
+            ]
+          }
+        ]
+      },
+      "canonical": [
+        "{\"arguments\":[{\"sequence\":{\"values\":[{\"record\":{\"name\":\"TestResult\",\"type_identity\":\"test-result\",\"fields\":[[\"verdict\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::Verdict\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS\",\"discriminant\":0}}],[\"verdict_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failure_kind\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::FailureKind\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure\",\"discriminant\":0}}],[\"failure_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertions\",{\"integer\":{\"value\":1,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failures\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}",
+        "}}],[\"expected\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"actual\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertion_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}]]}},{\"record\":{\"name\":\"TestResult\",\"type_identity\":\"test-result\",\"fields\":[[\"verdict\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::Verdict\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS\",\"discriminant\":0}}],[\"verdict_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failure_kind\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::FailureKind\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure\",\"discriminant\":0}}],[\"failure_code\",{\"integer\":{",
+        "\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertions\",{\"integer\":{\"value\":1,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failures\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"expected\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"actual\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertion_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}]]}}]}}],\"schema_version\":\"0.1\",\"step_budget\":4096,\"target\":{\"function\":\"fold_many\",\"module\":\"mncs.test.suite\"}}"
+      ],
+      "transport": [
+        "[{\"args\":[{\"sequence\":{\"values\":[{\"record\":{\"name\":\"TestResult\",\"type_identity\":\"test-result\",\"fields\":[[\"verdict\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::Verdict\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS\",\"discriminant\":0}}],[\"verdict_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failure_kind\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::FailureKind\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure\",\"discriminant\":0}}],[\"failure_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertions\",{\"integer\":{\"value\":1,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failures\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],",
+        "[\"expected\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"actual\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertion_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}]]}},{\"record\":{\"name\":\"TestResult\",\"type_identity\":\"test-result\",\"fields\":[[\"verdict\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::Verdict\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS\",\"discriminant\":0}}],[\"verdict_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failure_kind\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::FailureKind\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure\",\"discriminant\":0}}],[\"failure_code\",{\"integer\":{\"val",
+        "ue\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertions\",{\"integer\":{\"value\":1,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failures\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"expected\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"actual\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertion_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}]]}}]}}],\"function\":\"fold_many\",\"module\":\"mncs.test.suite\",\"step_budget\":4096}]"
+      ]
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test.suite-requests/1",
+        "step_budget": 4096,
+        "summary": {
+          "pages": [
+            "{\"summary\":\"before\"}"
+          ]
+        },
+        "values": [
+          {
+            "pages": [
+              "{\"record\":{\"name\":\"TestResult\",\"type_identity\":\"test-result\",\"fields\":[[\"verdict\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::Verdict\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS\",\"discriminant\":0}}],[\"verdict_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failure_kind\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::FailureKind\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure\",\"discriminant\":0}}],[\"failure_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertions\",{\"integer\":{\"value\":1,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failures\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"expected\",{\"integer\":{\"value\":0",
+              ",\"type\":{\"bits\":64,\"signed\":false}}}],[\"actual\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertion_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}]]}}"
+            ]
+          }
+        ]
+      },
+      "canonical": [
+        "{\"arguments\":[{\"summary\":\"before\"},{\"sequence\":{\"values\":[{\"record\":{\"name\":\"TestResult\",\"type_identity\":\"test-result\",\"fields\":[[\"verdict\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::Verdict\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS\",\"discriminant\":0}}],[\"verdict_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failure_kind\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::FailureKind\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure\",\"discriminant\":0}}],[\"failure_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertions\",{\"integer\":{\"value\":1,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failures\",{\"integer\":{\"value\":0,\"type\":{\"bit",
+        "s\":64,\"signed\":false}}}],[\"expected\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"actual\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertion_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}]]}}]}}],\"schema_version\":\"0.1\",\"step_budget\":4096,\"target\":{\"function\":\"observe_many\",\"module\":\"mncs.test.suite\"}}"
+      ],
+      "transport": [
+        "[{\"args\":[{\"summary\":\"before\"},{\"sequence\":{\"values\":[{\"record\":{\"name\":\"TestResult\",\"type_identity\":\"test-result\",\"fields\":[[\"verdict\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::Verdict\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::Verdict::PASS\",\"discriminant\":0}}],[\"verdict_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failure_kind\",{\"finite\":{\"type_identity\":\"mncs:0.2:finite-type:mncs.test.assertions::FailureKind\",\"variant_identity\":\"mncs:0.2:finite-variant:mncs.test.assertions::FailureKind::NoFailure\",\"discriminant\":0}}],[\"failure_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertions\",{\"integer\":{\"value\":1,\"type\":{\"bits\":64,\"signed\":false}}}],[\"failures\",{\"integer\":{\"value\":0,\"type\":{\"bits\":6",
+        "4,\"signed\":false}}}],[\"expected\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"actual\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}],[\"assertion_code\",{\"integer\":{\"value\":0,\"type\":{\"bits\":64,\"signed\":false}}}]]}}]}}],\"function\":\"observe_many\",\"module\":\"mncs.test.suite\",\"step_budget\":4096}]"
+      ]
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test.suite-requests/1",
+        "step_budget": 4096,
+        "summary": {
+          "pages": []
+        },
+        "values": [
+          {
+            "pages": [
+              "{\"item\":0,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":1,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":2,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":3,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":4,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":5,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":6,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":7,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":8,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":9,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":10,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":11,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":12,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":13,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":14,\"data\":[\"å\",null,true]}"
+            ]
+          },
+          {
+            "pages": [
+              "{\"item\":15,\"data\":[\"å\",null,true]}"
+            ]
+          }
+        ]
+      },
+      "canonical": [
+        "{\"arguments\":[{\"sequence\":{\"values\":[{\"item\":0,\"data\":[\"å\",null,true]},{\"item\":1,\"data\":[\"å\",null,true]},{\"item\":2,\"data\":[\"å\",null,true]},{\"item\":3,\"data\":[\"å\",null,true]},{\"item\":4,\"data\":[\"å\",null,true]},{\"item\":5,\"data\":[\"å\",null,true]},{\"item\":6,\"data\":[\"å\",null,true]},{\"item\":7,\"data\":[\"å\",null,true]},{\"item\":8,\"data\":[\"å\",null,true]},{\"item\":9,\"data\":[\"å\",null,true]},{\"item\":10,\"data\":[\"å\",null,true]},{\"item\":11,\"data\":[\"å\",null,true]},{\"item\":12,\"data\":[\"å\",null,true]},{\"item\":13,\"data\":[\"å\",null,true]},{\"item\":14,\"data\":[\"å\",null,true]},{\"item\":15,\"data\":[\"å\",null,true]}]}}],\"schema_version\":\"0.1\",\"step_budget\":4096,\"target\":{\"function\":\"fold_many\",\"module\":\"mncs.test.suite\"}}"
+      ],
+      "transport": [
+        "[{\"args\":[{\"sequence\":{\"values\":[{\"item\":0,\"data\":[\"å\",null,true]},{\"item\":1,\"data\":[\"å\",null,true]},{\"item\":2,\"data\":[\"å\",null,true]},{\"item\":3,\"data\":[\"å\",null,true]},{\"item\":4,\"data\":[\"å\",null,true]},{\"item\":5,\"data\":[\"å\",null,true]},{\"item\":6,\"data\":[\"å\",null,true]},{\"item\":7,\"data\":[\"å\",null,true]},{\"item\":8,\"data\":[\"å\",null,true]},{\"item\":9,\"data\":[\"å\",null,true]},{\"item\":10,\"data\":[\"å\",null,true]},{\"item\":11,\"data\":[\"å\",null,true]},{\"item\":12,\"data\":[\"å\",null,true]},{\"item\":13,\"data\":[\"å\",null,true]},{\"item\":14,\"data\":[\"å\",null,true]},{\"item\":15,\"data\":[\"å\",null,true]}]}}],\"function\":\"fold_many\",\"module\":\"mncs.test.suite\",\"step_budget\":4096}]"
+      ]
+    }
+  ]
+}
