@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.generation-wire",
+  "source": "../tests/generation_wire.mncs",
+  "module": "tests.generation_wire",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "49dee816c2ed8af88c81e889bca94decf657d650f696a2a06d96d26f937e7b60",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "transport"
+  ]
+}

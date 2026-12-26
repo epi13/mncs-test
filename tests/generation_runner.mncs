@@ -205,6 +205,14 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     if !exited(help, 0) || help.stdout.len != 1 || !contains(help.stdout[0], [45,45,100,101,112,101,110,100,101,110,99,121]) {
         return app.failure([104,101,108,112], 1);
     }
+    // The VM echoes the argument tree. This crosses 32,768 nodes even
+    // though the parser exits at --help. The capture budget must apply.
+    let long_path: [byte; up_to 1024] = [120; 65];
+    let argv: [[byte; up_to 1024]; 256] = [long_path; 256];
+    let many: [[byte; up_to 1024]; 256] = replace(replace(argv, 0, verb), 1, [45,45,104,101,108,112]);
+    let wide: ProcessCapture = process_run(request(context, many));
+    if !exited(wide, 0) || wide.stdout.len != 1 { return app.failure([119,105,100,101], 1); }
+    if wide.stdout[0] != help.stdout[0] { return app.failure([119,105,100,101,32,104,101,108,112], 1); }
     let missing: ProcessCapture = process_run(request(context, [verb, [45,45,100,101,112,101,110,100,101,110,99,121]]));
     if !exited(missing, 2) || missing.stdout.len != 0 { return app.failure([109,105,115,115,105,110,103,32,112,97,116,104], 1); }
     let inline: ProcessCapture = process_run(request(context, [verb, [45,45,115,116,101,112,45,98,117,100,103,101,116,61,49,48,48,48,48,48,48], [45,45], source]));

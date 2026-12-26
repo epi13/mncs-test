@@ -4,6 +4,7 @@ use mncs.std.application.v1 as app;
 use mncs.std.process.v1 as proc;
 use mncs.std.json_emit.v1 as json;
 use mncs.test.execution_requests as docs;
+use mncs.test.generation_wire as wire;
 
 record Build {
     artifact_id: [byte; up_to 1024], target: [byte; up_to 1024],
@@ -54,14 +55,6 @@ fn split(name: [byte; up_to 1024]) -> (result: Target) {
     }
     return empty;
 }
-// structured_encode terminates a complete document with LF. Strip it when embedding a field.
-fn field(pages: [[byte; up_to 4096]; up_to 1024]) -> (result: [[byte; up_to 4096]; up_to 1024]) {
-    let i: u64 = pages.len - 1;
-    let last: [byte; up_to 4096] = pages[i];
-    if last.len == 1 { return pages[0..i]; }
-    let doc: docs.Document = docs.put(docs.append(docs.start(), pages[0..i]), last[0..last.len - 1]);
-    return doc.parts[0..doc.count];
-}
 fn reference(build: Build, target: Target) -> (result: [[byte; up_to 4096]; up_to 1024])
     capability transport
     effect structured_read authorized_by transport
@@ -73,20 +66,20 @@ fn reference(build: Build, target: Target) -> (result: [[byte; up_to 4096]; up_t
         || b.test_case_identity.len == 0 || b.declaration_identity.len == 0 || b.signature_identity.len == 0 { return []; }
     let ref: Reference = Reference { artifact_identity: build.artifact_id, callable_identity: b.callable_identity,
         declaration_identity: b.declaration_identity, signature_identity: b.signature_identity, test_case_identity: b.test_case_identity };
-    return field(structured_encode(ref));
+    return wire.field(structured_encode(ref));
 }
 fn number(value: u64) -> (result: [byte; up_to 64]) {
     let text: Writer = json.put_u64(json.open(), value);
     return text.buf[0..text.len];
 }
-fn request(context: ApplicationContext, input: Input, target: Target, ref: [[byte; up_to 4096]; up_to 1024]) -> (result: ProcessRequest)
+fn request(context: ApplicationContext, input: Input, target: Target, arguments: [[byte; up_to 4096]; up_to 1024], ref: [[byte; up_to 4096]; up_to 1024]) -> (result: ProcessRequest)
     capability transport
     effect structured_write authorized_by transport
 {
-    let name: [[byte; up_to 4096]; up_to 1024] = field(structured_encode(target));
+    let name: [[byte; up_to 4096]; up_to 1024] = wire.field(structured_encode(target));
     let begin: docs.Document = docs.append(docs.put(docs.start(), [123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,118,109,46,115,101,115,115,105,111,110,47,49,34,44,34,105,100,34,58,49,44,34,99,97,108,108,97,98,108,101,95,114,101,102,101,114,101,110,99,101,34,58]), ref);
     let call: docs.Document = docs.append(docs.put(begin, [44,34,114,101,113,117,101,115,116,34,58,123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,48,46,49,34,44,34,116,97,114,103,101,116,34,58]), name);
-    let args: docs.Document = docs.append(docs.put(call, [44,34,97,114,103,117,109,101,110,116,115,34,58]), input.arguments);
+    let args: docs.Document = docs.append(docs.put(call, [44,34,97,114,103,117,109,101,110,116,115,34,58]), arguments);
     let limit: docs.Document = docs.put(docs.put(args, [44,34,115,116,101,112,95,98,117,100,103,101,116,34,58]), number(input.step_budget));
     let frame: docs.Document = docs.put(limit, [125,125,10]);
     let envelope: ProcessResourceEnvelope = ProcessResourceEnvelope {
@@ -103,7 +96,7 @@ fn budget(input: Input, result: Result) -> (result: PagedApplicationExit)
     capability transport
     effect structured_write authorized_by transport
 {
-    let id: [[byte; up_to 4096]; up_to 1024] = field(structured_encode(input.build.artifact_id));
+    let id: [[byte; up_to 4096]; up_to 1024] = wire.field(structured_encode(input.build.artifact_id));
     let start: docs.Document = docs.append(docs.put(docs.start(), [123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,116,101,115,116,45,103,101,110,57,46,101,120,101,99,117,116,105,111,110,45,100,105,97,103,110,111,115,116,105,99,47,49,34,44,34,97,114,116,105,102,97,99,116,95,105,100,101,110,116,105,116,121,34,58]), id);
     let bound: docs.Document = docs.append(docs.put(start, [44,34,116,101,115,116,95,98,105,110,100,105,110,103,34,58]), input.build.test_binding);
     let steps: docs.Document = docs.put(docs.put(bound, [44,34,114,101,113,117,101,115,116,101,100,95,115,116,101,112,95,98,117,100,103,101,116,34,58]), number(input.step_budget));
@@ -142,13 +135,16 @@ fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
     effect structured_write authorized_by transport
 {
     if !app.context_is_bounded(context) || context.argv_count != 3 { return reject([101,120,112,101,99,116,101,100,32,86,77,44,32,97,114,116,105,102,97,99,116,32,97,110,100,32,114,101,113,117,101,115,116]); }
-    let input: Input = structured_project(context.argv[2], [109,110,99,115,46,116,101,115,116,46,103,101,110,101,114,97,116,105,111,110,45,99,97,108,108,47,49],
+    let input: Input = structured_project(context.argv[2], [109,110,99,115,46,116,101,115,116,46,103,101,110,101,114,97,116,105,111,110,45,99,97,108,108,47,50],
         [123,34,98,117,105,108,100,46,116,101,115,116,95,98,105,110,100,105,110,103,34,58,123,34,111,112,116,105,111,110,97,108,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,97,114,103,117,109,101,110,116,115,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
     let target: Target = split(input.build.target);
     if target.module.len == 0 || input.step_budget == 0 || input.step_budget > 1000000 { return reject([105,110,118,97,108,105,100,32,103,101,110,101,114,97,116,105,111,110,32,99,97,108,108]); }
     let ref: [[byte; up_to 4096]; up_to 1024] = reference(input.build, target);
     if ref.len == 0 || ref.len > 4 { return reject([105,110,118,97,108,105,100,32,116,101,115,116,32,98,105,110,100,105,110,103]); }
-    let obs: ProcessCapture = process_run(request(context, input, target, ref));
+    let bound: bool = input.build.test_binding.len > 0;
+    let arguments: [[byte; up_to 4096]; up_to 1024] = wire.arguments(input.build.target, bound, input.arguments);
+    if arguments.len == 0 || arguments.len > 240 { return reject([105,110,118,97,108,105,100,32,103,101,110,101,114,97,116,105,111,110,32,97,114,103,117,109,101,110,116,115]); }
+    let obs: ProcessCapture = process_run(request(context, input, target, arguments, ref));
     if !obs.has_exit_code || obs.exit_code != 0 || obs.timed_out || obs.stdout_truncated || obs.stderr_truncated
         || obs.stdout.len == 0 { return reject([86,77,32,112,114,111,99,101,115,115,32,105,110,99,111,109,112,108,101,116,101]); }
     let line: Boundary = boundary(obs.stdout);
@@ -172,5 +168,9 @@ fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
     if kind != [99,111,109,112,108,101,116,101,100] || r.execution.status != [114,101,116,117,114,110,101,100] || r.record.returned.count != 1 || r.execution.returned.count != 1 {
         return reject([105,110,99,111,109,112,108,101,116,101,32,86,77,32,101,120,101,99,117,116,105,111,110]);
     }
-    return PagedApplicationExit { stdout: rest, stderr: [], exit_code: 0 };
+    let control: [[byte; up_to 4096]; up_to 1024] = wire.control(input.build.target, bound, input.arguments, rest);
+    if control.len == 0 || control.len + rest.len + 3 > 1024 { return reject([105,110,118,97,108,105,100,32,103,101,110,101,114,97,116,105,111,110,32,99,111,110,116,114,111,108,32,114,101,115,117,108,116]); }
+    let header_control: docs.Document = docs.append(docs.put(docs.start(), [123,34,99,111,110,116,114,111,108,34,58]), control);
+    let payload: docs.Document = docs.append(docs.put(header_control, [44,34,114,101,112,108,121,34,58]), rest);
+    return PagedApplicationExit { stdout: docs.finish(payload), stderr: [], exit_code: 0 };
 }

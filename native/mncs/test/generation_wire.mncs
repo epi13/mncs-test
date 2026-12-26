@@ -1,0 +1,216 @@
+mncs 0.19;
+module mncs.test.generation_wire;
+use mncs.test.execution_requests as docs;
+use mncs.test.gen9_plan.v1 as planner;
+use mncs.test.generation_options as options;
+
+// The selected compiler executes both planners. Compare their VM results
+// to the same MNCS definitions before any returned index drives file I/O.
+record IntegerType { bits: u64, signed: bool }
+record Integer { value: u64, type: IntegerType }
+record Number { integer: Integer }
+record Numbers { values: [Number; up_to 256] }
+record NumberArg { sequence: Numbers }
+record Octet { value: u64 }
+record ByteValue { byte: Octet }
+record Bytes { values: [ByteValue; up_to 64] }
+record ByteArg { sequence: Bytes }
+record Command { prefixes: [[byte; up_to 64]; up_to 256], lengths: [u64; up_to 256] }
+record Page { kinds: [u64; up_to 256], requested: u64 }
+record Fold { items: [[byte; up_to 4096]; up_to 240], previous: [[byte; up_to 4096]; up_to 64], total: u64 }
+record Summary { total: u64, exit_code: u64 }
+
+// structured_encode terminates a complete document with LF. Strip it when embedding a field.
+fn field(pages: [[byte; up_to 4096]; up_to 1024]) -> (result: [[byte; up_to 4096]; up_to 1024]) {
+    let i: u64 = pages.len - 1;
+    let last: [byte; up_to 4096] = pages[i];
+    if last.len == 1 { return pages[0..i]; }
+    let doc: docs.Document = docs.put(docs.append(docs.start(), pages[0..i]), last[0..last.len - 1]);
+    return doc.parts[0..doc.count];
+}
+
+fn number(value: u64) -> (result: Number) {
+    return Number { integer: Integer { value: value, type: IntegerType { bits: 64, signed: false } } };
+}
+
+fn numbers(values: [u64; up_to 256]) -> (result: NumberArg) {
+    iterate i over values carrying out: [Number; 256] = [number(0); 256] {
+        next out = replace(out, i, number(values[i]));
+    }
+    return NumberArg { sequence: Numbers { values: out[0..values.len] } };
+}
+
+fn token(raw: [byte; up_to 64]) -> (result: ByteArg) {
+    let zero: ByteValue = ByteValue { byte: Octet { value: 0 } };
+    iterate i over raw carrying out: [ByteValue; 64] = [zero; 64] {
+        next out = replace(out, i, ByteValue { byte: Octet { value: raw[i] as u64 } });
+    }
+    return ByteArg { sequence: Bytes { values: out[0..raw.len] } };
+}
+
+fn append_tokens(start: docs.Document, values: [ByteArg; up_to 256]) -> (result: docs.Document)
+    capability transport
+    effect structured_write authorized_by transport
+{
+    if values.len <= 128 { return docs.append(start, field(structured_encode(values))); }
+    let left: [[byte; up_to 4096]; up_to 1024] = field(structured_encode(values[0..128]));
+    let right: [[byte; up_to 4096]; up_to 1024] = field(structured_encode(values[128..values.len]));
+    let last: [byte; up_to 4096] = left[left.len - 1];
+    let head: [byte; up_to 4096] = right[0];
+    let partial: docs.Document = docs.put(docs.append(start, left[0..left.len - 1]), last[0..last.len - 1]);
+    let joined: docs.Document = docs.put(docs.put(partial, [44]), head[1..head.len]);
+    return docs.append(joined, right[1..right.len]);
+}
+
+fn command_args(input: Command) -> (result: [[byte; up_to 4096]; up_to 1024])
+    capability transport
+    effect structured_write authorized_by transport
+{
+    if input.prefixes.len != input.lengths.len { return []; }
+    iterate i over input.prefixes carrying entries: [ByteArg; 256] = [token([]); 256] {
+        if input.prefixes[i].len != select(input.lengths[i] > 64, 64, input.lengths[i]) { return []; }
+        next entries = replace(entries, i, token(input.prefixes[i]));
+    }
+    // Each prefix byte expands to three JSON nodes. Encode at most 128
+    // arguments per array, then splice at the outer brackets only.
+    let start: docs.Document = docs.put(docs.start(), [91,123,34,115,101,113,117,101,110,99,101,34,58,123,34,118,97,108,117,101,115,34,58]);
+    let first: docs.Document = append_tokens(start, entries[0..input.prefixes.len]);
+    let second: docs.Document = docs.append(docs.put(first, [125,125,44]), field(structured_encode(numbers(input.lengths))));
+    let done: docs.Document = docs.put(second, [93]);
+    return done.parts[0..done.count];
+}
+
+fn page_args(input: Page) -> (result: [[byte; up_to 4096]; up_to 1024])
+    capability transport
+    effect structured_write authorized_by transport
+{
+    let first: docs.Document = docs.append(docs.put(docs.start(), [91]), field(structured_encode(numbers(input.kinds))));
+    let second: docs.Document = docs.append(docs.put(first, [44]), field(structured_encode(number(1))));
+    let third: docs.Document = docs.append(docs.put(second, [44]), field(structured_encode(number(input.requested))));
+    let done: docs.Document = docs.put(third, [93]);
+    return done.parts[0..done.count];
+}
+
+fn fold_args(input: Fold, initial: bool) -> (result: [[byte; up_to 4096]; up_to 1024]) {
+    if initial != (input.previous.len == 0) || input.total == 0 { return []; }
+    let head: docs.Document = docs.append(docs.put(docs.start(), [91]), input.previous);
+    let prefix: [byte; up_to 4096] = select(initial, [123,34,115,101,113,117,101,110,99,101,34,58,123,34,118,97,108,117,101,115,34,58], [44,123,34,115,101,113,117,101,110,99,101,34,58,123,34,118,97,108,117,101,115,34,58]);
+    let done: docs.Document = docs.put(docs.append(docs.put(head, prefix), input.items), [125,125,93]);
+    return done.parts[0..done.count];
+}
+
+fn arguments(target: [byte; up_to 1024], bound: bool, raw: [[byte; up_to 4096]; up_to 240]) -> (result: [[byte; up_to 4096]; up_to 1024])
+    capability transport
+    effect structured_read authorized_by transport
+    effect structured_write authorized_by transport
+{
+    if bound { return [[91,93]]; }
+    if target == [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,116,101,115,116,46,103,101,110,101,114,97,116,105,111,110,95,111,112,116,105,111,110,115,58,58,112,97,114,115,101] {
+        let command: Command = structured_decode(raw, []);
+        return command_args(command);
+    }
+    if target == [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,116,101,115,116,46,103,101,110,57,95,112,108,97,110,46,118,49,58,58,112,108,97,110] {
+        let page: Page = structured_decode(raw, []);
+        return page_args(page);
+    }
+    let initial: bool = target == [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,58,58,102,111,108,100,95,109,97,110,121];
+    if !initial && target != [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,58,58,111,98,115,101,114,118,101,95,109,97,110,121] { return []; }
+    let fold: Fold = structured_decode_project(raw, [], [123,34,105,116,101,109,115,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,112,114,101,118,105,111,117,115,34,58,123,34,111,112,116,105,111,110,97,108,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    return fold_args(fold, initial);
+}
+
+fn same_numbers(actual: [Number; up_to 256], expected: [u64; up_to 256]) -> (result: bool) {
+    if actual.len != expected.len { return false; }
+    iterate i over actual carrying ok: bool = true {
+        next ok = ok && actual[i].integer.value == expected[i] && actual[i].integer.type.bits == 64 && !actual[i].integer.type.signed;
+    }
+    return ok;
+}
+
+fn command_control(command: Command, reply: [[byte; up_to 4096]; up_to 1024]) -> (result: [[byte; up_to 4096]; up_to 1024])
+    capability transport
+    effect structured_read authorized_by transport
+    effect structured_write authorized_by transport
+{
+    let key_budget: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,48,47,48]);
+    if key_budget != [98,117,100,103,101,116] { return []; }
+    let got_budget: u64 = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,48,47,49,47,105,110,116,101,103,101,114,47,118,97,108,117,101]);
+    let key_dependencies: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,49,47,48]);
+    if key_dependencies != [100,101,112,101,110,100,101,110,99,105,101,115] { return []; }
+    let got_dependencies: [Number; up_to 256] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,49,47,49,47,115,101,113,117,101,110,99,101,47,118,97,108,117,101,115]);
+    let key_exit_code: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,50,47,48]);
+    if key_exit_code != [101,120,105,116,95,99,111,100,101] { return []; }
+    let got_exit_code: u64 = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,50,47,49,47,105,110,116,101,103,101,114,47,118,97,108,117,101]);
+    let key_message: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,51,47,48]);
+    if key_message != [109,101,115,115,97,103,101] { return []; }
+    let got_message: [ByteValue; up_to 256] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,51,47,49,47,115,101,113,117,101,110,99,101,47,118,97,108,117,101,115]);
+    let key_offsets: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,52,47,48]);
+    if key_offsets != [111,102,102,115,101,116,115] { return []; }
+    let got_offsets: [Number; up_to 256] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,52,47,49,47,115,101,113,117,101,110,99,101,47,118,97,108,117,101,115]);
+    let key_sources: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,53,47,48]);
+    if key_sources != [115,111,117,114,99,101,115] { return []; }
+    let got_sources: [Number; up_to 256] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,53,47,49,47,115,101,113,117,101,110,99,101,47,118,97,108,117,101,115]);
+    let expected: options.Options = options.parse(command.prefixes, command.lengths);
+    if got_budget != expected.budget || got_exit_code != expected.exit_code || got_message.len != expected.message.len
+        || !same_numbers(got_dependencies, expected.dependencies) || !same_numbers(got_offsets, expected.offsets)
+        || !same_numbers(got_sources, expected.sources) { return []; }
+    iterate i over got_message carrying ok: bool = true {
+        next ok = ok && got_message[i].byte.value == (expected.message[i] as u64);
+    }
+    if !ok { return []; }
+    return structured_encode(expected);
+}
+
+fn page_control(page: Page, reply: [[byte; up_to 4096]; up_to 1024]) -> (result: [[byte; up_to 4096]; up_to 1024])
+    capability transport
+    effect structured_read authorized_by transport
+    effect structured_write authorized_by transport
+{
+    let key_fold_width: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,48,47,48]);
+    if key_fold_width != [102,111,108,100,95,119,105,100,116,104] { return []; }
+    let got_fold_width: u64 = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,48,47,49,47,105,110,116,101,103,101,114,47,118,97,108,117,101]);
+    let key_indices: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,49,47,48]);
+    if key_indices != [105,110,100,105,99,101,115] { return []; }
+    let got_indices: [Number; up_to 256] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,49,47,49,47,115,101,113,117,101,110,99,101,47,118,97,108,117,101,115]);
+    let key_step_budget: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,50,47,48]);
+    if key_step_budget != [115,116,101,112,95,98,117,100,103,101,116] { return []; }
+    let got_step_budget: u64 = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,50,47,49,47,105,110,116,101,103,101,114,47,118,97,108,117,101]);
+    let expected: planner.RunPlan = planner.plan(page.kinds, 1, page.requested);
+    if got_step_budget == 0 || got_step_budget != expected.step_budget || got_fold_width != expected.fold_width
+        || !same_numbers(got_indices, expected.indices) { return []; }
+    return structured_encode(expected);
+}
+
+fn summary_control(total: u64, reply: [[byte; up_to 4096]; up_to 1024]) -> (result: [[byte; up_to 4096]; up_to 1024])
+    capability transport
+    effect structured_read authorized_by transport
+    effect structured_write authorized_by transport
+{
+    let key_total: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,49,49,47,48]);
+    if key_total != [116,111,116,97,108] { return []; }
+    let got_total: u64 = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,49,49,47,49,47,105,110,116,101,103,101,114,47,118,97,108,117,101]);
+    let key_verdict_code: [byte; up_to 64] = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,48]);
+    if key_verdict_code != [118,101,114,100,105,99,116,95,99,111,100,101] { return []; }
+    let got_verdict_code: u64 = structured_decode(reply, [47,114,101,115,117,108,116,47,101,120,101,99,117,116,105,111,110,47,114,101,116,117,114,110,101,100,47,48,47,114,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,49,47,105,110,116,101,103,101,114,47,118,97,108,117,101]);
+    if got_total != total || (got_verdict_code != 0 && got_verdict_code != 1 && got_verdict_code != 3) { return []; }
+    return structured_encode(Summary { total: total, exit_code: got_verdict_code });
+}
+
+fn control(target: [byte; up_to 1024], bound: bool, raw: [[byte; up_to 4096]; up_to 240],
+    reply: [[byte; up_to 4096]; up_to 1024]) -> (result: [[byte; up_to 4096]; up_to 1024])
+    capability transport
+    effect structured_read authorized_by transport
+    effect structured_write authorized_by transport
+{
+    if bound { return [[110,117,108,108]]; }
+    if target == [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,116,101,115,116,46,103,101,110,101,114,97,116,105,111,110,95,111,112,116,105,111,110,115,58,58,112,97,114,115,101] {
+        let command: Command = structured_decode(raw, []);
+        return command_control(command, reply);
+    }
+    if target == [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58,109,110,99,115,46,116,101,115,116,46,103,101,110,57,95,112,108,97,110,46,118,49,58,58,112,108,97,110] {
+        let page: Page = structured_decode(raw, []);
+        return page_control(page, reply);
+    }
+    let total: u64 = structured_decode(raw, [47,116,111,116,97,108]);
+    return summary_control(total, reply);
+}

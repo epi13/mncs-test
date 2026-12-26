@@ -30,7 +30,7 @@ def execute(folder, sources, target, args=(), declaration=None, step_budget=1000
                                test_declaration=declaration)
     request = folder / "call.json"
     request.write_text(json.dumps(dict(
-        schema_version="mncs.test.generation-call/1", build=build,
+        schema_version="mncs.test.generation-call/2", build=build,
         arguments=args, step_budget=step_budget)))
     vm = str(VM.resolve())
     proc = subprocess.run([
@@ -42,30 +42,10 @@ def execute(folder, sources, target, args=(), declaration=None, step_budget=1000
     if proc.returncode == 3 and proc.stdout:
         raise BudgetExhausted(json.loads(proc.stdout))
     proc.check_returncode()
-    record = json.loads(proc.stdout)["result"]
+    response = json.loads(proc.stdout)
+    record = response["reply"]["result"]
     artifact.unlink()
-    # The VM already emits lossless request values. Pass them straight into
-    # subsequent calls instead of rebuilding nominal records and variants.
-    return dict(build=build, execution=record), record["execution"]["returned"][0]
-
-
-def integer(value):
-    return {"integer": {"value": value, "type": {"bits": 64, "signed": False}}}
-
-
-def plan_page(folder, planner, page, requested):
-    kinds = [integer(item["kind"]) for item in page]
-    args = [{"sequence": {"values": kinds}}, integer(1), integer(requested)]
-    product, result = execute(folder, planner, PLAN, args)
-    fields = dict(result["record"]["fields"])
-    budget = fields["step_budget"]["integer"]["value"]
-    if budget != requested or not budget:
-        raise ValueError("invalid native step budget")
-    width = fields["fold_width"]["integer"]["value"]
-    indices = [item["integer"]["value"] for item in fields["indices"]["sequence"]["values"]]
-    if not width or indices != sorted(set(indices)) or any(i < 0 or i >= len(page) for i in indices):
-        raise ValueError("invalid native declaration plan")
-    return product, [page[i] for i in indices], budget, width
+    return dict(build=build, execution=record), response["control"]
 
 
 def run(argv):
@@ -78,26 +58,18 @@ def run(argv):
     if len(raw) > 256:
         print("at most 256 arguments", file=sys.stderr)
         return 2
-    prefixes = [{"sequence": {"values": [{"byte": {"value": b}} for b in arg[:64]]}}
-                for arg in raw]
-    args = [{"sequence": {"values": prefixes}},
-            {"sequence": {"values": [integer(len(arg)) for arg in raw]}}]
+    args = dict(prefixes=[list(arg[:64]) for arg in raw], lengths=list(map(len, raw)))
     with tempfile.TemporaryDirectory() as tmp:
         invocation, options = execute(Path(tmp), cli, "mncs:0.2:function:mncs.test.generation_options::parse", args)
-    fields = dict(options["record"]["fields"])
-    message = bytes(v["byte"]["value"] for v in fields["message"]["sequence"]["values"])
-    if message:
-        code = fields["exit_code"]["integer"]["value"]
-        print(message.decode(), file=sys.stderr if code else sys.stdout)
+    if options["message"]:
+        code = options["exit_code"]
+        print(options["message"], file=sys.stderr if code else sys.stdout)
         return code
 
-    def positions(name):
-        return [v["integer"]["value"] for v in fields[name]["sequence"]["values"]]
-
-    step_budget = fields["budget"]["integer"]["value"]
-    paths = [Path(argv[i]) for i in positions("sources")] or [ROOT / "tests/self_suite.mncs"]
+    step_budget = options["budget"]
+    paths = [Path(argv[i]) for i in options["sources"]] or [ROOT / "tests/self_suite.mncs"]
     extra = [Path(os.fsdecode(raw[i][start:])) for i, start in
-             zip(positions("dependencies"), positions("offsets"), strict=True)]
+             zip(options["dependencies"], options["offsets"], strict=True)]
     deps = [STD / "application.mncs", STD / "task.mncs"]
     deps += [library / (name + ".mncs") for name in
              ("assertions", "suite", "generative", "snapshot", "runner")]
@@ -115,36 +87,36 @@ def run(argv):
             selected = []
             declarations = root["declarations"]
             for start in range(0, max(1, len(declarations)), 256):
-                plan, items, budget, width = plan_page(
-                    folder, planner, declarations[start:start+256], step_budget)
+                page = declarations[start:start+256]
+                plan, selection = execute(folder, planner, PLAN, dict(
+                    kinds=[item["kind"] for item in page], requested=step_budget))
+                budget, width = selection["step_budget"], selection["fold_width"]
                 plans.append(dict(module=root["module"], source_sha256=root["source_sha256"],
                                   offset=start, **plan))
-                selected.extend(items)
+                selected.extend(page[i] for i in selection["indices"])
             if not selected:
                 raise ValueError("no test declarations in " + str(path))
             for item in selected:
-                product, value = execute(folder, closure + source, item["callable"],
-                                         declaration=item, step_budget=budget)
+                product, _ = execute(folder, closure + source, item["callable"],
+                                     declaration=item, step_budget=budget)
                 cases.append(dict(module=root["module"], source_sha256=root["source_sha256"],
                                   declaration=item, **product))
-                values.append(value)
+                values.append(product["execution"]["execution"]["returned"][0])
         summary = None
         for offset in range(0, len(values), width):
-            args = [{"sequence": {"values": values[offset:offset+width]}}]
+            items = values[offset:offset+width]
+            args = dict(items=items, total=offset+len(items))
             target = "mncs:0.2:function:mncs.test.suite::"
             if summary is None:
                 target += "fold_many"
             else:
                 target += "observe_many"
-                args.insert(0, summary)
-            product, summary = execute(folder, closure[2:4], target, args)
+                args["previous"] = summary
+            product, outcome = execute(folder, closure[2:4], target, args)
+            summary = product["execution"]["execution"]["returned"][0]
             folds.append(product)
-        fields = dict(summary["record"]["fields"])
-        code = fields["verdict_code"]["integer"]["value"]
-        if fields["total"]["integer"]["value"] != len(cases) or code not in (0, 1, 3):
-            raise ValueError("invalid suite response")
         print(json.dumps(dict(invocation=invocation, plans=plans, cases=cases, folds=folds[:-1], **folds[-1])))
-        return code
+        return outcome["exit_code"]
 
 
 if __name__ == "__main__":

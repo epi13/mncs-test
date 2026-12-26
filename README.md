@@ -463,8 +463,13 @@ Bootstrap Gen 9 in the sibling compiler checkout first. Set
 `MNCS_COMPILER_CHECKOUT`, `MNCS_STDLIB_ROOT` or `MNCS_VM` for a different
 layout. The first run builds the discovery executable with GCC. Python
 transports snapshots and build records and assembles the final report.
-The MNCS generation VM application constructs the session request,
-checks the readiness and execution identities, and emits budget diagnostics.
+The MNCS generation VM application encodes argument prefixes, numeric
+values, declaration pages and suite folds. It checks the VM option and plan
+results against the native definitions before using their indices, verifies
+the running total and verdict of every fold, and emits budget diagnostics.
+The public report retains the VM's original build and execution records.
+The internal generation-call/2 request carries plain observations. Its reply
+pairs the raw VM response with checked control values.
 Each call accepts up to 240 argument pages of 4096 bytes, a readiness
 line within 1 MiB and a total stdout capture of 4 MiB. The selected compiler
 builds the MNCS option parser separately from each test closure. The
@@ -621,6 +626,7 @@ validation, invalid input and exact text and JSON replay output.
 ```
 
 ```bash
+../mncs-language/target/release/mncs run-app native-applications/test-generation-wire.json --grant-structured transport --step-budget 128000000
 ../mncs-language/target/release/mncs run-app native-applications/test-generation-runner.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000
 ```
 

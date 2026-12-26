@@ -1,0 +1,38 @@
+mncs 0.19;
+module tests.generation_wire;
+use mncs.std.application.v1 as app;
+use mncs.test.generation_wire as wire;
+
+record Trial {
+    label: [byte; up_to 128], target: [byte; up_to 1024], accepted: bool,
+    input: [[byte; up_to 4096]; up_to 240], reply: [[byte; up_to 4096]; up_to 8]
+}
+record Cases { cases: [Trial; up_to 16] }
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability transport
+    effect structured_read authorized_by transport
+    effect structured_write authorized_by transport
+{
+    let trials: Cases = structured_project([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,103,101,110,101,114,97,116,105,111,110,47,99,111,110,116,114,111,108,115,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,103,101,110,101,114,97,116,105,111,110,45,99,111,110,116,114,111,108,115,47,49], [123,34,99,97,115,101,115,46,42,46,105,110,112,117,116,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,99,97,115,101,115,46,42,46,114,101,112,108,121,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    if trials.cases.len != 12 { return app.failure([99,111,110,116,114,111,108,32,102,105,120,116,117,114,101,32,99,111,117,110,116], 1); }
+    iterate i over trials.cases carrying count: u64 = 0 {
+        let item: Trial = trials.cases[i];
+        let result_pages: [[byte; up_to 4096]; up_to 1024] = wire.control(item.target, false, item.input, item.reply);
+        if (result_pages.len > 0) != item.accepted { return app.failure(item.label, 1); }
+        next count = count + 1;
+    }
+    // Every prefix is full, and each original path extends beyond its prefix.
+    // The second half of the array must survive the structured encoder limit.
+    let prefix: [byte; up_to 64] = [255; 64];
+    let command: wire.Command = wire.Command { prefixes: [prefix; 256], lengths: [65; 256] };
+    let pages: [[byte; up_to 4096]; up_to 1024] = wire.command_args(command);
+    if pages.len == 0 || pages.len > 240 { return app.failure([97,114,103,117,109,101,110,116,32,112,97,103,101,115], 1); }
+    let last: u64 = structured_decode(pages, [47,48,47,115,101,113,117,101,110,99,101,47,118,97,108,117,101,115,47,50,53,53,47,115,101,113,117,101,110,99,101,47,118,97,108,117,101,115,47,54,51,47,98,121,116,101,47,118,97,108,117,101]);
+    let length: u64 = structured_decode(pages, [47,49,47,115,101,113,117,101,110,99,101,47,118,97,108,117,101,115,47,50,53,53,47,105,110,116,101,103,101,114,47,118,97,108,117,101]);
+    if last != 255 || length != 65 { return app.failure([108,97,115,116,32,97,114,103,117,109,101,110,116], 1); }
+    let wrong: wire.Command = wire.Command { prefixes: [prefix], lengths: [63] };
+    let invalid: [[byte; up_to 4096]; up_to 1024] = wire.command_args(wrong);
+    if invalid.len != 0 { return app.failure([112,114,101,102,105,120,32,108,101,110,103,116,104], 1); }
+    return app.success([103,101,110,101,114,97,116,105,111,110,32,99,111,110,116,114,111,108,32,97,110,100,32,97,114,103,117,109,101,110,116,32,108,105,109,105,116,115,32,112,97,115,115,101,100]);
+}

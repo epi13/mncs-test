@@ -5,7 +5,7 @@
   "module": "mncs.test.generation_vm",
   "entry_function": "run",
   "profile": "0.19",
-  "interface_identity": "b9d256907deb6ad4e27a57d46e06954a8011bcc0131ee09290c47495b507f8f5",
+  "interface_identity": "028e6eaddc044c808fa49120bc8662bea1121ad76bf53bf4f10d26038102d310",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"
