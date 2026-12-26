@@ -47,6 +47,7 @@ export MNCS_LIBRARY_PATH="$(pwd)/native:/home/epi13/Documents/Projects/mncs-stdl
 
 ../mncs-language/target/release/mncs run-app native-applications/test-repository-execution-integration.json --grant-structured test_artifact --step-budget 128000000
 ../mncs-language/target/release/mncs run-app native-applications/test-execution-requests-integration.json --grant-structured test_artifact --step-budget 128000000
+../mncs-language/target/release/mncs run-app native-applications/test-evidence-codec-integration.json --grant-structured test_artifact --step-budget 128000000
 
 # Host transport/oracle checks.
 python3 -m unittest discover -s tests -p 'test_*.py'

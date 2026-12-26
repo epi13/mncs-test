@@ -1,0 +1,109 @@
+mncs 0.19;
+module tests.evidence_codec_integration;
+use mncs.std.application.v1 as app;
+use mncs.test.evidence_codec as codec;
+
+record Case {
+    mode: [byte; up_to 16], identity: [byte; up_to 4096], expected: [byte; up_to 64],
+    document: [[byte; up_to 4096]; up_to 1024], valid: bool
+}
+record Fixtures { items: [Case; up_to 16] }
+
+fn check(row: Case) -> (result: bool)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let decision: codec.Decision = codec.decide(codec.Item {
+        mode: row.mode, identity: row.identity, expected: row.expected, document: row.document
+    });
+    if decision.valid != row.valid { return false; }
+    if !decision.valid { return true; }
+    if decision.evidence_id != row.expected { return false; }
+    if row.mode == [115,99,111,112,101] {
+        return decision.payload.len == 2 && decision.payload[0] == row.expected[0..16] && decision.payload[1] == [58];
+    }
+    if row.mode == [101,120,101,99,117,116,101] {
+        if decision.result_sha256 != [57,48,98,99,55,99,98,50,57,55,54,56,49,102,53,48,57,50,98,54,101,52,56,52,48,53,99,98,98,55,55,55,52,102,99,53,49,100,98,56,55,54,57,50,97,102,57,57,52,48,56,49,54,97,51,50,100,55,101,50,101,56,55,55] { return false; }
+        let expected_descriptor: [byte; 32] = [126, 82, 214, 4, 8, 109, 131, 35, 144, 216, 167, 88, 128, 244, 62, 94, 55, 13, 188, 251, 96, 104, 7, 235, 72, 135, 84, 29, 39, 217, 75, 60];
+        if sha256_pages(decision.descriptor) != expected_descriptor { return false; }
+    }
+    if row.mode == [115,101,97,108] {
+        // Pin the complete prior wire format, including lineage and escaped non-BMP text.
+        let expected: [byte; 32] = [202, 21, 74, 224, 184, 4, 40, 29, 246, 149, 87, 118, 43, 155, 194, 81, 42, 134, 226, 64, 226, 3, 202, 158, 208, 102, 200, 217, 144, 252, 61, 125];
+        if sha256_pages(decision.payload) != expected { return false; }
+        let parsed: codec.Decision = codec.decide(codec.Item {
+            mode: [118,97,117,108,116], identity: row.identity, expected: row.expected, document: decision.payload
+        });
+        return parsed.valid;
+    }
+    return true;
+}
+record Bound { definition_identity: [byte; up_to 16] }
+record Summary { verdict: [byte; up_to 16] }
+record Digest { summary: Summary }
+record Receipt {
+    schema_version: [byte; up_to 64], obligation_identity: [byte; up_to 16],
+    verdict: [byte; up_to 16], bound: Bound, verifier_identity: [byte; up_to 16],
+    selected_test_identities: [[byte; up_to 16]; up_to 2], digest: Digest,
+    result_sha256: [byte; up_to 64], producer: [byte; up_to 16],
+    recorded_at: [byte; up_to 16], artifact_dir: [byte; up_to 16], evidence_id: [byte; up_to 64]
+}
+fn review(receipt: Receipt, mode: [byte; up_to 16]) -> (result: codec.Decision)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    return codec.decide(codec.Item {
+        mode: mode, identity: receipt.obligation_identity, expected: [], document: structured_encode(receipt)
+    });
+}
+fn round_trip(receipt: Receipt, expected: bool) -> (result: bool)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let path: [byte; up_to 1024] = [46,109,110,99,115,47,101,118,105,100,101,110,99,101,45,99,111,100,101,99,46,99,97,112,116,117,114,101,46,106,115,111,110];
+    if structured_write(path, receipt.schema_version, receipt) == 0 { return false; }
+    let readback: Receipt = structured_read(path, receipt.schema_version);
+    let checked: codec.Decision = review(readback, [102,105,108,101]);
+    return checked.valid == expected && readback.recorded_at == receipt.recorded_at
+        && readback.artifact_dir == receipt.artifact_dir && readback.evidence_id == receipt.evidence_id;
+}
+fn stability() -> (result: bool)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let first: Receipt = Receipt {
+        schema_version: [109,110,99,115,46,116,101,115,116,45,114,101,99,101,105,112,116,47,49], obligation_identity: [111,98],
+        verdict: [80,65,83,83], bound: Bound { definition_identity: [100] }, verifier_identity: [118],
+        selected_test_identities: [[116]], digest: Digest { summary: Summary { verdict: [80,65,83,83] } },
+        result_sha256: [114], producer: [112], recorded_at: [116,49], artifact_dir: [97,49], evidence_id: []
+    };
+    let sealed: codec.Decision = review(first, [115,101,97,108]);
+    let original: Receipt = Receipt { ..first, evidence_id: sealed.evidence_id };
+    if !sealed.valid || !round_trip(original, true) { return false; }
+    let second: Receipt = Receipt { ..original, recorded_at: [116,50], artifact_dir: [97,50] };
+    let later: codec.Decision = review(second, [115,101,97,108]);
+    if !later.valid || later.evidence_id != sealed.evidence_id || !round_trip(second, true) { return false; }
+    return round_trip(Receipt { ..second, verdict: [70,65,73,76] }, false);
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !stability() { return app.failure([114,101,99,101,105,112,116,32,102,105,108,101,32,115,116,97,98,105,108,105,116,121], 1); }
+    let input: Fixtures = structured_project([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,101,118,105,100,101,110,99,101,45,99,111,100,101,99,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,101,118,105,100,101,110,99,101,45,102,105,120,116,117,114,101,115,47,49], [123,34,105,116,101,109,115,46,42,46,100,111,99,117,109,101,110,116,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    if input.items.len != 16 { return app.failure([109,105,115,115,105,110,103,32,101,118,105,100,101,110,99,101,32,99,97,115,101,115], 1); }
+    iterate i over input.items carrying ok: bool = true {
+        next ok = ok && check(input.items[i]);
+    }
+    if !ok { return app.failure([101,118,105,100,101,110,99,101,32,99,111,100,101,99,32,109,105,115,109,97,116,99,104], 1); }
+    return app.success([]);
+}

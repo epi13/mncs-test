@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.evidence-codec",
+  "source": "../native/mncs/test/evidence_codec.mncs",
+  "module": "mncs.test.evidence_codec",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "d7cf7fff64c8a6e0841c373bf56eadd565fd3a07fd8beb06de8a9937a61e3585",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

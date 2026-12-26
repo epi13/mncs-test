@@ -108,6 +108,7 @@ bin/mncs-test-executor-environment tests/fixtures/repository-execution/environme
 bin/mncs-test-execution-requests tests/fixtures/execution-requests/grants.json .mncs/requests.json
 ../mncs-language/target/release/mncs run-app native-applications/test-repository-execution-integration.json --grant-structured test_artifact --step-budget 128000000
 ../mncs-language/target/release/mncs run-app native-applications/test-execution-requests-integration.json --grant-structured test_artifact --step-budget 128000000
+../mncs-language/target/release/mncs run-app native-applications/test-evidence-codec-integration.json --grant-structured test_artifact --step-budget 128000000
 ```
 
 ## Plan selection
@@ -747,6 +748,14 @@ suite. The outcome application checks its exit code, declared verdict and
 selected count against the folded test results before authorizing a receipt.
 Truncated inventory produces UNKNOWN and no receipt. The adapter admits
 authorized evidence to Store and atomically writes its local projection.
+
+The Gen 10 evidence codec derives receipt filenames and Store prefixes,
+hashes obligation, executor, inventory and execution documents, and seals
+the timeless receipt core. Compact ASCII JSON keeps existing evidence IDs
+stable across Unicode keys and values. The codec checks file receipts and
+vault objects in batches of up to eight. It rejects mismatched obligations,
+unsupported verdicts, malformed links and changed evidence. Run timestamps,
+artifact paths and producer labels stay outside the evidence ID.
 
 The history application checks exact test selection and closure trust in
 one call for up to three scans of 64 candidates each. Each candidate carries

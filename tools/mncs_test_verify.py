@@ -70,7 +70,6 @@ SELECTION_RESULT_SCHEMA = "mncs.test.history-decisions/1"
 RECEIPT_SCHEMA = "mncs.test-receipt/1"
 REPORT_SCHEMA = "mncs.test-verify-report/1"
 STORE_RECEIPT_SCHEMA = b"mncs.test-receipt/1"
-EVIDENCE_ENVELOPE_SCHEMA = "mncs.test-evidence/1"
 MAX_HISTORY_SCAN = 64
 MAX_SELECTION_BATCH_SCANS = 3
 
@@ -126,15 +125,10 @@ EXECUTOR_KINDS = (
     "migration_parity",
     "external_integration",
 )
-EVIDENCE_VERDICTS = ("PASS", "FAIL", "UNKNOWN")
 
 
 class VerifyError(ValueError):
     """Raised for unusable verify inputs (fail closed)."""
-
-
-def canonical_json(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
 
 
 def sha256_hex(data: bytes) -> str:
@@ -260,6 +254,10 @@ def verifier_key() -> str:
         "native/mncs/test/receipt_selection.mncs",
         "native/mncs/test/history_selection.mncs",
         "native/mncs/test/evidence_lineage.mncs",
+        "native/mncs/test/evidence_codec.mncs",
+        "native/mncs/test/identity_pages.mncs",
+        "native/mncs/test/execution_requests.mncs",
+        "native-applications/test-evidence-codec.json",
         "native-applications/test-digest.json",
         "native-applications/test-verification-coherence.json",
         "native-applications/test-verification-coherence-v2.json",
@@ -793,136 +791,109 @@ def measure_inventory(
 # ---------------------------------------------------------------------------
 
 
-def receipt_path(receipts_dir: Path, identity: str) -> Path:
-    return receipts_dir / f"{sha256_hex(identity.encode())[:32]}.json"
+class EvidenceCodec:
+    """Batch Store transport and retain the native scope per obligation."""
+
+    def __init__(self, mncs=None, stats=None):
+        self.mncs = mncs
+        self.stats = stats
+        self.scopes = {}
+
+    def run(self, items: list[dict]) -> list[dict]:
+        root = Path(__file__).resolve().parents[1]
+        if self.stats is not None:
+            self.stats["subprocesses"] = self.stats.get("subprocesses", 0) + 1
+        result = run_native_app(
+            "test-evidence-codec.json",
+            {"schema_version": "mncs.test.evidence-input/1", "items": items},
+            request_schema="mncs.test.evidence-input/1",
+            result_schema="mncs.test.evidence-output/1",
+            mncs=self.mncs or find_mncs(None, root), cwd=Path.cwd(),
+            environment=dict(os.environ), step_budget=128_000_000,
+        )
+        rows = result.get("items")
+        if (not isinstance(rows, list) or len(rows) != len(items)
+                or any(not isinstance(row, dict) or not isinstance(row.get("valid"), bool)
+                       for row in rows)):
+            raise NativeTransportError("incomplete evidence response")
+        return rows
+
+    def measure(self, identity: str, documents: list[dict]) -> list[str]:
+        # Scope and document digests share a launch. Never cache document hashes.
+        items = [dict(mode="scope", identity=identity, expected="", document={})]
+        items.extend(dict(mode="hash", identity=identity, expected="", document=doc)
+                     for doc in documents)
+        scope, *hashes = self.run(items)
+        if not scope["valid"] or not all(row["valid"] for row in hashes):
+            raise VerifyError("native verifier rejected identity input")
+        self.scopes[identity] = scope["evidence_id"], "".join(scope["payload"]).encode("ascii")
+        return [row["evidence_id"] for row in hashes]
+
+    def scope(self, identity: str) -> tuple[str, bytes]:
+        if identity not in self.scopes:
+            self.measure(identity, [])
+        return self.scopes[identity]
+
+    def seal(self, receipt: dict, result: dict | None = None) -> tuple[str, bytes, bytes]:
+        mode = "seal" if result is None else "execute"
+        document = receipt if result is None else dict(receipt, result=result)
+        row, = self.run([dict(mode=mode, identity=receipt["obligation_identity"],
+                              expected="", document=document)])
+        if not row["valid"]:
+            raise VerifyError("native verifier rejected receipt")
+        if result is not None:
+            receipt["result_sha256"] = row["result_sha256"]
+        return (row["evidence_id"], "".join(row["payload"]).encode("ascii"),
+                "".join(row["descriptor"]).encode("ascii"))
+
+    def history(self, found, identity: str) -> list[dict] | None:
+        prefix = self.scope(identity)[1]
+        history = []
+        for offset in range(0, len(found), 8):
+            items = []
+            for stored in found[offset:offset + 8]:
+                if not stored.domain_identity.startswith(prefix):
+                    return None
+                expected = stored.domain_identity[len(prefix):].decode("ascii")
+                items.append(dict(mode="vault", identity=identity, expected=expected,
+                                  document=json.loads(stored.payload.decode("utf-8"))))
+            for item, row in zip(items, self.run(items)):
+                if not row["valid"]:
+                    return None
+                envelope = item["document"]
+                core = envelope["core"]
+                history.append(dict(
+                    schema_version=core["schema"], evidence_id=row["evidence_id"],
+                    previous_evidence_id=envelope.get("previous_evidence_id"),
+                    producer=envelope.get("producer"),
+                    **{key: core[key] for key in (
+                        "obligation_identity", "verdict", "bound", "verifier_identity",
+                        "selected_test_identities", "digest", "result_sha256")},
+                ))
+        return history
 
 
-def receipt_core(receipt: dict) -> dict:
-    """The timeless evidence core: everything the evidence_id covers.
-
-    Run-anchored fields (timestamps, artifact directories, transitions,
-    producer labels) live only in the file receipt. The Store vaults the
-    core, so identical evidence re-admits as DUPLICATE instead of
-    conflicting.
-    """
-    return {
-        "schema": RECEIPT_SCHEMA,
-        "obligation_identity": receipt.get("obligation_identity"),
-        "verdict": receipt.get("verdict"),
-        "bound": receipt.get("bound"),
-        "verifier_identity": receipt.get("verifier_identity"),
-        "selected_test_identities": receipt.get("selected_test_identities"),
-        "digest": receipt.get("digest"),
-        "result_sha256": receipt.get("result_sha256"),
-    }
+def receipt_path(receipts_dir: Path, identity: str, codec=None) -> Path:
+    name, _ = (codec or EvidenceCodec()).scope(identity)
+    return receipts_dir / f"{name}.json"
 
 
-def evidence_id_for(core: dict) -> str:
-    return sha256_hex(canonical_json(core))
-
-
-def obligation_scope(identity: str) -> bytes:
-    """Store identity prefix scoping one obligation's evidence history."""
-    return f"{sha256_hex(identity.encode())[:16]}:".encode()
-
-
-def evidence_envelope(receipt: dict, previous_evidence_id: str | None) -> bytes:
-    """Pack the vault payload: timeless core plus authority lineage.
-
-    The evidence_id still hashes the core alone, so file receipts and
-    vault objects name evidence identically; lineage and producer ride
-    alongside for head resolution and freshness checks.
-    """
-    return canonical_json(
-        {
-            "schema_version": EVIDENCE_ENVELOPE_SCHEMA,
-            "core": receipt_core(receipt),
-            "previous_evidence_id": previous_evidence_id,
-            "producer": receipt.get("producer"),
-        }
-    )
-
-
-def parse_evidence_envelope(
-    payload: bytes, obligation_identity: str, evidence_id: str
-) -> dict | None:
-    """Validate one vault object into a receipt-shaped evidence dict.
-
-    Returns None for anything malformed or mis-bound: callers treat
-    that as unavailable authority, never as reusable evidence.
-    """
-    try:
-        envelope = json.loads(payload.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    if not isinstance(envelope, dict):
-        return None
-    if envelope.get("schema_version") != EVIDENCE_ENVELOPE_SCHEMA:
-        return None
-    core = envelope.get("core")
-    if not isinstance(core, dict):
-        return None
-    if core.get("obligation_identity") != obligation_identity:
-        return None
-    if core.get("verdict") not in EVIDENCE_VERDICTS:
-        return None
-    if not isinstance(core.get("bound"), dict) or not isinstance(core.get("digest"), dict):
-        return None
-    if not isinstance(core.get("verifier_identity"), str):
-        return None
-    if not isinstance(core.get("selected_test_identities"), list):
-        return None
-    if not isinstance(core.get("result_sha256"), str):
-        return None
-    if evidence_id_for(core) != evidence_id:
-        return None
-    previous = envelope.get("previous_evidence_id")
-    if previous is not None and not isinstance(previous, str):
-        return None
-    return {
-        "schema_version": RECEIPT_SCHEMA,
-        "obligation_identity": obligation_identity,
-        "verdict": core["verdict"],
-        "bound": core["bound"],
-        "verifier_identity": core.get("verifier_identity"),
-        "selected_test_identities": core.get("selected_test_identities"),
-        "digest": core.get("digest"),
-        "result_sha256": core.get("result_sha256"),
-        "evidence_id": evidence_id,
-        "previous_evidence_id": previous,
-        "producer": envelope.get("producer"),
-    }
-
-
-def read_receipt(receipts_dir: Path, identity: str) -> dict | None:
-    """Read one receipt; corrupt or foreign receipts are ignored (re-execute)."""
-    path = receipt_path(receipts_dir, identity)
+def read_receipt(receipts_dir: Path, identity: str, codec=None) -> dict | None:
+    codec = codec or EvidenceCodec()
+    path = receipt_path(receipts_dir, identity, codec)
     try:
         receipt = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        row, = codec.run([dict(mode="file", identity=identity, expected="", document=receipt)])
+    except (OSError, ValueError, RecursionError):
         return None
-    if not isinstance(receipt, dict):
-        return None
-    if receipt.get("schema_version") != RECEIPT_SCHEMA:
-        return None
-    if receipt.get("obligation_identity") != identity:
-        return None
-    if receipt.get("verdict") not in EVIDENCE_VERDICTS:
-        return None
-    bound = receipt.get("bound")
-    digest = receipt.get("digest")
-    if not isinstance(bound, dict) or not isinstance(digest, dict):
-        return None
-    if receipt.get("evidence_id") != evidence_id_for(receipt_core(receipt)):
-        return None
-    return receipt
+    return receipt if row["valid"] else None
 
 
-def write_receipt(receipts_dir: Path, receipt: dict) -> Path:
+def write_receipt(receipts_dir: Path, receipt: dict, codec=None) -> Path:
     identity = receipt.get("obligation_identity")
     if not isinstance(identity, str) or not identity:
         raise VerifyError("receipt names no obligation")
-    path = receipt_path(receipts_dir, identity)
+    path = receipt_path(receipts_dir, identity, codec)
     atomic_write_text(path, json.dumps(receipt, indent=2, sort_keys=True) + "\n")
     return path
 
@@ -977,6 +948,7 @@ class RunStores:
     """
 
     def __init__(self) -> None:
+        self.codec = EvidenceCodec()
         self._read: object | None = None
         self._write: object | None = None
         self._read_error: str | None = None
@@ -1034,6 +1006,7 @@ def admit_receipt_to_store(
     provenance: list[bytes],
     *,
     stores: RunStores | None = None,
+    sealed: tuple[str, bytes, bytes] | None = None,
 ) -> dict:
     """Admit one receipt to the repo-local Store with CAS retries.
 
@@ -1052,11 +1025,11 @@ def admit_receipt_to_store(
         outcome["detail"] = reason
         return outcome
     EmbeddedStore, StoreError, StoreResultCode = loaded
-    domain_identity = obligation_scope(receipt["obligation_identity"]) + receipt[
-        "evidence_id"
-    ].encode("ascii")
-    payload = evidence_envelope(receipt, receipt.get("previous_evidence_id"))
-    descriptor = canonical_json(receipt.get("digest", {}))
+    codec = stores.codec if stores else EvidenceCodec()
+    evidence_id, payload, descriptor = sealed or codec.seal(receipt)
+    if evidence_id != receipt["evidence_id"]:
+        raise VerifyError("receipt changed after sealing")
+    domain_identity = codec.scope(receipt["obligation_identity"])[1] + evidence_id.encode("ascii")
     owned = False
     if stores is not None:
         store, detail = stores.writer(store_dir, loaded)
@@ -1146,7 +1119,8 @@ def _read_evidence(store_dir: Path, identity: str, stores: RunStores | None) -> 
     try:
         try:
             generation = store.current_generation
-            found = store.find_bound_objects(STORE_RECEIPT_SCHEMA, obligation_scope(identity))
+            codec = stores.codec if stores else EvidenceCodec()
+            found = store.find_bound_objects(STORE_RECEIPT_SCHEMA, codec.scope(identity)[1])
         except Exception as error:
             resolved["detail"] = f"store read failed: {error}"
             return resolved
@@ -1157,19 +1131,13 @@ def _read_evidence(store_dir: Path, identity: str, stores: RunStores | None) -> 
             )
             resolved["generation"] = generation
             return resolved
-        history: list[dict] = []
-        for stored in found:
-            try:
-                suffix = stored.domain_identity.decode("ascii")
-            except UnicodeDecodeError:
-                resolved["detail"] = "vault holds a malformed evidence identity"
-                return resolved
-            evidence_id = suffix[len(obligation_scope(identity).decode("ascii")):]
-            parsed = parse_evidence_envelope(stored.payload, identity, evidence_id)
-            if parsed is None:
-                resolved["detail"] = "vault holds malformed evidence"
-                return resolved
-            history.append(parsed)
+        try:
+            history = codec.history(found, identity)
+        except (ValueError, RecursionError):
+            history = None
+        if history is None:
+            resolved["detail"] = "vault holds malformed evidence"
+            return resolved
         resolved.update(status="pending", history=history, generation=generation)
         return resolved
     finally:
@@ -1582,6 +1550,8 @@ def _verify_repository_inner(
         "store_read_opens": 0,
         "store_write_opens": 0,
     }
+    if stores is not None:
+        stores.codec = EvidenceCodec(mncs, stats)
     closure_cache: dict = {}
 
     repository, obligations, inventory_relpath = load_obligations(repo)
@@ -1671,7 +1641,7 @@ def _verify_repository_inner(
                 stores,
                 closure_cache,
             )
-        except VerifyError as error:
+        except (VerifyError, NativeTransportError) as error:
             entries[identity] = {
                 "identity": identity,
                 "status": "measurement_failed",
@@ -1889,8 +1859,7 @@ def measure_obligation(
     kind = executor.get("kind")
     if kind not in EXECUTOR_KINDS:
         raise VerifyError(f"obligation has an unknown executor kind: {kind!r}")
-    definition = sha256_hex(canonical_json(obligation))
-    executor_identity = sha256_hex(canonical_json(executor))
+    codec = stores.codec if stores else EvidenceCodec()
     invalidation = measure_invalidation(repo, obligation)
     sources = executor.get("source_paths", [])
     if not isinstance(sources, list):
@@ -1912,7 +1881,9 @@ def measure_obligation(
         subject_fingerprint = bound_text(
             inventory.get("subject_fingerprint"), "subject fingerprint", MAX_FINGERPRINT_BYTES
         )
-        inventory_identity = sha256_hex(canonical_json(inventory))
+        definition, executor_identity, inventory_identity = codec.measure(
+            identity, [obligation, executor, inventory]
+        )
         raw_tests = inventory.get("tests", [])
         if not isinstance(raw_tests, list):
             raise VerifyError("compiler inventory tests must be a list")
@@ -1931,6 +1902,7 @@ def measure_obligation(
         subject_identity = bound_text(
             f"executor:{kind}:{entrypoint}", "executor subject", MAX_IDENTITY_BYTES
         )
+        definition, executor_identity = codec.measure(identity, [obligation, executor])
         subject_fingerprint = executor_identity[:MAX_FINGERPRINT_BYTES]
         inventory_identity = "no-native-inventory"
     # Obligations in one run usually share the same library roots, so
@@ -1991,7 +1963,7 @@ def _read_world_evidence(
     --no-store the operator explicitly accepts file authority (no
     rollback protection) and the file is the evidence.
     """
-    file_receipt = read_receipt(receipts_dir, identity)
+    file_receipt = read_receipt(receipts_dir, identity, stores.codec if stores else None)
     if not admit_store:
         return {
             "receipt": file_receipt,
@@ -2063,7 +2035,7 @@ def verification_actions(rows, mncs, repo, environment, dry_run, stats):
     return {item["identity"]: item for item in decisions}
 
 
-def repair_projection(receipts_dir: Path, world: dict) -> str | None:
+def repair_projection(receipts_dir: Path, world: dict, codec=None) -> str | None:
     """Rebuild the file projection when it diverges from the Store head.
 
     Returns a note for the entry, or None when the projection already
@@ -2100,7 +2072,7 @@ def repair_projection(receipts_dir: Path, world: dict) -> str | None:
         "store_generation": authority_generation,
     }
     try:
-        write_receipt(receipts_dir, projected)
+        write_receipt(receipts_dir, projected, codec)
     except OSError as error:
         return f"projection repair failed ({error}); Store head remains authoritative"
     claimed = filed.get("evidence_id") if filed else None
@@ -2156,7 +2128,7 @@ def act_on_verdict(
     if "external_error" in world:
         entry["notes"].append(world["external_error"])
     if admit_store and not dry_run:
-        repair_note = repair_projection(receipts_dir, world)
+        repair_note = repair_projection(receipts_dir, world, stores.codec if stores else None)
         if repair_note:
             entry["notes"].append(repair_note)
     authority = world.get("authority", {})
@@ -2239,7 +2211,7 @@ def execute_bound_suite(
         entry["notes"].append("resolved selection is empty; refusing to broaden silently")
         return entry
     artifacts_dir = artifacts_root / (
-        f"{sha256_hex(identity.encode())[:16]}-{run_stamp()}"
+        f"{(stores.codec if stores else EvidenceCodec(mncs)).scope(identity)[0][:16]}-{run_stamp()}"
     )
     stats["subprocesses"] += 1
     stats["suite_runs"] += 1
@@ -2332,14 +2304,19 @@ def finish_execution(
             ),
             "selected_test_identities": resolved,
             "digest": digest,
-            "result_sha256": sha256_hex(canonical_json(result)),
             "artifact_dir": artifacts_dir.name,
             "previous_verdict": previous_verdict,
             "previous_evidence_id": previous_evidence_id,
             "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "producer": VERIFY_VERSION,
         }
-        receipt["evidence_id"] = evidence_id_for(receipt_core(receipt))
+        codec = stores.codec if stores else EvidenceCodec(mncs, stats)
+        try:
+            sealed = codec.seal(receipt, result)
+        except (VerifyError, NativeTransportError) as error:
+            entry["notes"].append(f"evidence sealing failed: {error}")
+            return entry
+        receipt["evidence_id"] = sealed[0]
         # Authority first, projection second: admit the evidence to the
         # vault before writing the file projection, so a crash can only
         # leave "Store committed, projection stale" (rebuildable), never
@@ -2354,7 +2331,7 @@ def finish_execution(
             # evidence is defined.
             stats["store_writes"] = stats.get("store_writes", 0) + 1
             entry["store"] = admit_receipt_to_store(
-                store_dir, receipt, relations=[], provenance=[], stores=stores
+                store_dir, receipt, relations=[], provenance=[], stores=stores, sealed=sealed
             )
         else:
             entry["store"] = {"status": "skipped", "detail": "store admission disabled"}
@@ -2364,7 +2341,7 @@ def finish_execution(
                 f"admission deferred ({entry['store'].get('detail')}); "
                 "verdict stands, projection uncommitted"
             )
-        write_receipt(receipts_dir, receipt)
+        write_receipt(receipts_dir, receipt, codec)
         entry["evidence_id"] = receipt["evidence_id"]
         entry["previous_evidence_id"] = previous_evidence_id
         entry["store_generation"] = entry["store"].get("generation")
@@ -2496,7 +2473,7 @@ def main(argv: list[str] | None = None) -> int:
             admit_store=not arguments.no_store,
             dry_run=arguments.changed,
         )
-    except VerifyError as error:
+    except (VerifyError, NativeTransportError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     if arguments.report_out is not None:

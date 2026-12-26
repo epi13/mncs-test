@@ -1,0 +1,152 @@
+mncs 0.19;
+module mncs.test.evidence_codec;
+use mncs.std.application.v1 as app;
+use mncs.test.execution_requests as docs;
+use mncs.test.identity_pages as ids;
+
+record Field { kind: [byte; up_to 16], text: [byte; up_to 4096], overflow: bool }
+record Shape {
+    bound: Field,
+    digest: Field,
+    obligation_identity: Field,
+    result_sha256: Field,
+    schema: Field,
+    selected_test_identities: Field,
+    verdict: Field,
+    verifier_identity: Field,
+    previous_evidence_id: Field,
+    producer: Field,
+    schema_version: Field,
+    evidence_id: Field,
+    core: Field,
+    result: Field
+}
+record Wrapped { receipt: Shape }
+record Material {
+    bound: [[byte; up_to 4096]; up_to 1024],
+    digest: [[byte; up_to 4096]; up_to 1024],
+    obligation_identity: [[byte; up_to 4096]; up_to 1024],
+    result_sha256: [[byte; up_to 4096]; up_to 1024],
+    selected_test_identities: [[byte; up_to 4096]; up_to 1024],
+    verdict: [[byte; up_to 4096]; up_to 1024],
+    verifier_identity: [[byte; up_to 4096]; up_to 1024],
+    previous_evidence_id: [[byte; up_to 4096]; up_to 1024],
+    producer: [[byte; up_to 4096]; up_to 1024]
+}
+record Raw { result: [[byte; up_to 4096]; up_to 1024] }
+record Vault { core: [[byte; up_to 4096]; up_to 1024] }
+record Item {
+    mode: [byte; up_to 16], identity: [byte; up_to 4096],
+    expected: [byte; up_to 64], document: [[byte; up_to 4096]; up_to 1024]
+}
+record Decision {
+    valid: bool, evidence_id: [byte; up_to 64], payload: [[byte; up_to 4096]; up_to 1024], descriptor: [[byte; up_to 4096]; up_to 1024], result_sha256: [byte; up_to 64]
+}
+record Request { items: [Item; up_to 8] }
+record Report { schema_version: [byte; up_to 64], items: [Decision; up_to 8] }
+
+fn reject() -> (result: Decision) {
+    return Decision { valid: false, evidence_id: [], payload: [], descriptor: [], result_sha256: [] };
+}
+fn shape(parts: [[byte; up_to 4096]; up_to 1024]) -> (result: Shape)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let wrapped: [[byte; up_to 4096]; up_to 1024] = docs.finish(docs.append(docs.put(docs.start(), [123,34,114,101,99,101,105,112,116,34,58]), parts));
+    let view: Wrapped = structured_decode_project(wrapped, [], [123,34,114,101,99,101,105,112,116,46,98,111,117,110,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,100,105,103,101,115,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,111,98,108,105,103,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,114,101,115,117,108,116,95,115,104,97,50,53,54,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,115,99,104,101,109,97,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,115,101,108,101,99,116,101,100,95,116,101,115,116,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,118,101,114,100,105,99,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,112,114,101,118,105,111,117,115,95,101,118,105,100,101,110,99,101,95,105,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,112,114,111,100,117,99,101,114,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,101,118,105,100,101,110,99,101,95,105,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,99,111,114,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,44,34,114,101,99,101,105,112,116,46,114,101,115,117,108,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,116,101,120,116,95,108,105,109,105,116,34,58,52,48,57,54,125,125]);
+    return view.receipt;
+}
+fn matches(field: Field, value: [byte; up_to 4096]) -> (result: bool) {
+    return field.kind == [115,116,114,105,110,103] && !field.overflow && field.text == value;
+}
+fn valid(view: Shape, identity: [byte; up_to 4096], executing: bool) -> (result: bool) {
+    if identity.len == 0 || !matches(view.obligation_identity, identity) { return false; }
+    if !matches(view.verdict, [80,65,83,83]) && !matches(view.verdict, [70,65,73,76]) && !matches(view.verdict, [85,78,75,78,79,87,78]) { return false; }
+    return view.bound.kind == [111,98,106,101,99,116] && view.digest.kind == [111,98,106,101,99,116]
+        && view.verifier_identity.kind == [115,116,114,105,110,103]
+        && ((executing && view.result.kind == [111,98,106,101,99,116]) || (!executing && view.result_sha256.kind == [115,116,114,105,110,103]))
+        && view.selected_test_identities.kind == [97,114,114,97,121];
+}
+
+// Only these fields participate in the identity, in sorted wire order.
+fn core(value: Material) -> (result: [[byte; up_to 4096]; up_to 1024]) {
+    let part0: docs.Document = docs.append(docs.put(docs.start(), [123,34,98,111,117,110,100,34,58]), value.bound);
+    let part1: docs.Document = docs.append(docs.put(part0, [44,34,100,105,103,101,115,116,34,58]), value.digest);
+    let part2: docs.Document = docs.append(docs.put(part1, [44,34,111,98,108,105,103,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58]), value.obligation_identity);
+    let part3: docs.Document = docs.append(docs.put(part2, [44,34,114,101,115,117,108,116,95,115,104,97,50,53,54,34,58]), value.result_sha256);
+    let part4: docs.Document = docs.put(part3, [44,34,115,99,104,101,109,97,34,58,34,109,110,99,115,46,116,101,115,116,45,114,101,99,101,105,112,116,47,49,34]);
+    let part5: docs.Document = docs.append(docs.put(part4, [44,34,115,101,108,101,99,116,101,100,95,116,101,115,116,95,105,100,101,110,116,105,116,105,101,115,34,58]), value.selected_test_identities);
+    let part6: docs.Document = docs.append(docs.put(part5, [44,34,118,101,114,100,105,99,116,34,58]), value.verdict);
+    let part7: docs.Document = docs.append(docs.put(part6, [44,34,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58]), value.verifier_identity);
+    return docs.finish(part7);
+}
+
+fn envelope(parts: [[byte; up_to 4096]; up_to 1024], value: Material) -> (result: [[byte; up_to 4096]; up_to 1024]) {
+    let body: docs.Document = docs.append(docs.put(docs.start(), [123,34,99,111,114,101,34,58]), parts);
+    let link: docs.Document = docs.append(docs.put(body, [44,34,112,114,101,118,105,111,117,115,95,101,118,105,100,101,110,99,101,95,105,100,34,58]), value.previous_evidence_id);
+    let actor: docs.Document = docs.append(docs.put(link, [44,34,112,114,111,100,117,99,101,114,34,58]), value.producer);
+    return docs.finish(docs.put(actor, [44,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,116,101,115,116,45,101,118,105,100,101,110,99,101,47,49,34]));
+}
+fn decide(item: Item) -> (result: Decision)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let blank: Decision = reject();
+    if item.mode == [115,99,111,112,101] {
+        let raw: [[byte; up_to 4096]; up_to 1024] = [item.identity];
+        let hex: [byte; up_to 64] = ids.hex(sha256_pages(raw));
+        return Decision { ..blank, valid: true, evidence_id: hex[0..32], payload: [hex[0..16], [58]] };
+    }
+    if item.mode == [104,97,115,104] {
+        return Decision { ..blank, valid: true, evidence_id: ids.hex(sha256_pages(item.document)) };
+    }
+    let view: Shape = shape(item.document);
+    if item.mode == [118,97,117,108,116] {
+        if !matches(view.schema_version, [109,110,99,115,46,116,101,115,116,45,101,118,105,100,101,110,99,101,47,49]) || view.core.kind != [111,98,106,101,99,116] { return reject(); }
+        if view.previous_evidence_id.kind != [109,105,115,115,105,110,103] && view.previous_evidence_id.kind != [110,117,108,108]
+            && view.previous_evidence_id.kind != [115,116,114,105,110,103] { return reject(); }
+        let stored: Vault = structured_decode_project(item.document, [], [123,34,99,111,114,101,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+        let inside: Shape = shape(stored.core);
+        if !matches(inside.schema, [109,110,99,115,46,116,101,115,116,45,114,101,99,101,105,112,116,47,49]) || !valid(inside, item.identity, false) { return reject(); }
+        let actual: [byte; up_to 64] = ids.hex(sha256_pages(stored.core));
+        return Decision { ..blank, valid: actual == item.expected, evidence_id: actual, payload: [] };
+    }
+    let executing: bool = item.mode == [101,120,101,99,117,116,101];
+    if !matches(view.schema_version, [109,110,99,115,46,116,101,115,116,45,114,101,99,101,105,112,116,47,49]) || !valid(view, item.identity, executing) { return reject(); }
+    let value: Material = structured_decode_project(item.document, [], [123,34,98,111,117,110,100,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,100,105,103,101,115,116,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,95,115,104,97,50,53,54,34,58,123,34,110,117,108,108,97,98,108,101,95,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,115,101,108,101,99,116,101,100,95,116,101,115,116,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,118,101,114,100,105,99,116,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,112,114,101,118,105,111,117,115,95,101,118,105,100,101,110,99,101,95,105,100,34,58,123,34,110,117,108,108,97,98,108,101,95,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,112,114,111,100,117,99,101,114,34,58,123,34,110,117,108,108,97,98,108,101,95,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    // Hash the raw execution result before projecting the timeless evidence core.
+    if executing {
+        let raw_result: Raw = structured_decode_project(item.document, [], [123,34,114,101,115,117,108,116,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+        let checksum: [byte; up_to 64] = ids.hex(sha256_pages(raw_result.result));
+        let bound: Material = Material { ..value, result_sha256: [[34], checksum, [34]] };
+        let sealed: [[byte; up_to 4096]; up_to 1024] = core(bound);
+        return Decision { valid: true, evidence_id: ids.hex(sha256_pages(sealed)),
+            payload: envelope(sealed, bound), descriptor: value.digest, result_sha256: checksum };
+    }
+    let parts: [[byte; up_to 4096]; up_to 1024] = core(value);
+    let digest: [byte; up_to 64] = ids.hex(sha256_pages(parts));
+    if item.mode == [102,105,108,101] {
+        return Decision { ..blank, valid: matches(view.evidence_id, digest), evidence_id: digest, payload: [] };
+    }
+    if item.mode != [115,101,97,108] { return reject(); }
+    return Decision { ..blank, valid: true, evidence_id: digest, payload: envelope(parts, value), descriptor: value.digest };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    let input: Request = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,101,118,105,100,101,110,99,101,45,105,110,112,117,116,47,49], [123,34,105,116,101,109,115,46,42,46,100,111,99,117,109,101,110,116,34,58,123,34,97,115,99,105,105,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    let blank: Decision = reject();
+    iterate i over input.items carrying decisions: [Decision; 8] = [blank; 8] {
+        next decisions = replace(decisions, i, decide(input.items[i]));
+    }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,101,118,105,100,101,110,99,101,45,111,117,116,112,117,116,47,49];
+    let report: Report = Report { schema_version: schema, items: decisions[0..input.items.len] };
+    let written: u64 = structured_write(context.argv[1], schema, report);
+    if written == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,101,118,105,100,101,110,99,101], 3); }
+    return app.success([]);
+}

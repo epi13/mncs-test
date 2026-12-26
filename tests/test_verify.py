@@ -438,21 +438,21 @@ def _crafted_receipt(identity: str, verdict: str, marker: str) -> dict:
         "producer": verify_module.VERIFY_VERSION,
         "previous_evidence_id": None,
     }
-    receipt["evidence_id"] = verify_module.evidence_id_for(
-        verify_module.receipt_core(receipt)
-    )
     return receipt
 
 
-def _store_evidence(store_dir: Path, receipt: dict, previous: str | None) -> str:
+def _store_evidence(store_dir: Path, receipt: dict, previous: str | None, stores=None) -> str:
     import mncs_test_verify as verify_module
 
     loaded, reason = verify_module.load_store_api()
     assert loaded is not None, reason
     receipt = dict(receipt)
     receipt["previous_evidence_id"] = previous
+    codec = stores.codec if stores else verify_module.EvidenceCodec()
+    sealed = codec.seal(receipt)
+    receipt["evidence_id"] = sealed[0]
     outcome = verify_module.admit_receipt_to_store(
-        store_dir, receipt, relations=[], provenance=[]
+        store_dir, receipt, relations=[], provenance=[], stores=stores, sealed=sealed
     )
     assert outcome["status"] in ("admitted", "duplicate"), outcome
     return receipt["evidence_id"]
@@ -485,12 +485,14 @@ def test_history_overflow_fails_closed(tmp_path: Path) -> None:
 
     store_dir = tmp_path / "store"
     previous = None
-    for index in range(verify_module.MAX_HISTORY_SCAN + 1):
-        previous = _store_evidence(
-            store_dir,
-            _crafted_receipt("ob", "PASS", f"gen-{index}"),
-            previous,
-        )
+    stores = verify_module.RunStores()
+    try:
+        for index in range(verify_module.MAX_HISTORY_SCAN + 1):
+            previous = _store_evidence(
+                store_dir, _crafted_receipt("ob", "PASS", f"gen-{index}"), previous, stores
+            )
+    finally:
+        stores.close()
     resolved = verify_module.resolve_obligation_evidence(store_dir, "ob")
     assert resolved["status"] == "overflow"
     assert resolved["head"] is None
@@ -589,35 +591,3 @@ def test_changed_selection_reexecutes_then_native_reuses_matching_receipt(
     assert entry_by_id(warm, "fixture.suite")["action"] == "reused"
     assert warm["stats"]["suite_runs"] == 0
     assert warm["stats"]["selection_runs"] >= 1
-
-
-def test_evidence_identity_is_stable_over_run_anchored_fields(tmp_path: Path) -> None:
-    from mncs_test_verify import evidence_id_for, receipt_core, write_receipt, read_receipt
-
-    receipts = tmp_path / "receipts"
-    base = {
-        "schema_version": "mncs.test-receipt/1",
-        "obligation_identity": "ob",
-        "verdict": "PASS",
-        "bound": {"definition_identity": "d"},
-        "verifier_identity": "v",
-        "selected_test_identities": ["t"],
-        "digest": {"summary": {"verdict": "PASS"}},
-        "result_sha256": "r",
-    }
-    first = dict(base, recorded_at="t1", artifact_dir="a1", producer="p")
-    first["evidence_id"] = evidence_id_for(receipt_core(first))
-    write_receipt(receipts, first)
-    assert read_receipt(receipts, "ob") is not None
-    # Same core, different run anchoring: identical evidence, still valid.
-    second = dict(base, recorded_at="t2", artifact_dir="a2", producer="p")
-    second["evidence_id"] = evidence_id_for(receipt_core(second))
-    assert second["evidence_id"] == first["evidence_id"]
-    write_receipt(receipts, second)
-    assert read_receipt(receipts, "ob") is not None
-    # A tampered verdict invalidates the receipt without touching the bound world.
-    tampered = dict(second, verdict="FAIL")
-    assert read_receipt(receipts, "ob") is not None  # file still holds `second`
-    tampered["evidence_id"] = second["evidence_id"]
-    write_receipt(receipts, tampered)
-    assert read_receipt(receipts, "ob") is None

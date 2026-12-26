@@ -22,14 +22,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 from mncs_test_native import run_native_app  # noqa: E402
 from mncs_test_verify import (  # noqa: E402
     RunStores,
-    evidence_envelope,
-    evidence_id_for,
     measure_closure,
     measure_obligation,
     obligation_libraries,
-    obligation_scope,
-    parse_evidence_envelope,
-    receipt_core,
     resolve_obligation_evidence,
     run_stamp,
     stdlib_bundle_digest,
@@ -319,78 +314,6 @@ def test_stdlib_root_authority_tristate(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("MNCS_STDLIB_ROOT")
     unpinned, _ = _closure(repo)
     assert unpinned != pinned
-
-
-def _bound(**overrides: object) -> dict:
-    bound = {
-        "definition_identity": "d",
-        "subject_identity": "s",
-        "subject_fingerprint": "f",
-        "executor_identity": "e",
-        "invalidation_identity": "i",
-        "toolchain_identity": "t",
-        "inventory_identity": "v",
-        "repository_revision": "r",
-        "repository_fingerprint": "p",
-        "closure_identity": "c" * 64,
-        "closure_trusted": True,
-        "closure_fileset": "mncs+manifests/1",
-    }
-    bound.update(overrides)
-    return bound
-
-
-def _receipt() -> dict:
-    return {
-        "schema_version": "mncs.test-receipt/1",
-        "obligation_identity": "ob-ev",
-        "verdict": "PASS",
-        "bound": _bound(),
-        "verifier_identity": "ver",
-        "selected_test_identities": ["t1"],
-        "digest": {"summary": {"verdict": "PASS"}},
-        "result_sha256": "r" * 64,
-        "producer": "mncs-test-verify/0.3.0",
-        "evidence_id": "",
-        "previous_evidence_id": "prev",
-    }
-
-
-def test_evidence_envelope_round_trip() -> None:
-    receipt = _receipt()
-    receipt["evidence_id"] = evidence_id_for(receipt_core(receipt))
-    payload = evidence_envelope(receipt, "prev")
-    parsed = parse_evidence_envelope(payload, "ob-ev", receipt["evidence_id"])
-    assert parsed is not None
-    assert parsed["verdict"] == "PASS"
-    assert parsed["bound"] == _bound()
-    assert parsed["evidence_id"] == receipt["evidence_id"]
-    assert parsed["previous_evidence_id"] == "prev"
-    assert parsed["producer"] == "mncs-test-verify/0.3.0"
-
-
-def test_evidence_envelope_rejects_misbinding() -> None:
-    receipt = _receipt()
-    receipt["evidence_id"] = evidence_id_for(receipt_core(receipt))
-    payload = evidence_envelope(receipt, None)
-    assert parse_evidence_envelope(payload, "other-obligation", receipt["evidence_id"]) is None
-    assert parse_evidence_envelope(payload, "ob-ev", "0" * 64) is None
-    assert parse_evidence_envelope(b"not json", "ob-ev", receipt["evidence_id"]) is None
-    tampered = json.loads(payload.decode())
-    tampered["core"]["verdict"] = "FAIL"
-    assert (
-        parse_evidence_envelope(
-            json.dumps(tampered).encode(), "ob-ev", receipt["evidence_id"]
-        )
-        is None
-    )
-
-
-def test_obligation_scope_is_stable_and_prefixed() -> None:
-    first = obligation_scope("ob-ev")
-    assert first == obligation_scope("ob-ev")
-    assert first != obligation_scope("ob-other")
-    assert first.endswith(b":")
 
 
 def test_native_selection_batches_with_open_stdin(tmp_path: Path) -> None:
