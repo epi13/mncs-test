@@ -1,4 +1,4 @@
-mncs 0.18;
+mncs 0.19;
 
 // mncs.test.library_tree_identity_v1 owns the canonical path ordering and
 // hash fold for a bounded library tree. Filesystem traversal and leaf reads
@@ -7,7 +7,6 @@ mncs 0.18;
 module mncs.test.library_tree_identity_v1;
 
 use mncs.std.application.v1;
-use mncs.std.sha256.v1 as sha256;
 
 record LibraryTreeEntryV2 {
     path: [byte; up_to 1024],
@@ -17,7 +16,7 @@ record LibraryTreeEntryV2 {
 record LibraryTreeIdentityRequestV2 {
     schema_version: [byte; up_to 64],
     entry_count: u64,
-    entries: [LibraryTreeEntryV2; up_to 192]
+    entries: [LibraryTreeEntryV2; up_to 512]
 }
 
 record LibraryTreeIdentityResultV1 {
@@ -34,8 +33,8 @@ record LibraryTreePathCompareStateV1 {
 }
 
 record LibraryTreeMergeStateV1 {
-    source: [LibraryTreeEntryV2; 192],
-    target: [LibraryTreeEntryV2; 192],
+    source: [LibraryTreeEntryV2; 512],
+    target: [LibraryTreeEntryV2; 512],
     count: u64,
     width: u64,
     middle: u64,
@@ -74,7 +73,7 @@ fn valid_entry(entry: LibraryTreeEntryV2) -> (result: bool) {
 fn valid_request(request: LibraryTreeIdentityRequestV2) -> (result: bool) {
     if !same_bytes(request.schema_version, request_schema())
         || request.entry_count != request.entries.len
-        || request.entry_count > 192 {
+        || request.entry_count > 512 {
         return false;
     }
     iterate i over request.entries carrying valid: bool = true {
@@ -202,21 +201,21 @@ fn merge_min(left: u64, right: u64) -> (result: u64) {
     return select(left < right, left, right);
 }
 
-fn pad_entries(entries: [LibraryTreeEntryV2; up_to 192]) -> (result: [LibraryTreeEntryV2; 192]) {
+fn pad_entries(entries: [LibraryTreeEntryV2; up_to 512]) -> (result: [LibraryTreeEntryV2; 512]) {
     let empty: LibraryTreeEntryV2 = empty_tree_entry();
-    iterate i over entries carrying values: [LibraryTreeEntryV2; 192] = [empty; 192] {
+    iterate i over entries carrying values: [LibraryTreeEntryV2; 512] = [empty; 512] {
         next values = replace(values, i, entries[i]);
     }
     return values;
 }
 
-fn empty_tree_merge(entries: [LibraryTreeEntryV2; 192], count: u64) -> (result: LibraryTreeMergeStateV1) {
+fn empty_tree_merge(entries: [LibraryTreeEntryV2; 512], count: u64) -> (result: LibraryTreeMergeStateV1) {
     let empty: LibraryTreeEntryV2 = empty_tree_entry();
     let middle: u64 = merge_min(1, count);
     let end: u64 = merge_min(2, count);
     return LibraryTreeMergeStateV1 {
         source: entries,
-        target: [empty; 192],
+        target: [empty; 512],
         count: count,
         width: 1,
         middle: middle,
@@ -272,10 +271,10 @@ fn tree_merge_output_step(state: LibraryTreeMergeStateV1, index: u64) -> (result
 
 fn tree_merge_pass(state: LibraryTreeMergeStateV1) -> (result: LibraryTreeMergeStateV1) {
     if state.width >= state.count { return state; }
-    iterate i up_to 192 carrying current: LibraryTreeMergeStateV1 = state {
+    iterate i up_to 512 carrying current: LibraryTreeMergeStateV1 = state {
         next current = tree_merge_output_step(current, i);
     }
-    let merged: [LibraryTreeEntryV2; 192] = current.target;
+    let merged: [LibraryTreeEntryV2; 512] = current.target;
     let width: u64 = state.width *% 2;
     let middle: u64 = merge_min(width, state.count);
     let end: u64 = merge_min(width *% 2, state.count);
@@ -292,73 +291,42 @@ fn tree_merge_pass(state: LibraryTreeMergeStateV1) -> (result: LibraryTreeMergeS
     };
 }
 
-fn sort_entries(entries: [LibraryTreeEntryV2; up_to 192], count: u64) -> (result: [LibraryTreeEntryV2; 192]) {
+fn sort_entries(entries: [LibraryTreeEntryV2; up_to 512], count: u64) -> (result: [LibraryTreeEntryV2; 512]) {
     let initial: LibraryTreeMergeStateV1 = empty_tree_merge(pad_entries(entries), count);
-    iterate pass up_to 8 carrying current: LibraryTreeMergeStateV1 = initial {
+    iterate pass up_to 9 carrying current: LibraryTreeMergeStateV1 = initial {
         next current = tree_merge_pass(current);
     }
     return current.source;
 }
 
-fn update_sorted_entry(
-    state: sha256.DigestState,
-    entries: [LibraryTreeEntryV2; 192],
-    index: u64,
-    count: u64
-) -> (result: sha256.DigestState) {
-    if index >= count { return state; }
-    return update_entry(state, entries[index]);
+// The v2 wire still carries four little-endian words per leaf.
+// Use two pages per entry so no path truncation or padding enters the hash.
+fn put_page(pages: [[byte; up_to 4096]; 1024], index: u64, part: [byte; up_to 4096]) -> (result: [[byte; up_to 4096]; 1024]) {
+    return replace(pages, index, part);
 }
 
-fn update_path_block(
-    state: sha256.DigestState,
-    path: [byte; up_to 1024],
-    length: u64,
-    offset: u64
-) -> (result: sha256.DigestState) {
-    if offset < length {
-        let remaining: u64 = length -% offset;
-        let chunk_length: u64 = select(remaining < 64, remaining, 64);
-        let end: u64 = offset +% chunk_length;
-        let chunk: [byte; up_to 64] = path[offset..end];
-        return sha256.update_standard(state, chunk, chunk_length);
+fn tree_digest(request: LibraryTreeIdentityRequestV2) -> (result: [byte; 32])
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let sorted: [LibraryTreeEntryV2; 512] = sort_entries(request.entries, request.entry_count);
+    let blank: [byte; up_to 4096] = [];
+    iterate i over request.entries carrying pages: [[byte; up_to 4096]; 1024] = [blank; 1024] {
+        let item: LibraryTreeEntryV2 = sorted[i];
+        let hex: [byte; 64] = leaf_digest_hex(item.leaf_sha256_words);
+        iterate j up_to 64 carrying suffix: [byte; 66] = [0; 66] {
+            next suffix = replace(suffix, j + 1, hex[j]);
+        }
+        let line: [byte; 66] = replace(suffix, 65, 10);
+        let path: [[byte; up_to 4096]; 1024] = put_page(pages, 2 * i, item.path);
+        next pages = put_page(path, 2 * i + 1, line[0..66]);
     }
-    return state;
-}
-
-fn update_path(
-    state: sha256.DigestState,
-    path: [byte; up_to 1024],
-    length: u64
-) -> (result: sha256.DigestState) {
-    let offsets: [u64; 16] = [0, 64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960];
-    iterate i over offsets carrying current: sha256.DigestState = state {
-        next current = update_path_block(current, path, length, offsets[i]);
-    }
-    return current;
-}
-
-fn update_entry(
-    state: sha256.DigestState,
-    entry: LibraryTreeEntryV2
-) -> (result: sha256.DigestState) {
-    let with_path: sha256.DigestState = update_path(state, entry.path, entry.path.len);
-    let with_separator: sha256.DigestState = sha256.update_standard(with_path, [0], 1);
-    let leaf_hex: [byte; 64] = leaf_digest_hex(entry.leaf_sha256_words);
-    let with_leaf: sha256.DigestState = sha256.update_standard(with_separator, leaf_hex, 64);
-    return sha256.update_standard(with_leaf, [10], 1);
-}
-
-fn tree_digest(request: LibraryTreeIdentityRequestV2) -> (result: [byte; 32]) {
-    let sorted: [LibraryTreeEntryV2; 192] = sort_entries(request.entries, request.entry_count);
-    iterate i up_to 192 carrying state: sha256.DigestState = sha256.init() {
-        next state = update_sorted_entry(state, sorted, i, request.entry_count);
-    }
-    return sha256.finalize_standard(state);
+    return sha256_pages(pages[0..request.entry_count * 2]);
 }
 
 fn library_tree_identity_app_v1(context: ApplicationContext) -> (result: ApplicationExit)
     capability test_artifact
+    effect sha256_digest authorized_by test_artifact
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {

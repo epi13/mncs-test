@@ -1,0 +1,81 @@
+{
+  "schema_version": "mncs.test.artifact-vectors/1",
+  "vectors": [
+    {
+      "size": 0,
+      "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "size": 1,
+      "digest": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    },
+    {
+      "size": 55,
+      "digest": "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318"
+    },
+    {
+      "size": 56,
+      "digest": "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a"
+    },
+    {
+      "size": 63,
+      "digest": "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34"
+    },
+    {
+      "size": 64,
+      "digest": "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"
+    },
+    {
+      "size": 65,
+      "digest": "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0"
+    },
+    {
+      "size": 119,
+      "digest": "31eba51c313a5c08226adf18d4a359cfdfd8d2e816b13f4af952f7ea6584dcfb"
+    },
+    {
+      "size": 120,
+      "digest": "2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c"
+    },
+    {
+      "size": 127,
+      "digest": "c57e9278af78fa3cab38667bef4ce29d783787a2f731d4e12200270f0c32320a"
+    },
+    {
+      "size": 128,
+      "digest": "6836cf13bac400e9105071cd6af47084dfacad4e5e302c94bfed24e013afb73e"
+    },
+    {
+      "size": 1024,
+      "digest": "2edc986847e209b4016e141a6dc8716d3207350f416969382d431539bf292e4a"
+    },
+    {
+      "size": 4097,
+      "digest": "4e369b5618643c3abddd027b650bfa54810be3b418028a7c9d82299a59d008e8"
+    },
+    {
+      "size": 14336,
+      "digest": "931867af96a960d1a63bb0ef858cac0751cb72d867192f41f8d8f2394ef3365e"
+    },
+    {
+      "size": 20000,
+      "digest": "cc17faaad36649c4603dda4d8ff97cb149722af0bcac0746305a2134ad2d0b97"
+    },
+    {
+      "size": 65535,
+      "digest": "6e1bebca6a8229364a162a72ef064826c4cd7457bf54f190ef782bd9deff3e42"
+    },
+    {
+      "size": 65536,
+      "digest": "bf718b6f653bebc184e1479f1935b8da974d701b893afcf49e701f3e2f9f9c5a"
+    },
+    {
+      "size": 65537,
+      "digest": "008ffc88d3c96a9f307524eb361e47c5222a887fc45fa0c1fb8d429c5c23b430"
+    }
+  ],
+  "binary": "b1ab9ad5d7306e5e9c584be361b2e7751c2b5fa89498de05b7cfea4c713a9807",
+  "bulk": "d914a0e9746c80c69e12fa8618a48ed2e527acb38ba3dd317772fb3c6b678e65",
+  "nested": "89538c83603cb84916a485d49d39f402b4d769e391df4273f4c9217a2cd5d5dc",
+  "full": "a8f28602d09da18ffa3f81c59cbb58fb74e9c485bbb21734ee66386c5260be5a"
+}

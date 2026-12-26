@@ -1,0 +1,42 @@
+mncs 0.19;
+module mncs.test.artifact_identity;
+use mncs.std.application.v1 as app;
+
+// Each digest grant binds an ordered set of file or stdin snapshots.
+// Preserve duplicate inputs. Reject incomplete digests before returning any.
+record Identities {
+    schema_version: [byte; up_to 64],
+    digests: [[byte; 32]; up_to 128]
+}
+
+record PagedApplicationExit {
+    exit_code: i64, stderr: [byte; up_to 1024],
+    stdout: [[byte; up_to 4096]; up_to 1024]
+}
+
+fn unpack(page: [byte; up_to 4096], index: u64) -> (result: [byte; 32]) {
+    let empty: [byte; 32] = [0; 32];
+    if index * 32 >= page.len { return empty; }
+    iterate i up_to 32 carrying digest: [byte; 32] = empty {
+        next digest = replace(digest, i, page[index * 32 + i]);
+    }
+    return digest;
+}
+
+fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
+    capability inputs
+    capability output
+    effect host_read authorized_by inputs
+    effect structured_write authorized_by output
+{
+    let page: [byte; up_to 4096] = host_read();
+    if context.argv_count != 0 || page.len == 0 || page.len % 32 != 0 {
+        return PagedApplicationExit { exit_code: 2, stdout: [], stderr: [105,110,118,97,108,105,100,32,100,105,103,101,115,116,32,98,97,116,99,104] };
+    }
+    let empty: [byte; 32] = [0; 32];
+    iterate i up_to 128 carrying items: [[byte; 32]; 128] = [empty; 128] {
+        next items = replace(items, i, unpack(page, i));
+    }
+    let report: Identities = Identities { schema_version: [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,47,49], digests: items[0..page.len / 32] };
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: structured_encode(report) };
+}

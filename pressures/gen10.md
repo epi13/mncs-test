@@ -220,4 +220,12 @@ Language adf8b81 adds compact JSON page projection and streaming SHA-256
 in both execution engines. Test now sends the source records directly.
 The identity integration covers Unicode, escaping, missing fields, nulls,
 legacy object statuses, long fields, ordered batches and failure atomicity.
-The separate artifact hashing and runner transport work remains open.
+Runner transport remains open.
+
+## Artifact and library identities
+
+Language 3e9777a adds ordered digest grants for file and stdin streams.
+The native artifact integration checks padding boundaries, binary data,
+a file larger than 2 MiB, duplicate grants, nested Unicode paths, the
+512-entry tree bound and refusal of a 513th entry. The adapter still
+enumerates library paths and launches the native applications.

@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.artifact-integration",
+  "source": "../tests/artifact_integration.mncs",
+  "module": "tests.artifact_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "20a8f2bcf9126c0a028ba53dffed17dd95c137a339443ad7cad288d8a615a697",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}

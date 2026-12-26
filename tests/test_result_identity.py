@@ -4,7 +4,6 @@ import hashlib
 import os
 import sys
 from pathlib import Path
-from unittest import mock
 
 import pytest
 
@@ -34,6 +33,17 @@ def _native_environment() -> dict[str, str]:
     return environment
 
 
+def _batch(tmp_path: Path, payloads: list[bytes]) -> list[str]:
+    paths = []
+    for index, payload in enumerate(payloads):
+        path = tmp_path / f"payload-{index}"
+        path.write_bytes(payload)
+        paths.append(path)
+    return mncs_test._artifact_digests(
+        paths, mncs=str(MNCS), cwd=tmp_path, environment=_native_environment()
+    )
+
+
 def test_native_result_identity_hash_matches_independent_sha256(tmp_path: Path) -> None:
     payloads = [
         b"",
@@ -57,13 +67,7 @@ def test_native_result_identity_hash_matches_independent_sha256(tmp_path: Path) 
         ).encode("utf-8"),
         bytes((index * 37 + 11) % 256 for index in range(4097)),
     ]
-    actual = mncs_test.result_identity_sha256_batch(
-        payloads,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_native_environment(),
-    )
-
+    actual = _batch(tmp_path, payloads)
     assert actual == [hashlib.sha256(payload).hexdigest() for payload in payloads]
 
 
@@ -72,52 +76,21 @@ def test_many_native_result_identity_hashes_split_by_payload_and_step_bounds(
 ) -> None:
     payloads = [f"lineage-{index}".encode() for index in range(17)]
     payloads.extend(bytes((index + 1,)) * 1600 for index in range(9))
-    with mock.patch.object(
-        mncs_test, "run_native_app", wraps=mncs_test.run_native_app
-    ) as native_app:
-        actual = mncs_test.result_identity_sha256_many(
-            payloads,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
+    payloads.extend(bytes([index]) for index in range(231))
+    actual = _batch(tmp_path, payloads)
+    assert len(actual) == 257
     assert actual == [hashlib.sha256(payload).hexdigest() for payload in payloads]
-    assert [call.args[1]["payload_count"] for call in native_app.call_args_list] == [16, 9, 1]
 
 
-def test_many_result_identity_hashes_keep_oversized_payload_host_fallback(
-    tmp_path: Path,
-) -> None:
-    payloads = [b"before", b"x" * (mncs_test.TEST_RESULT_IDENTITY_MAX_BYTES + 1), b"after"]
-    with mock.patch.object(
-        mncs_test, "run_native_app", wraps=mncs_test.run_native_app
-    ) as native_app:
-        actual = mncs_test.result_identity_sha256_many(
-            payloads,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-
-    assert actual == [hashlib.sha256(payload).hexdigest() for payload in payloads]
-    assert [call.args[1]["payload_count"] for call in native_app.call_args_list] == [1, 1]
+def test_many_result_identity_hashes_preserve_order_across_large_file(tmp_path: Path) -> None:
+    payloads = [b"before", b"x" * 65537, b"after"]
+    assert _batch(tmp_path, payloads) == [hashlib.sha256(payload).hexdigest() for payload in payloads]
 
 
-@pytest.mark.parametrize(
-    "size",
-    [mncs_test.TEST_RESULT_IDENTITY_MAX_BYTES + 1, 20_000],
-    ids=["byte-limit", "step-limit"],
-)
-def test_over_bound_result_identity_preserves_host_compatibility_hash(size: int) -> None:
+@pytest.mark.parametrize("size", [65537, 20_000], ids=["former-byte-limit", "former-step-limit"])
+def test_over_bound_result_identity_matches_independent_hash(tmp_path: Path, size: int) -> None:
     payload = b"x" * size
-    with mock.patch.object(mncs_test, "run_native_app") as native_app:
-        actual = mncs_test.result_identity_sha256(
-            payload,
-            mncs="unused",
-            cwd=ROOT,
-            environment={},
-        )
-
-    assert actual == hashlib.sha256(payload).hexdigest()
-    native_app.assert_not_called()
+    with mncs_test.ArtifactStore(
+        tmp_path / "artifacts", mncs=str(MNCS), cwd=tmp_path, environment=_native_environment()
+    ) as store:
+        assert store.digest_payload(payload) == hashlib.sha256(payload).hexdigest()

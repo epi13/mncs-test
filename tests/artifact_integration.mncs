@@ -1,0 +1,128 @@
+mncs 0.19;
+module tests.artifact_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+
+// Known answers cover SHA-256 padding, the old stream limits and non-UTF8 stdin.
+record Vector { size: u64, digest: [byte; up_to 64] }
+record Known {
+    vectors: [Vector; up_to 32], binary: [byte; up_to 64], bulk: [byte; up_to 64],
+    nested: [byte; up_to 64], full: [byte; up_to 64]
+}
+record Digests { schema_version: [byte; up_to 64], digests: [[byte; up_to 64]; up_to 128] }
+record Bulk { schema_version: [byte; up_to 64], pages: [[byte; up_to 4096]; up_to 513] }
+record Entry { path: [byte; up_to 1024], leaf_sha256_words: [u64; 4] }
+record Tree { schema_version: [byte; up_to 64], entry_count: u64, entries: [Entry; up_to 513] }
+record TreeDigest { entry_count: u64, digest: [byte; up_to 64] }
+
+fn request(context: ApplicationContext, argv: [[byte; up_to 1024]; up_to 256],
+    input: [[byte; up_to 4096]; up_to 256]) -> (result: ProcessRequest) {
+    let limits: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: argv, argv_count: argv.len, environment: [], environment_count: 0,
+        resources: limits, stdin: [], stdin_chunks: input, stdin_chunk_count: input.len,
+        stdout_limit: 16384, stderr_limit: 4096, deadline_ms: 120000
+    };
+}
+
+fn ok(obs: ProcessCapture) -> (result: bool) {
+    return obs.has_exit_code && obs.exit_code == 0 && !obs.timed_out && !obs.stdout_truncated && !obs.stderr_truncated;
+}
+
+fn chunks(page: [byte; up_to 4096], length: u64) -> (result: [[byte; up_to 4096]; up_to 256]) {
+    let index: u64 = length / 4096;
+    let full: [[byte; up_to 4096]; 17] = [page; 17];
+    let parts: [[byte; up_to 4096]; 17] = replace(full, index, page[0..length % 4096]);
+    return parts[0..((length + 4095) / 4096)];
+}
+
+fn single(context: ApplicationContext, page: [byte; up_to 4096], item: Vector) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    if item.size > 65537 { return false; }
+    let obs: ProcessCapture = process_run(request(context, [[114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,46,106,115,111,110],
+        [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [111,117,116,112,117,116], [45,45,103,114,97,110,116,45,115,104,97,50,53,54], [105,110,112,117,116,115,61,45], [45,45,115,116,101,112,45,98,117,100,103,101,116], [49,48,48,48,48,48,48]], chunks(page, item.size)));
+    if !ok(obs) { return false; }
+    let report: Digests = structured_decode(obs.stdout, []);
+    if report.digests.len != 1 { return false; }
+    return seq.equals_byte_view(report.schema_version, [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,47,49])
+        && seq.equals_byte_view(report.digests[0], item.digest);
+}
+
+fn tree(context: ApplicationContext, entries: [Entry; up_to 513], expected: [byte; up_to 64]) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+{
+    let input: [byte; up_to 1024] = [46,109,110,99,115,47,105,100,101,110,116,105,116,121,45,116,114,101,101,45,105,110,112,117,116,46,106,115,111,110];
+    let output: [byte; up_to 1024] = [46,109,110,99,115,47,105,100,101,110,116,105,116,121,45,116,114,101,101,45,111,117,116,112,117,116,46,106,115,111,110];
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,108,105,98,114,97,114,121,45,116,114,101,101,45,105,100,101,110,116,105,116,121,45,114,101,113,117,101,115,116,47,50];
+    let saved: u64 = structured_write(input, schema, Tree { schema_version: schema, entry_count: entries.len, entries: entries });
+    if saved == 0 { return false; }
+    let obs: ProcessCapture = process_run(request(context, [[114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,108,105,98,114,97,114,121,45,116,114,101,101,45,105,100,101,110,116,105,116,121,46,106,115,111,110],
+        [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116], [45,45,115,116,101,112,45,98,117,100,103,101,116], [56,48,48,48,48,48,48], [45,45], input, output], []));
+    if entries.len == 513 {
+        if !obs.has_exit_code || obs.exit_code == 0 || obs.timed_out { return false; }
+    } else {
+        if !ok(obs) { return false; }
+    }
+    let report: TreeDigest = structured_read(output, [109,110,99,115,46,116,101,115,116,45,108,105,98,114,97,114,121,45,116,114,101,101,45,105,100,101,110,116,105,116,121,47,49]);
+    return report.entry_count == select(entries.len == 513, 512, entries.len) && seq.equals_byte_view(report.digest, expected);
+}
+
+fn row(i: u64) -> (result: Entry) {
+    let n: u64 = 511 -% i;
+    return Entry { path: [105,116,101,109,48, (48 + n / 100) as byte, (48 + n / 10 % 10) as byte,
+        (48 + n % 10) as byte,46,109,110,99,115], leaf_sha256_words: [0; 4] };
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let known: Known = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,105,101,115,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,118,101,99,116,111,114,115,47,49]);
+    if known.vectors.len != 18 { return app.failure([118,101,99,116,111,114,32,99,111,117,110,116], 1); }
+    let a: [byte; 4096] = [97; 4096];
+    iterate i over known.vectors carrying valid: bool = true {
+        next valid = single(context, a[0..4096], known.vectors[i]) && valid;
+    }
+    if !valid { return app.failure([112,97,121,108,111,97,100,32,100,105,103,101,115,116], 1); }
+    iterate j over a carrying binary: [byte; 4096] = [0; 4096] {
+        next binary = replace(binary, j, ((j * 37 + 5) % 256) as byte);
+    }
+    let x: [byte; 4096] = [120; 4096];
+    let page: [byte; up_to 4096] = x[0..4096];
+    let bulk: Bulk = Bulk { schema_version: [109,110,99,115,46,116,101,115,116,46,100,105,103,101,115,116,45,98,117,108,107,47,49], pages: [page; 513] };
+    let size: u64 = structured_write([46,109,110,99,115,47,100,105,103,101,115,116,45,108,97,114,103,101,46,106,115,111,110], bulk.schema_version, bulk);
+    if size == 0 { return app.failure([108,97,114,103,101,32,102,105,108,101], 1); }
+    let batch: ProcessCapture = process_run(request(context, [[114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,97,114,116,105,102,97,99,116,45,105,100,101,110,116,105,116,121,46,106,115,111,110],
+        [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [111,117,116,112,117,116], [45,45,103,114,97,110,116,45,115,104,97,50,53,54], [105,110,112,117,116,115,61,46,109,110,99,115,47,100,105,103,101,115,116,45,108,97,114,103,101,46,106,115,111,110], [45,45,103,114,97,110,116,45,115,104,97,50,53,54], [105,110,112,117,116,115,61,45],
+        [45,45,103,114,97,110,116,45,115,104,97,50,53,54], [105,110,112,117,116,115,61,46,109,110,99,115,47,100,105,103,101,115,116,45,108,97,114,103,101,46,106,115,111,110], [45,45,115,116,101,112,45,98,117,100,103,101,116], [49,48,48,48,48,48,48]], chunks(binary[0..4096], 65537)));
+    if !ok(batch) { return app.failure([109,105,120,101,100,32,98,97,116,99,104,32,105,110,118,111,99,97,116,105,111,110], 1); }
+    let mixed: Digests = structured_decode(batch.stdout, []);
+    if mixed.digests.len != 3 { return app.failure([98,97,116,99,104,32,115,105,122,101], 1); }
+    if !seq.equals_byte_view(mixed.digests[0], known.bulk) || !seq.equals_byte_view(mixed.digests[1], known.binary)
+        || !seq.equals_byte_view(mixed.digests[2], known.bulk) { return app.failure([109,105,120,101,100,32,98,97,116,99,104,32,100,105,103,101,115,116], 1); }
+    let file: Entry = Entry { path: [122,46,109,110,99,115], leaf_sha256_words: [0; 4] };
+    let nested: Entry = Entry { ..file, path: [97,47,105,110,115,105,100,101,45,230,157,177,228,186,172,46,109,110,99,115] };
+    if !tree(context, [], known.vectors[0].digest) || !tree(context, [nested, file], known.nested) {
+        return app.failure([101,109,112,116,121,32,111,114,32,110,101,115,116,101,100,32,116,114,101,101], 1);
+    }
+    iterate k up_to 512 carrying rows: [Entry; 513] = [file; 513] {
+        next rows = replace(rows, k, row(k));
+    }
+    if !tree(context, rows[0..512], known.full) || !tree(context, rows[0..513], known.full) {
+        return app.failure([116,114,101,101,32,98,111,117,110,100], 1);
+    }
+    return app.success([97,114,116,105,102,97,99,116,32,105,100,101,110,116,105,116,105,101,115,32,112,97,115,115,101,100]);
+}

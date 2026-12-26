@@ -51,6 +51,7 @@ from mncs_test_native import (
     run_process_transport_adjudication,
     run_runner_policy,
     run_test_inventory_filter,
+    toolchain_cache_dir,
 )
 
 RESULT_SCHEMA = "mncs.test-result/1"
@@ -145,29 +146,11 @@ COMPILE_DIAGNOSTIC_VERDICT_STEP_BUDGET = 8_000_000
 COMPILE_DIAGNOSTIC_VERDICT_MAX_EXPECTED_CODES = 16
 TEST_RESULT_SUMMARY_REQUEST_SCHEMA = "mncs.test.summary-rows/1"
 TEST_RESULT_SUMMARY_RESULT_SCHEMA = "mncs.test-result-summary/1"
-TEST_RESULT_IDENTITY_REQUEST_SCHEMA = "mncs.test-result-identity-request/1"
-TEST_RESULT_IDENTITY_RESULT_SCHEMA = "mncs.test-result-identity/1"
-TEST_RESULT_IDENTITY_STREAM_REQUEST_SCHEMA = "mncs.test-result-identity-stream-request/1"
-TEST_RESULT_IDENTITY_STREAM_RESULT_SCHEMA = "mncs.test-result-identity-stream/1"
 LIBRARY_TREE_IDENTITY_REQUEST_SCHEMA = "mncs.test-library-tree-identity-request/2"
 LIBRARY_TREE_IDENTITY_RESULT_SCHEMA = "mncs.test-library-tree-identity/1"
-LIBRARY_TREE_IDENTITY_MAX_ENTRIES = 192
+LIBRARY_TREE_IDENTITY_MAX_ENTRIES = 512
 LIBRARY_TREE_IDENTITY_MAX_PATH_BYTES = 1024
-LIBRARY_TREE_IDENTITY_MAX_REQUEST_BYTES = 65_536
-LIBRARY_TREE_IDENTITY_MAX_NATIVE_LEAF_TOTAL_BYTES = 1024 * 1024
-TEST_RESULT_IDENTITY_MAX_BYTES = 65536
-TEST_RESULT_IDENTITY_MAX_PAYLOADS = 16
-TEST_RESULT_IDENTITY_MAX_CHUNKS = 64
-TEST_RESULT_IDENTITY_MAX_STEP_BUDGET = 8_000_000
-TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES = 14 * 1024
-TEST_RESULT_IDENTITY_STREAM_CHUNKS_PER_REQUEST = 14
-TEST_RESULT_IDENTITY_NATIVE_STREAM_MAX_BYTES = 65_536
-TEST_RESULT_IDENTITY_EMBED_STREAM_MAX_BYTES = 2 * 1024 * 1024
-TEST_RESULT_IDENTITY_EMBED_FILE_MAX_BYTES = 2 * 1024 * 1024
-TEST_PROVENANCE_FILE_ADAPTER_MAX_BYTES = TEST_RESULT_IDENTITY_EMBED_FILE_MAX_BYTES
-# The first few artifact hashes measure the native-app compatibility path
-# without paying the one-time backend compile and retained-session open cost.
-TEST_RESULT_IDENTITY_EMBED_SESSION_AFTER_ARTIFACTS = 3
+DIGEST_BATCH_SIZE = 128
 TEST_LINEAGE_IDENTITY_REQUEST_SCHEMA = "mncs.test.lineage-input/1"
 TEST_LINEAGE_IDENTITY_RESULT_SCHEMA = "mncs.test.lineage-identity/1"
 TEST_RUN_IDENTITY_REQUEST_SCHEMA = "mncs.test.run-input/1"
@@ -1700,7 +1683,7 @@ def library_tree_identity_sha256(
     """Hash bounded path/leaf records through the native Test sorter and fold."""
     if len(entries) > LIBRARY_TREE_IDENTITY_MAX_ENTRIES:
         raise NativeInputBoundError(
-            "library tree exceeds the 192-entry native identity bound",
+            "library tree exceeds the 512-entry native identity bound",
             reason="library_tree_entry_count",
         )
     wire_entries: list[dict[str, list[int]]] = []
@@ -1716,7 +1699,7 @@ def library_tree_identity_sha256(
         digest_bytes = bytes.fromhex(leaf_digest)
         wire_entries.append(
             {
-                "path": list(path_bytes),
+                "path": relative,
                 "leaf_sha256_words": [
                     int.from_bytes(digest_bytes[offset : offset + 8], "little")
                     for offset in range(0, len(digest_bytes), 8)
@@ -1729,11 +1712,6 @@ def library_tree_identity_sha256(
         "entry_count": len(wire_entries),
         "entries": wire_entries,
     }
-    if len(json.dumps(request).encode("utf-8")) > LIBRARY_TREE_IDENTITY_MAX_REQUEST_BYTES:
-        raise NativeInputBoundError(
-            "library tree identity request exceeds its 65,536-byte native bound",
-            reason="library_tree_request_bytes",
-        )
     result = run_native_app(
         "test-library-tree-identity.json",
         request,
@@ -1742,7 +1720,7 @@ def library_tree_identity_sha256(
         mncs=mncs,
         cwd=cwd,
         environment=environment,
-        step_budget=TEST_RESULT_IDENTITY_MAX_STEP_BUDGET,
+        step_budget=8_000_000,
     )
     digest = result.get("digest")
     if (
@@ -1754,54 +1732,50 @@ def library_tree_identity_sha256(
     return digest
 
 
-def _library_tree_native_leaf_fallback_reason(
-    entries: list[tuple[Path, str]],
+def _artifact_digests(
+    paths: list[Path],
     *,
-    artifacts: ArtifactStore | None,
-) -> str | None:
-    """Return why bounded leaf hashing cannot use the existing MNCS adapter."""
-    if len(entries) > LIBRARY_TREE_IDENTITY_MAX_ENTRIES:
-        return "library_tree_entry_count"
-    if artifacts is None or artifacts.mncs is None:
-        return "native_context_unavailable"
-    if artifacts.cwd is None or artifacts.environment is None or artifacts._closed:
-        return "native_context_unavailable"
-
-    encoded_paths: list[list[int]] = []
-    total_bytes = 0
-    for path, relative in entries:
-        path_bytes = relative.encode("utf-8")
-        if not path_bytes or len(path_bytes) > LIBRARY_TREE_IDENTITY_MAX_PATH_BYTES:
-            return "library_tree_path_length"
+    mncs: str | None,
+    cwd: Path | None,
+    environment: dict[str, str] | None,
+    payload: bytes | None = None,
+) -> list[str]:
+    """Transport file grants or binary stdin to the native digest reader."""
+    env = environment if environment is not None else dict(os.environ)
+    binary = mncs or env.get("MNCS_BINARY") or env.get("MNCS") or "mncs"
+    descriptor = Path(__file__).resolve().parents[1] / "native-applications/test-artifact-identity.json"
+    command = [binary, "run-app", str(descriptor), "--grant-structured", "output",
+               "--step-budget", "1000000"]
+    if "MNCS_NATIVE_APPLICATION_CACHE_DIR" not in env:
+        cache = toolchain_cache_dir(binary)
+        command.extend(("--cache-dir", str(cache)))
+        env = {**env, "MNCS_NATIVE_APPLICATION_CACHE_STORAGE_ROOT": str(cache.parent)}
+    sources = [str(path.absolute()) for path in paths]
+    if payload is not None:
+        sources.append("-")
+    result: list[str] = []
+    for start in range(0, len(sources), DIGEST_BATCH_SIZE):
+        batch = sources[start:start + DIGEST_BATCH_SIZE]
+        grants = [arg for name in batch for arg in ("--grant-sha256", f"inputs={name}")]
         try:
-            total_bytes += path.stat().st_size
-        except OSError:
-            return "library_leaf_size_unavailable"
-        encoded_paths.append(list(path_bytes))
-    if total_bytes > LIBRARY_TREE_IDENTITY_MAX_NATIVE_LEAF_TOTAL_BYTES:
-        return "library_tree_native_leaf_byte_bound"
-
-    # Each packed u64 is at most 20 decimal digits, so this request is an
-    # upper bound on the eventual JSON wire size before reading any leaf.
-    request = {
-        "schema_version": LIBRARY_TREE_IDENTITY_REQUEST_SCHEMA,
-        "entry_count": len(entries),
-        "entries": [
-            {"path": path_bytes, "leaf_sha256_words": [2**64 - 1] * 4}
-            for path_bytes in encoded_paths
-        ],
-    }
-    if len(json.dumps(request).encode("utf-8")) > LIBRARY_TREE_IDENTITY_MAX_REQUEST_BYTES:
-        return "library_tree_request_bytes"
-    return None
-
-
-def _library_tree_walk_order_key(relative: str) -> tuple[tuple[int, str], ...]:
-    """Match sorted os.walk order: files before each directory subtree."""
-    components = relative.split("/")
-    return tuple((1, component) for component in components[:-1]) + (
-        (0, components[-1]),
-    )
+            response = subprocess.run(
+                [*command, *grants], cwd=cwd, env=env, capture_output=True,
+                input=payload if "-" in batch else b"", timeout=120,
+            )
+            if response.returncode:
+                raise AdapterError(response.stderr[:1024].decode("utf-8", "replace"))
+            report = json.loads(response.stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            raise AdapterError(f"artifact identity failed: {error}") from error
+        if not isinstance(report, dict) or report.get("schema_version") != "mncs.test.artifact-identity/1":
+            raise AdapterError("invalid artifact identity schema")
+        digests = report.get("digests")
+        if not isinstance(digests, list) or len(digests) != len(batch) or any(
+            not isinstance(digest, str) or not SHA256_HEX.fullmatch(digest) for digest in digests
+        ):
+            raise AdapterError("invalid artifact digest batch")
+        result.extend(digests)
+    return result
 
 
 def _hash_tree_with_method(
@@ -1812,124 +1786,49 @@ def _hash_tree_with_method(
     environment: dict[str, str] | None = None,
     artifacts: ArtifactStore | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Return the tree digest and report whether MNCS or the host computed it.
-
-    Filesystem enumeration and leaf reads stay in the adapter. For bounded
-    directories, MNCS orders the path/leaf rows and owns the canonical
-    `path NUL leaf-digest LF` fold. The historical host hash remains an
-    explicit fallback for unsupported bounds and unavailable native execution.
-    """
+    """Enumerate paths and submit their ordered digest slots to the MNCS fold."""
+    if artifacts is not None and artifacts._closed:
+        raise AdapterError("artifact store is closed")
+    env = environment if environment is not None else native_application_environment(Path(__file__).resolve().parents[1])
+    binary = mncs or env.get("MNCS_BINARY") or env.get("MNCS") or "mncs"
+    context = dict(mncs=binary, cwd=cwd or Path.cwd(), environment=env)
     if path.is_file():
-        return sha256_file(path), {
-            "algorithm": "sha256-file/1",
-            "implementation": "host",
+        return _artifact_digests([path], **context)[0], {
+            "algorithm": "sha256-file/1", "implementation": "mncs-application",
         }
     if not path.is_dir():
-        return sha256_bytes(f"missing:{path}".encode()), {
-            "algorithm": "sha256-missing-path/1",
-            "implementation": "host",
+        return _artifact_digests([], payload=f"missing:{path}".encode(), **context)[0], {
+            "algorithm": "sha256-missing-path/1", "implementation": "mncs-application",
         }
-    file_entries: list[tuple[Path, str]] = []
-    for root, directories, names in os.walk(path, followlinks=False):
-        root_path = Path(root)
-        for name in names:
-            item = root_path / name
-            relative = item.relative_to(path).as_posix()
-            file_entries.append((item, relative))
 
-    entries: list[tuple[str, str]] = []
-    leaf_fallback = _library_tree_native_leaf_fallback_reason(
-        file_entries,
-        artifacts=artifacts,
-    )
-    leaf_hashing: dict[str, Any] = {
-        "algorithm": "sha256-file/1",
-        "native_implementation": "mncs.test.result_identity_v1",
-        "native_entries": 0,
-        "native_bytes": 0,
-        "native_transport_counts": {},
-        "host_entries": 0,
-        "host_bytes": 0,
-        "host_fallback_reasons": {},
-    }
-    for item, relative in file_entries:
-        try:
-            if leaf_fallback is None and artifacts is not None:
-                item_hash, leaf_method = artifacts.digest_file_with_method(item)
-            else:
-                item_hash = sha256_file(item)
-                leaf_method = {
-                    "implementation": "host",
-                    "fallback_reason": leaf_fallback or "native_context_unavailable",
-                }
-            item_size = item.stat().st_size
-        except OSError:
-            item_hash = sha256_bytes(f"unreadable:{relative}".encode())
-            item_size = 0
-            leaf_method = {
-                "implementation": "host",
-                "fallback_reason": "library_leaf_unreadable",
-            }
-        entries.append((relative, item_hash))
-        if leaf_method.get("implementation") in {"mncs-application", "mncs-embed"}:
-            leaf_hashing["native_entries"] += 1
-            leaf_hashing["native_bytes"] += item_size
-            transport = leaf_method["implementation"]
-            transports = leaf_hashing["native_transport_counts"]
-            transports[transport] = transports.get(transport, 0) + 1
-        else:
-            leaf_hashing["host_entries"] += 1
-            leaf_hashing["host_bytes"] += item_size
-            reason = leaf_method.get("fallback_reason", "host_compatibility")
-            fallbacks = leaf_hashing["host_fallback_reasons"]
-            fallbacks[reason] = fallbacks.get(reason, 0) + 1
+    def refuse_unreadable(error: OSError) -> None:
+        raise AdapterError(f"library traversal failed: {error}") from error
 
-    if mncs is not None and cwd is not None and environment is not None:
-        try:
-            digest = library_tree_identity_sha256(
-                entries,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-            )
-            return digest, {
-                "algorithm": "sha256-library-tree-records/1",
-                "implementation": "mncs.test.library_tree_identity_v1",
-                "entries": len(entries),
-                "leaf_hashing": leaf_hashing,
-            }
-        except NativeInputBoundError as error:
-            fallback_reason = error.reason
-            fallback_detail = str(error)
-        except NativeBudgetExhaustedError as error:
-            fallback_reason = "native_budget_exhausted"
-            fallback_detail = str(error)
-        except NativeTransportError as error:
-            fallback_reason = "native_transport_failure"
-            fallback_detail = str(error)
-        except AdapterError as error:
-            fallback_reason = "native_result_invalid"
-            fallback_detail = str(error)
-    else:
-        fallback_reason = "native_context_unavailable"
-        fallback_detail = None
-
-    entries.sort(key=lambda item: _library_tree_walk_order_key(item[0]))
-    material = "".join(f"{name}\0{digest}\n" for name, digest in entries).encode()
-    hashing: dict[str, Any] = {
+    files = [
+        Path(root) / name
+        for root, _, names in os.walk(path, followlinks=False, onerror=refuse_unreadable)
+        for name in names
+    ]
+    if len(files) > LIBRARY_TREE_IDENTITY_MAX_ENTRIES:
+        raise NativeInputBoundError("library tree exceeds 512 entries", reason="library_tree_entry_count")
+    digests = _artifact_digests(files, **context)
+    entries = [(item.relative_to(path).as_posix(), digest) for item, digest in zip(files, digests, strict=True)]
+    return library_tree_identity_sha256(entries, **context), {
         "algorithm": "sha256-library-tree-records/1",
-        "implementation": "host",
-        "entries": len(entries),
-        "fallback_reason": fallback_reason,
-        "leaf_hashing": leaf_hashing,
+        "implementation": "mncs.test.library_tree_identity_v1",
+        "entries": len(files),
+        "leaf_hashing": {
+            "algorithm": "sha256-file/1",
+            "native_implementation": "mncs.test.artifact_identity",
+            "native_entries": len(files),
+            "native_bytes": sum(item.stat().st_size for item in files),
+            "native_transport_counts": {"mncs-application": len(files)} if files else {},
+            "host_entries": 0, "host_bytes": 0, "host_fallback_reasons": {},
+        },
     }
-    if fallback_detail:
-        hashing["fallback_detail"] = fallback_detail[:512]
-    return sha256_bytes(material), hashing
 
 
 def hash_tree(path: Path) -> str:
-    """Compatibility helper preserving the existing directory identity."""
     return _hash_tree_with_method(path)[0]
 
 
@@ -2834,319 +2733,6 @@ def native_result_summary(
     return {field: int(value) for field, value in summary.items()}
 
 
-def result_identity_sha256(
-    payload: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> str:
-    """Hash one identity payload through the bounded MNCS SHA-256 app."""
-    return result_identity_sha256_many(
-        [payload], mncs=mncs, cwd=cwd, environment=environment
-    )[0]
-
-
-def result_identity_sha256_batch(
-    payloads: list[bytes],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> list[str]:
-    """Hash a bounded set of payloads through the MNCS result-identity app."""
-    if not isinstance(payloads, list) or len(payloads) > TEST_RESULT_IDENTITY_MAX_PAYLOADS:
-        raise NativeInputBoundError(
-            "result identity batch exceeds its 16-payload native bound",
-            reason="result_identity_payload_count",
-        )
-    if any(not isinstance(payload, bytes) for payload in payloads):
-        raise AdapterError("Test result identity payloads must be bytes")
-    total_bytes = sum(len(payload) for payload in payloads)
-    if total_bytes > TEST_RESULT_IDENTITY_MAX_BYTES:
-        raise NativeInputBoundError(
-            "result identity batch exceeds its 65,536-byte native bound",
-            reason="result_identity_payload_bytes",
-        )
-
-    chunks: list[list[int]] = []
-    slices: list[dict[str, int]] = []
-    for payload in payloads:
-        first_chunk = len(chunks)
-        for offset in range(0, len(payload), 1024):
-            chunks.append(list(payload[offset:offset + 1024]))
-        slices.append({
-            "first_chunk": first_chunk,
-            "chunk_count": len(chunks) - first_chunk,
-        })
-    if len(chunks) > TEST_RESULT_IDENTITY_MAX_CHUNKS:
-        raise NativeInputBoundError(
-            "result identity batch exceeds its 64-chunk native bound",
-            reason="result_identity_chunk_count",
-        )
-
-    request = {
-        "schema_version": TEST_RESULT_IDENTITY_REQUEST_SCHEMA,
-        "payload_count": len(payloads),
-        "chunk_count": len(chunks),
-        "payloads": slices,
-        "chunks": chunks,
-    }
-    step_budget = result_identity_step_budget(payloads)
-    if step_budget > TEST_RESULT_IDENTITY_MAX_STEP_BUDGET:
-        raise NativeInputBoundError(
-            "result identity batch exceeds the 8,000,000-step native bound",
-            reason="result_identity_step_budget",
-        )
-    try:
-        result = run_native_app(
-            "test-result-identity.json",
-            request,
-            request_schema=TEST_RESULT_IDENTITY_REQUEST_SCHEMA,
-            result_schema=TEST_RESULT_IDENTITY_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            step_budget=step_budget,
-        )
-    except NativeTransportError as error:
-        raise AdapterError(f"native Test result identity failed: {error}") from error
-
-    digests = result.get("digests")
-    if (
-        result.get("payload_count") != len(payloads)
-        or not isinstance(digests, list)
-        or len(digests) != len(payloads)
-    ):
-        raise AdapterError("MNCS result-identity app returned malformed digest records")
-    output: list[str] = []
-    for item in digests:
-        if not isinstance(item, dict):
-            raise AdapterError("MNCS result-identity app returned a malformed digest record")
-        digest = item.get("digest")
-        if not isinstance(digest, str) or not SHA256_HEX.fullmatch(digest):
-            raise AdapterError("MNCS result-identity app returned a malformed digest")
-        output.append(digest)
-    return output
-
-
-def _bounded_result_identity_stream_chunks(chunks: Iterable[bytes]) -> Iterable[bytes]:
-    """Coalesce source reads into fixed, SHA-block-aligned MNCS windows."""
-    pending = bytearray()
-    for chunk in chunks:
-        if not isinstance(chunk, bytes):
-            raise AdapterError("Test artifact hash stream must yield byte chunks")
-        offset = 0
-        while offset < len(chunk):
-            take = min(
-                TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES - len(pending),
-                len(chunk) - offset,
-            )
-            pending.extend(chunk[offset : offset + take])
-            offset += take
-            if len(pending) == TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES:
-                yield bytes(pending)
-                pending.clear()
-    if pending:
-        yield bytes(pending)
-
-
-def _result_identity_stream_state(
-    result: dict[str, Any], *, expected_total: int, finalized: bool
-) -> tuple[dict[str, Any] | None, str | None]:
-    if (
-        result.get("schema_version") != TEST_RESULT_IDENTITY_STREAM_RESULT_SCHEMA
-        or type(result.get("finalized")) is not bool
-        or result["finalized"] is not finalized
-    ):
-        raise AdapterError("MNCS result-identity stream returned malformed metadata")
-
-    raw_state = result.get("state")
-    if not isinstance(raw_state, dict):
-        raise AdapterError("MNCS result-identity stream returned a malformed SHA-256 state")
-    h = raw_state.get("h")
-    total = raw_state.get("total")
-    buffered = raw_state.get("buffered")
-    buf = raw_state.get("buf")
-    if (
-        not isinstance(h, list)
-        or len(h) != 8
-        or any(
-            not isinstance(word, int)
-            or isinstance(word, bool)
-            or not 0 <= word <= 0xFFFFFFFF
-            for word in h
-        )
-        or not isinstance(total, int)
-        or isinstance(total, bool)
-        or total != expected_total
-        or not isinstance(buffered, int)
-        or isinstance(buffered, bool)
-        or not 0 <= buffered < 64
-        or buffered != expected_total % 64
-    ):
-        raise AdapterError("MNCS result-identity stream returned an inconsistent SHA-256 state")
-
-    if isinstance(buf, str):
-        valid_buffer_shape = len(buf) == 64
-        empty_buffer = buf == "\x00" * 64
-    elif isinstance(buf, list):
-        valid_buffer_shape = len(buf) == 64 and all(
-            isinstance(byte, int)
-            and not isinstance(byte, bool)
-            and 0 <= byte <= 255
-            for byte in buf
-        )
-        empty_buffer = valid_buffer_shape and not any(buf)
-    else:
-        valid_buffer_shape = False
-        empty_buffer = False
-    if not valid_buffer_shape or (not finalized and (buffered != 0 or not empty_buffer)):
-        raise AdapterError("MNCS result-identity stream returned malformed buffered bytes")
-
-    digest = result.get("digest")
-    if finalized:
-        if not isinstance(digest, str) or not SHA256_HEX.fullmatch(digest):
-            raise AdapterError("MNCS result-identity stream returned a malformed digest")
-        return None, digest
-    if not isinstance(digest, str) or digest != "0" * 64:
-        raise AdapterError("MNCS result-identity stream returned a digest before finalization")
-    return {
-        "h": h,
-        "total": total,
-        "buf": [0] * 64,
-        "buffered": buffered,
-    }, None
-
-
-def _native_result_identity_stream_digest(
-    chunks: Iterable[bytes],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> str:
-    """Hash a bounded artifact as MNCS-owned SHA-256 state windows."""
-    source = iter(_bounded_result_identity_stream_chunks(chunks))
-    try:
-        current = next(source)
-    except StopIteration:
-        current = b""
-
-    total = 0
-    hash_state: dict[str, Any] | None = None
-    while True:
-        try:
-            following = next(source)
-            finalized = False
-        except StopIteration:
-            following = None
-            finalized = True
-
-        request = {
-            "schema_version": TEST_RESULT_IDENTITY_STREAM_REQUEST_SCHEMA,
-            "has_state": hash_state is not None,
-            "state": hash_state or {
-                "h": [0] * 8,
-                "total": 0,
-                "buf": [0] * 64,
-                "buffered": 0,
-            },
-            "chunks": [
-                list(current[offset : offset + 1024])
-                for offset in range(0, len(current), 1024)
-            ],
-            "finalize": finalized,
-        }
-        if len(request["chunks"]) > TEST_RESULT_IDENTITY_STREAM_CHUNKS_PER_REQUEST:
-            raise AdapterError("Test artifact hash stream exceeded its bounded MNCS window")
-        step_budget = result_identity_step_budget([current])
-        if step_budget > TEST_RESULT_IDENTITY_MAX_STEP_BUDGET:
-            raise AdapterError("Test artifact hash stream exceeded the MNCS step budget")
-        try:
-            result = run_native_app(
-                "test-result-identity-stream.json",
-                request,
-                request_schema=TEST_RESULT_IDENTITY_STREAM_REQUEST_SCHEMA,
-                result_schema=TEST_RESULT_IDENTITY_STREAM_RESULT_SCHEMA,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-                step_budget=step_budget,
-            )
-        except NativeTransportError as error:
-            raise AdapterError(f"native Test artifact hash stream failed: {error}") from error
-
-        total += len(current)
-        hash_state, digest = _result_identity_stream_state(
-            result, expected_total=total, finalized=finalized
-        )
-        if finalized:
-            if digest is None:
-                raise AdapterError("MNCS result-identity stream did not finalize its digest")
-            return digest
-        if hash_state is None or following is None:
-            raise AdapterError("MNCS result-identity stream returned no continuation state")
-        current = following
-
-
-def result_identity_sha256_many(
-    payloads: list[bytes],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> list[str]:
-    """Hash an ordered payload list in bounded MNCS batches.
-
-    The shared Test application accepts at most 16 payloads, 64 chunks, 65,536
-    bytes, and 8,000,000 estimated steps per call. This adapter batches larger
-    lists without changing their order. A single payload that exceeds those
-    bounds retains the compatibility hash path.
-    """
-    if not isinstance(payloads, list):
-        raise AdapterError("Test result identity payloads must be a list")
-    if any(not isinstance(payload, bytes) for payload in payloads):
-        raise AdapterError("Test result identity payloads must be bytes")
-
-    digests: list[str] = []
-    batch: list[bytes] = []
-    for payload in payloads:
-        payload_chunks = (len(payload) + 1023) // 1024
-        if (
-            len(payload) > TEST_RESULT_IDENTITY_MAX_BYTES
-            or payload_chunks > TEST_RESULT_IDENTITY_MAX_CHUNKS
-            or result_identity_step_budget([payload]) > TEST_RESULT_IDENTITY_MAX_STEP_BUDGET
-        ):
-            if batch:
-                digests.extend(result_identity_sha256_batch(
-                    batch, mncs=mncs, cwd=cwd, environment=environment
-                ))
-                batch = []
-            digests.append(sha256_bytes(payload))
-            continue
-
-        candidate = [*batch, payload]
-        if batch and (
-            len(candidate) > TEST_RESULT_IDENTITY_MAX_PAYLOADS
-            or sum(len(item) for item in candidate) > TEST_RESULT_IDENTITY_MAX_BYTES
-            or sum((len(item) + 1023) // 1024 for item in candidate)
-            > TEST_RESULT_IDENTITY_MAX_CHUNKS
-            or result_identity_step_budget(candidate) > TEST_RESULT_IDENTITY_MAX_STEP_BUDGET
-        ):
-            digests.extend(result_identity_sha256_batch(
-                batch, mncs=mncs, cwd=cwd, environment=environment
-            ))
-            candidate = [payload]
-        batch = candidate
-
-    if batch:
-        digests.extend(result_identity_sha256_batch(
-            batch, mncs=mncs, cwd=cwd, environment=environment
-        ))
-    return digests
-
-
 def build_run_identity_sha256(
     *,
     provenance: dict[str, Any],
@@ -3248,11 +2834,6 @@ def lineage_identity_sha256_many(
         batch = [dict(zip(fields, row, strict=True)) for row in rows[start:start + 256]]
         output.extend(_lineage_batch(batch, mncs=mncs, cwd=cwd, environment=environment))
     return output
-
-
-def result_identity_step_budget(payloads: list[bytes]) -> int:
-    blocks = sum((len(payload) + 63) // 64 + 2 for payload in payloads)
-    return max(2_097_152, 100_000 + blocks * 32_768)
 
 
 def external_verdict(variant: str) -> str:
@@ -4215,16 +3796,9 @@ class ArtifactStore:
         self.mncs = mncs
         self.cwd = cwd.resolve() if cwd is not None else None
         self.environment = environment
-        self._native_hash_operations = 0
-        self._identity_hasher_attempted = False
-        self._identity_hasher: ResultIdentityEmbedHasher | None = None
-        self._identity_hasher_failure: str | None = None
         self._closed = False
 
     def close(self) -> None:
-        """Release a retained MNCS hash session owned by this artifact store."""
-        if self._identity_hasher is not None:
-            self._identity_hasher.close()
         self._closed = True
 
     def __enter__(self) -> "ArtifactStore":
@@ -4233,190 +3807,21 @@ class ArtifactStore:
     def __exit__(self, _type: Any, _value: Any, _traceback: Any) -> None:
         self.close()
 
-    def _start_identity_hasher(self) -> ResultIdentityEmbedHasher | None:
-        if self._identity_hasher_attempted:
-            return self._identity_hasher
-        self._identity_hasher_attempted = True
-        if self.mncs is None or self.cwd is None or self.environment is None:
-            return None
-        try:
-            self._identity_hasher = ResultIdentityEmbedHasher(
-                mncs=self.mncs,
-                cwd=self.cwd,
-                environment=self.environment,
-            )
-        except AdapterError as error:
-            # The retained path is an optimization. Keep the established
-            # native-app transport available if this toolchain cannot admit
-            # the compiled backend artifact.
-            self._identity_hasher_failure = str(error)
-        return self._identity_hasher
-
-    def _digest_bounded_payload(self, payload: bytes) -> str:
+    def _digests(self, paths: list[Path], payload: bytes | None = None) -> list[str]:
         if self._closed:
             raise AdapterError("artifact store is closed")
-        if self._native_hash_operations >= TEST_RESULT_IDENTITY_EMBED_SESSION_AFTER_ARTIFACTS:
-            hasher = self._start_identity_hasher()
-            if hasher is not None:
-                try:
-                    return hasher.digest(payload)
-                except AdapterError as error:
-                    self._identity_hasher_failure = str(error)
-                    hasher.close()
-                    self._identity_hasher = None
-
-        self._native_hash_operations += 1
-        if self.mncs is None or self.cwd is None or self.environment is None:
-            raise AdapterError("native artifact hashing context is incomplete")
-        if (
-            len(payload) <= TEST_RESULT_IDENTITY_MAX_BYTES
-            and result_identity_step_budget([payload])
-            <= TEST_RESULT_IDENTITY_MAX_STEP_BUDGET
-        ):
-            return result_identity_sha256(
-                payload,
-                mncs=self.mncs,
-                cwd=self.cwd,
-                environment=self.environment,
-            )
-        return _native_result_identity_stream_digest(
-            [payload],
-            mncs=self.mncs,
-            cwd=self.cwd,
-            environment=self.environment,
+        return _artifact_digests(
+            paths, payload=payload, mncs=self.mncs, cwd=self.cwd, environment=self.environment
         )
 
-    def _retained_identity_hasher(self) -> ResultIdentityEmbedHasher | None:
-        if self._native_hash_operations < TEST_RESULT_IDENTITY_EMBED_SESSION_AFTER_ARTIFACTS:
-            return None
-        return self._start_identity_hasher()
-
-    def _digest_retained_payload(
-        self,
-        payload: bytes,
-        *,
-        fallback: Callable[[], str],
-    ) -> str:
-        hasher = self._retained_identity_hasher()
-        if hasher is None:
-            return fallback()
-        try:
-            return hasher.digest(payload)
-        except AdapterError as error:
-            self._identity_hasher_failure = str(error)
-            hasher.close()
-            self._identity_hasher = None
-            return fallback()
-
-    def _digest_retained_file(self, path: Path) -> str:
-        hasher = self._retained_identity_hasher()
-        if hasher is None:
-            return sha256_file(path)
-        try:
-            with path.open("rb") as handle:
-                return hasher.digest_chunks(
-                    iter(
-                        lambda: handle.read(TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES),
-                        b"",
-                    ),
-                    max_bytes=TEST_RESULT_IDENTITY_EMBED_FILE_MAX_BYTES,
-                )
-        except (
-            AdapterError,
-            NativeTransportError,
-            NativeBudgetExhaustedError,
-            OSError,
-        ) as error:
-            self._identity_hasher_failure = str(error)
-            hasher.close()
-            self._identity_hasher = None
-            return sha256_file(path)
-
     def digest_payload(self, payload: bytes) -> str:
-        """Use MNCS sessions for bounded artifacts after repeated app invocations."""
-        if self._closed:
-            raise AdapterError("artifact store is closed")
-        if self.mncs is None:
-            return sha256_bytes(payload)
-        if self.cwd is None or self.environment is None:
-            raise AdapterError("native artifact hashing context is incomplete")
-        if len(payload) > TEST_RESULT_IDENTITY_EMBED_STREAM_MAX_BYTES:
-            return sha256_bytes(payload)
-        if len(payload) > TEST_RESULT_IDENTITY_NATIVE_STREAM_MAX_BYTES:
-            return self._digest_retained_payload(
-                payload,
-                fallback=lambda: sha256_bytes(payload),
-            )
-        return self._digest_bounded_payload(payload)
+        return self._digests([], payload)[0]
 
     def digest_file(self, path: Path) -> str:
-        """Use MNCS for bounded files and the host path for larger files."""
-        if self._closed:
-            raise AdapterError("artifact store is closed")
-        if self.mncs is None:
-            return sha256_file(path)
-        if self.cwd is None or self.environment is None:
-            raise AdapterError("native artifact hashing context is incomplete")
-        file_size = path.stat().st_size
-        if file_size > TEST_RESULT_IDENTITY_EMBED_FILE_MAX_BYTES:
-            return sha256_file(path)
-        if file_size > TEST_RESULT_IDENTITY_NATIVE_STREAM_MAX_BYTES:
-            return self._digest_retained_file(path)
-        with path.open("rb") as handle:
-            payload = handle.read(TEST_RESULT_IDENTITY_NATIVE_STREAM_MAX_BYTES + 1)
-        if len(payload) > TEST_RESULT_IDENTITY_NATIVE_STREAM_MAX_BYTES:
-            return self._digest_retained_file(path)
-        return self._digest_bounded_payload(payload)
+        return self._digests([path])[0]
 
     def digest_file_with_method(self, path: Path) -> tuple[str, dict[str, str]]:
-        """Hash one file and report the native adapter or explicit host fallback."""
-        if self._closed:
-            raise AdapterError("artifact store is closed")
-        if self.mncs is None:
-            return sha256_file(path), {
-                "implementation": "host",
-                "fallback_reason": "native_context_unavailable",
-            }
-        if self.cwd is None or self.environment is None:
-            raise AdapterError("native artifact hashing context is incomplete")
-        file_size = path.stat().st_size
-        if file_size > TEST_RESULT_IDENTITY_EMBED_FILE_MAX_BYTES:
-            return sha256_file(path), {
-                "implementation": "host",
-                "fallback_reason": "artifact_file_over_native_bound",
-            }
-
-        operations_before = self._native_hash_operations
-        try:
-            digest = self.digest_file(path)
-        except (AdapterError, NativeTransportError, NativeBudgetExhaustedError) as error:
-            return sha256_file(path), {
-                "implementation": "host",
-                "fallback_reason": "native_hash_failure",
-                "fallback_detail": str(error)[:512],
-            }
-
-        if self._identity_hasher is not None:
-            return digest, {"implementation": "mncs-embed"}
-        if self._native_hash_operations > operations_before:
-            return digest, {"implementation": "mncs-application"}
-
-        if file_size > TEST_RESULT_IDENTITY_NATIVE_STREAM_MAX_BYTES:
-            if operations_before < TEST_RESULT_IDENTITY_EMBED_SESSION_AFTER_ARTIFACTS:
-                reason = "native_embed_session_not_warm"
-            else:
-                reason = "native_embed_session_unavailable"
-            detail = self._identity_hasher_failure
-        else:
-            reason = "native_hash_not_used"
-            detail = self._identity_hasher_failure
-        result: dict[str, str] = {
-            "implementation": "host",
-            "fallback_reason": reason,
-        }
-        if detail:
-            result["fallback_detail"] = detail[:512]
-        return digest, result
+        return self.digest_file(path), {"implementation": "mncs-application"}
 
     def write(self, relative: str, payload: bytes, kind: str) -> str:
         digest = self.digest_payload(payload)
@@ -4707,368 +4112,8 @@ class EmbedSession:
         self.close()
 
 
-def _host_integer(value: int) -> dict[str, Any]:
-    return {"integer": {"value": int(value)}}
-
-
-def _host_byte(value: int) -> dict[str, Any]:
-    return {"byte": {"value": int(value)}}
-
-
-def _host_boolean(value: bool) -> dict[str, Any]:
-    return {"boolean": {"value": bool(value)}}
-
-
 def _host_sequence(values: list[dict[str, Any]]) -> dict[str, Any]:
     return {"sequence": {"values": values}}
-
-
-def _host_u64_execution_value(value: int) -> dict[str, Any]:
-    return {
-        "integer": {
-            "value": int(value),
-            "type": {"bits": 64, "signed": False},
-        }
-    }
-
-
-def _host_packed_identity_stream_chunks(
-    payload: bytes,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Pack bounded byte chunks into little-endian eight-byte u64 values."""
-    if len(payload) > TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES:
-        raise AdapterError("MNCS result identity stream window exceeds 14,336 bytes")
-    byte_chunks = [payload[offset : offset + 1024] for offset in range(0, len(payload), 1024)]
-    packed_chunks = [
-        _host_sequence([
-            _host_u64_execution_value(
-                int.from_bytes(chunk[offset : offset + 8], "little")
-            )
-            for offset in range(0, len(chunk), 8)
-        ])
-        for chunk in byte_chunks
-    ]
-    chunk_lengths = [
-        _host_u64_execution_value(len(chunk)) for chunk in byte_chunks
-    ]
-    return _host_sequence(packed_chunks), _host_sequence(chunk_lengths)
-
-
-def _host_record(name: str, fields: dict[str, Any]) -> dict[str, Any]:
-    record: dict[str, Any] = {"fields": fields}
-    if name:
-        record["type"] = name
-    return {"record": record}
-
-
-class ResultIdentityEmbedHasher:
-    """Reuse one admitted MNCS backend session for bounded ArtifactStore hashes."""
-
-    def __init__(
-        self,
-        *,
-        mncs: str,
-        cwd: Path,
-        environment: dict[str, str],
-    ):
-        self.mncs = mncs
-        self.cwd = cwd
-        self.environment = environment
-        self.session: EmbedSession | None = None
-        self._closed = False
-
-        libraries = [
-            candidate
-            for candidate in embed_library_candidates(mncs, None)
-            if candidate.is_file()
-        ]
-        if not libraries:
-            raise AdapterError("mncs-embed library is unavailable for a retained hash session")
-
-        source_path = Path(__file__).resolve().parents[1] / "native/mncs/test/result_identity_v1.mncs"
-        if not source_path.is_file():
-            raise AdapterError(f"MNCS result identity source is unavailable: {source_path}")
-        compile_command = [
-            mncs,
-            "compile",
-            str(source_path),
-            "--emit",
-            "backend",
-            "--target",
-            "research-bytecode",
-            "--include-tests",
-            "--output-dir",
-        ]
-        try:
-            with tempfile.TemporaryDirectory(prefix="mncs-test-identity-backend-") as directory:
-                compile_result = subprocess.run(
-                    [*compile_command, directory],
-                    cwd=str(cwd),
-                    env=environment,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=120,
-                )
-                if compile_result.returncode != 0:
-                    detail = (compile_result.stderr or compile_result.stdout).strip()
-                    raise AdapterError(
-                        "MNCS result identity backend compilation failed: "
-                        + (detail[-1200:] if detail else f"exit {compile_result.returncode}")
-                    )
-                artifact_path = Path(directory) / "backend.json"
-                try:
-                    artifact_bytes = artifact_path.read_bytes()
-                except OSError as error:
-                    raise AdapterError(
-                        f"MNCS result identity backend artifact is unavailable: {error}"
-                    ) from error
-                last_error: str | None = None
-                for library in libraries:
-                    try:
-                        self.session = EmbedSession(library, artifact_bytes)
-                        info = self.session.info()
-                        if not isinstance(info.get("artifact_identity"), str):
-                            raise AdapterError("mncs-embed omitted the compiled artifact identity")
-                        return
-                    except AdapterError as error:
-                        if self.session is not None:
-                            self.session.close()
-                            self.session = None
-                        last_error = str(error)
-                raise AdapterError(
-                    "mncs-embed could not admit the result identity backend: "
-                    + (last_error or "no compatible library candidate")
-                )
-        except subprocess.TimeoutExpired as error:
-            raise AdapterError("MNCS result identity backend compilation timed out") from error
-        except OSError as error:
-            raise AdapterError(f"MNCS result identity backend compilation failed: {error}") from error
-
-    def _returned(self, output: dict[str, Any], label: str) -> Any:
-        if output.get("status") != "returned":
-            detail = json.dumps(output, ensure_ascii=False, separators=(",", ":"))[:800]
-            raise AdapterError(f"MNCS {label} call failed: {detail}")
-        values = output.get("returned")
-        if not isinstance(values, list) or len(values) != 1:
-            raise AdapterError(f"MNCS {label} call returned a malformed value list")
-        return values[0]
-
-    def _require_valid(self, output: dict[str, Any], label: str) -> None:
-        value = self._returned(output, label)
-        if not isinstance(value, dict) or value.get("boolean", {}).get("value") is not True:
-            raise AdapterError(f"MNCS {label} rejected the bounded hash request")
-
-    def _digest_bytes(self, value: Any, label: str) -> str:
-        if not isinstance(value, dict):
-            raise AdapterError(f"MNCS {label} returned no digest record")
-        record = value.get("record")
-        raw_fields = record.get("fields") if isinstance(record, dict) else None
-        if not isinstance(raw_fields, list):
-            raise AdapterError(f"MNCS {label} returned a malformed digest record")
-        fields = {
-            pair[0]: pair[1]
-            for pair in raw_fields
-            if isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str)
-        }
-        return self._digest_value(fields.get("digest"), label)
-
-    def _digest_value(self, digest_value: Any, label: str) -> str:
-        sequence = digest_value.get("sequence") if isinstance(digest_value, dict) else None
-        raw_bytes = sequence.get("values") if isinstance(sequence, dict) else None
-        if not isinstance(raw_bytes, list) or len(raw_bytes) != 32:
-            raise AdapterError(f"MNCS {label} returned a malformed SHA-256 digest")
-        digest: list[int] = []
-        for item in raw_bytes:
-            byte_value = item.get("byte") if isinstance(item, dict) else None
-            byte = byte_value.get("value") if isinstance(byte_value, dict) else None
-            if type(byte) is not int or byte < 0 or byte > 255:
-                raise AdapterError(f"MNCS {label} returned a malformed digest byte")
-            digest.append(byte)
-        return bytes(digest).hex()
-
-    def _request_value(self, payload: bytes) -> dict[str, Any]:
-        chunks = [
-            _host_sequence([_host_byte(byte) for byte in payload[offset : offset + 1024]])
-            for offset in range(0, len(payload), 1024)
-        ]
-        return _host_record(
-            "ResultIdentityRequestV1",
-            {
-                "schema_version": _host_sequence(
-                    [_host_byte(byte) for byte in TEST_RESULT_IDENTITY_REQUEST_SCHEMA.encode()]
-                ),
-                "payload_count": _host_integer(1),
-                "chunk_count": _host_integer(len(chunks)),
-                "payloads": _host_sequence(
-                    [
-                        _host_record(
-                            "IdentityPayloadSliceV1",
-                            {
-                                "first_chunk": _host_integer(0),
-                                "chunk_count": _host_integer(len(chunks)),
-                            },
-                        )
-                    ]
-                ),
-                "chunks": _host_sequence(chunks),
-            },
-        )
-
-    def _hash_batch(self, payload: bytes) -> str:
-        if self.session is None:
-            raise AdapterError("MNCS result identity session is closed")
-        budget = result_identity_step_budget([payload])
-        request = self._request_value(payload)
-        outputs = self.session.call_batch(
-            [
-                {
-                    "module": "mncs.test.result_identity_v1",
-                    "function": "valid_request",
-                    "typed_args": [request],
-                    "step_budget": budget,
-                },
-                {
-                    "module": "mncs.test.result_identity_v1",
-                    "function": "hash_payloads",
-                    "typed_args": [request],
-                    "step_budget": budget,
-                },
-            ]
-        )
-        if len(outputs) != 2:
-            raise AdapterError("MNCS result identity batch returned the wrong result count")
-        valid, hashed = outputs
-        self._require_valid(valid, "result identity validation")
-        hashes = self._returned(hashed, "result identity")
-        if not isinstance(hashes, dict):
-            raise AdapterError("MNCS result identity returned no payload list")
-        records = hashes.get("sequence", {}).get("values")
-        if not isinstance(records, list) or len(records) != 1:
-            raise AdapterError("MNCS result identity returned the wrong payload count")
-        return self._digest_bytes(records[0], "result identity")
-
-    def _update_stream_window(
-        self,
-        state: dict[str, Any] | None,
-        window: bytes,
-        *,
-        total_before: int,
-        finalize: bool = False,
-    ) -> tuple[dict[str, Any], str | None]:
-        if self.session is None:
-            raise AdapterError("MNCS result identity session is closed")
-        chunks, chunk_lengths = _host_packed_identity_stream_chunks(window)
-        function = "update_stream_state_from_empty"
-        arguments: list[Any] = [chunks, chunk_lengths, _host_boolean(finalize)]
-        if state is not None:
-            function = "update_stream_state_continue"
-            arguments.insert(0, state)
-        budget = result_identity_step_budget([window])
-        if budget > TEST_RESULT_IDENTITY_MAX_STEP_BUDGET:
-            raise AdapterError("MNCS result identity stream window exceeds its step budget")
-        outputs = self.session.call_batch(
-            [
-                {
-                    "module": "mncs.test.result_identity_v1",
-                    "function": function,
-                    "args": arguments,
-                    "step_budget": budget,
-                },
-            ]
-        )
-        if len(outputs) != 1:
-            raise AdapterError("MNCS result identity stream returned the wrong result count")
-        update = self._returned(outputs[0], "result identity stream")
-        update_fields = record_fields(update)
-        if update_fields is None:
-            raise AdapterError("MNCS result identity stream returned no update record")
-        if boolean_value(update_fields.get("accepted")) is not True:
-            raise AdapterError("MNCS result identity stream rejected the bounded hash request")
-        if (
-            boolean_value(update_fields.get("finalized")) is not finalize
-        ):
-            raise AdapterError("MNCS result identity stream returned the wrong finalization status")
-        digest_state = update_fields.get("state")
-        total = total_before + len(window)
-        state_fields = record_fields(digest_state)
-        if state_fields is None:
-            raise AdapterError("MNCS result identity stream returned a malformed state record")
-        total_value = integer_value(state_fields.get("total"))
-        buffered_value = integer_value(state_fields.get("buffered"))
-        if total_value != total or buffered_value != total % 64:
-            raise AdapterError("MNCS result identity stream returned inconsistent SHA-256 state")
-        digest = (
-            self._digest_value(update_fields.get("digest"), "result identity stream finalization")
-            if finalize else None
-        )
-        return update, digest
-
-    def digest_chunks(
-        self,
-        source_chunks: Iterable[bytes],
-        *,
-        max_bytes: int = TEST_RESULT_IDENTITY_EMBED_STREAM_MAX_BYTES,
-    ) -> str:
-        """Hash a byte stream through MNCS with bounded, reusable session calls."""
-        if self.session is None or self._closed:
-            raise AdapterError("MNCS result identity session is closed")
-        if (
-            type(max_bytes) is not int
-            or not 0 <= max_bytes <= TEST_RESULT_IDENTITY_EMBED_FILE_MAX_BYTES
-        ):
-            raise AdapterError("MNCS result identity stream has an invalid byte bound")
-        state: dict[str, Any] | None = None
-        total = 0
-        pending = bytearray()
-        for source_chunk in source_chunks:
-            if not isinstance(source_chunk, bytes):
-                raise AdapterError("MNCS result identity stream requires byte chunks")
-            if total + len(pending) + len(source_chunk) > max_bytes:
-                raise AdapterError("MNCS retained hash session input exceeds its bounded byte limit")
-            offset = 0
-            while offset < len(source_chunk):
-                if len(pending) == TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES:
-                    state, _digest = self._update_stream_window(
-                        state, bytes(pending), total_before=total
-                    )
-                    total += len(pending)
-                    pending.clear()
-                take = min(
-                    TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES - len(pending),
-                    len(source_chunk) - offset,
-                )
-                pending.extend(source_chunk[offset : offset + take])
-                offset += take
-        _state, digest = self._update_stream_window(
-            state, bytes(pending), total_before=total, finalize=True
-        )
-        if digest is None:
-            raise AdapterError("MNCS result identity stream omitted its finalized digest")
-        return digest
-
-    def _hash_stream(self, payload: bytes) -> str:
-        return self.digest_chunks(
-            payload[offset : offset + TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES]
-            for offset in range(0, len(payload), TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES)
-        )
-
-    def digest(self, payload: bytes) -> str:
-        if self._closed:
-            raise AdapterError("MNCS result identity session is closed")
-        if len(payload) > TEST_RESULT_IDENTITY_EMBED_STREAM_MAX_BYTES:
-            raise AdapterError("payload exceeds the retained MNCS hash-session bound")
-        if (
-            len(payload) <= TEST_RESULT_IDENTITY_MAX_BYTES
-            and result_identity_step_budget([payload]) <= TEST_RESULT_IDENTITY_MAX_STEP_BUDGET
-        ):
-            return self._hash_batch(payload)
-        return self._hash_stream(payload)
-
-    def close(self) -> None:
-        if self.session is not None:
-            self.session.close()
-        self._closed = True
 
 
 def embed_library_candidates(mncs: str, requested: str | None) -> list[Path]:
@@ -6406,19 +5451,15 @@ def manifest_provenance(
     source_path = Path(manifest["source_path"])
     compiler_path = Path(mncs)
 
-    def digest_provenance_file(path: Path) -> str:
-        if path.stat().st_size > TEST_PROVENANCE_FILE_ADAPTER_MAX_BYTES:
-            return sha256_file(path)
-        with path.open("rb") as handle:
-            payload = handle.read(TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES + 1)
-        if len(payload) > TEST_RESULT_IDENTITY_STREAM_CHUNK_BYTES:
-            return artifacts.digest_file(path)
-        return artifacts.digest_payload(payload)
+    files = [Path(__file__), source_path, manifest_path]
+    if compiler_path.is_file():
+        files.append(compiler_path)
+    provenance_digests = artifacts._digests(files)
 
     compiler: dict[str, Any] = {"requested": mncs}
     if compiler_path.is_file():
         compiler["path"] = str(compiler_path.resolve())
-        compiler["sha256"] = digest_provenance_file(compiler_path)
+        compiler["sha256"] = provenance_digests[3]
         try:
             version = subprocess.run(
                 [str(compiler_path), "--version"],
@@ -6452,12 +5493,12 @@ def manifest_provenance(
             "name": "mncs-test",
             "version": RUNNER_VERSION,
             "adapter": "python-stdlib-transport-plus-mncs-embed-boundary",
-            "source_sha256": digest_provenance_file(Path(__file__)),
+            "source_sha256": provenance_digests[0],
         },
         "language_profile": manifest["profile"],
         "compiler": compiler,
-        "source": {"path": str(source_path), "sha256": digest_provenance_file(source_path)},
-        "manifest": {"path": str(manifest_path), "sha256": digest_provenance_file(manifest_path)},
+        "source": {"path": str(source_path), "sha256": provenance_digests[1]},
+        "manifest": {"path": str(manifest_path), "sha256": provenance_digests[2]},
         "libraries": libraries,
         "host": {"os": platform.system(), "release": platform.release(), "arch": platform.machine()},
         "source_bytes": len(source_text.encode("utf-8")),

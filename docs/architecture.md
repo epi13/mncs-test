@@ -639,74 +639,28 @@ assembles the fields in canonical order and hashes the stream with
 punctuation. Structured document and execution limits still apply.
 A failed request does not publish a partial digest or retry in Python.
 
-The batch identity
-application accepts up to 16 payloads, 64 chunks, 65,536 bytes, and the
-toolchain's 8,000,000-step ceiling per request. `ArtifactStore` uses the
-streaming identity application when a payload or file exceeds the batch's
-step limit but is at most 65,536 bytes. It carries native SHA-256 state between
-calls, with at most fourteen 1,024-byte chunks (14,336 bytes) per call, so the
-continuation is bounded to five application executions. The maximum per-call
-step estimate remains below 8,000,000. After three native
-application hashes in one store, it compiles the same MNCS module to a backend
-artifact and retains an `mncs-embed` session. That session calls the pure MNCS
-identity and SHA-256 functions in bounded windows for payloads and files up to
-2 MiB. Differential tests cover a 2 MiB payload, a 393,233-byte compiler
-artifact, a provenance source just above 1 MiB, and a file at the exact 2 MiB
-bound against independent Python `hashlib` results.
-The retained session adds a one-time compile and open cost; no throughput gain
-over host `hashlib` is claimed.
-For those retained SHA-256 stream calls, the adapter packs each eight payload
-bytes into one little-endian `u64` host value instead of building a typed byte
-node per payload byte. `mncs.test.result_identity_v1` validates each packed
-chunk's byte length, word count, and zero padding, then unpacks the exact byte
-stream into the existing SHA-256 update function. This changes only the embed
-transport; the native application request and its byte-array contract remain
-unchanged. The retained-session regression compares serialized requests and
-confirms the packed stream is more than twice as small as the former byte-node
-form; it also checks that nonzero padding outside the declared byte length is
-rejected by MNCS.
-`manifest_provenance` sends compiler, source, and manifest files up to
-14,336 bytes through `ArtifactStore`, keeping each small provenance hash
-within a single bounded MNCS request. Files above 14,336 bytes use the
-bounded file adapter. After the retained session is warm, it hashes files
-through 2 MiB in 14,336-byte windows without buffering the whole file. Every
-file above the 65,536-byte native-application request bound uses this streaming
-path after warm-up.
-Files above 2 MiB retain host fallback. Before retained-session warm-up, the
-existing native application handles files through 65,536 bytes; larger files
-fall back to the host until warm-up. If embedding fails, bounded files use the
-existing native application through 65,536 bytes and larger files use host
-fallback.
-Library directory enumeration and per-file reads stay on the host. For a
-directory with at most 192 entries, a request within 65,536 bytes, and at most
-1 MiB of leaf bytes, `ArtifactStore` hashes eligible leaf files through
-`mncs.test.result_identity_v1`: files through 65,536 bytes use a native
-application or the retained session; files above 65,536 bytes through 1 MiB
-stream through the retained session after warm-up. Oversized files, cold or
-unavailable sessions, and native failures retain the exact host digest and
-report its fallback reason. `mncs.test.library_tree_identity_v1` bottom-up
-merge-sorts bounded path and leaf rows into the established sorted `os.walk`
-order: files in a directory precede its child-directory subtrees, and UTF-8
-component bytes determine sibling order. It then owns the `path NUL
-leaf-digest LF` fold. Request schema v2 packs each 32-byte leaf digest into
-four little-endian u64 values; MNCS restores the same lowercase hexadecimal
-leaf text before folding, while the JSON request is more than twice as compact
-on the exact-bound fixture. The 192-entry bound stays within the existing
-8,000,000-step limit; a 256-entry shuffled fixture exceeded that execution
-budget, and 193 entries use the exact host compatibility path. The adapter
-passes rows in filesystem traversal order
-without sorting directory or file names. The host compatibility fold restores
-the same order only after a native bound or execution failure. Leaf and tree
-implementations remain reported separately.
-Each retained window uses one MNCS function that validates the
-request and advances SHA-256 state together; the final window also finalizes the
-digest in that same call, with no separate initialization or finalization call
-from Python. Larger artifacts encountered
-before warm-up, or any file over 2 MiB, retain the host streaming fallback.
-Payloads over 2 MiB retain the host digest path. Python still reads and
-writes files, supplies bounded typed values,
-enumerates library directories, and preserves explicit host fallback for
-unavailable or out-of-bound leaf, tree, and source hashes.
+ArtifactStore sends payloads as binary stdin and supplies explicit file
+grants for existing artifacts. Language streams SHA-256 into a read-only
+digest page. `mncs.test.artifact_identity` checks alignment and returns
+ordered digest slots. Each invocation accepts up to 128 inputs, including
+at most one stdin stream. Each input can be up to 1 GiB. File, manifest,
+compiler, runner and source hashes use the same path from the first call.
+Missing or oversized grants fail before an identity is returned.
+
+The adapter enumerates library leaves and batches their grants. The
+library-tree application accepts up to 512 entries with relative paths of
+up to 1024 UTF-8 bytes. It orders paths by component, visiting files before
+subdirectories. It hashes two pages per entry, the path followed by a NUL,
+64 lowercase digest characters and a newline. The v2 request still carries
+four little-endian words per leaf and accepts packed UTF-8 path strings.
+Empty trees use SHA-256 of the empty stream. Larger trees and unreadable
+entries fail explicitly. The adapter no longer selects a different digest
+implementation based on warmup, file size or an exhausted native budget.
+
+The original result-identity applications remain available to callers of
+their versioned contracts. The current runner has no retained hash session
+or Python SHA state conversion. Public JSON serialization and other host
+identity helpers are separate migration work.
 
 The lineage entry in `mncs.test.identity_pages` computes execution and
 observation hashes in order for batches of up to 256 rows. It uses the

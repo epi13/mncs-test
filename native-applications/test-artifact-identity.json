@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.artifact-identity",
+  "source": "../native/mncs/test/artifact_identity.mncs",
+  "module": "mncs.test.artifact_identity",
+  "entry_function": "run",
+  "profile": "0.19",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "inputs",
+    "output"
+  ],
+  "interface_identity": "5fe019b9ac16acb87cb701aa48db7ed550905c923707af931d531bf936fc0145"
+}

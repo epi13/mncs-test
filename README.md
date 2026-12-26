@@ -26,9 +26,9 @@ Git common-directory cache for older compilers.
 
 Run the Project entry commands from the repository root. Twenty-two suites
 exercise 150 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Fifteen MNCS applications
+skip. Each suite retains its own native result in `.mncs/`. Sixteen MNCS applications
 check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
-result projection, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
+result projection, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
 build and execution identities, paging, folds, refusal paths and VM step
@@ -40,6 +40,16 @@ With `MNCS` set to the release Language binary at adf8b81 or later,
 `bin/mncs-test-lineage-identity INPUT.json IDENTITY.json` accept the
 run and lineage inputs in `tests/fixtures/identity/`. The integration
 test checks four run digests and 21 execution and observation pairs.
+
+Language 3e9777a or newer supplies digest grants. From the Test root,
+run the artifact identity application with one grant per input. The
+result contains one lowercase SHA-256 digest per input in the same order.
+
+```sh
+"$MNCS" run-app native-applications/test-artifact-identity.json \
+  --grant-structured output --grant-sha256 inputs=README.md \
+  --grant-sha256 inputs=tests/self_suite.mncs --step-budget 1000000
+```
 
 The structured command tests send empty, single-case and full 256-case
 adjudication requests. They check that an inconsistent count fails and that
