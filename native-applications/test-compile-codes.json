@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.compile-codes",
+  "source": "../native/mncs/test/compile_codes.mncs",
+  "module": "mncs.test.compile_codes",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "66006645c99d5fbc4bc85df589dd2f9c71446bcffcd1572f119c800189fe84c7",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

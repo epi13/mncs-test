@@ -4,8 +4,8 @@
   "source": "../native/mncs/test/compile_diagnostic_verdict_v1.mncs",
   "module": "mncs.test.compile_diagnostic_verdict_v1",
   "entry_function": "compile_diagnostic_verdict_app_v1",
-  "profile": "0.18",
-  "interface_identity": "91be45faee2533ed9ca547c1db905b6ef9ea6d489bcc3e679e2ea80c9c94ccdd",
+  "profile": "0.19",
+  "interface_identity": "91a15bfe99155b81564bf8ccde91202dd7128b3c6a36afdef4fcc950500b0953",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

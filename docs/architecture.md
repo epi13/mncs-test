@@ -143,9 +143,17 @@ A legacy manifest retains its behavior only through `mncs-test-compat`.
 Compile-only entries invoke `mncs validate`. The MNCS application
 `mncs.test.compile_verdict_v1` owns the pass, expected-failure,
 expectation-mismatch, diagnostic-mismatch, and compiler-failure decisions for
-compile-pass, compile-fail, and diagnostic entries. The host adapter carries
-the raw process exit code and bounded structured compiler fields, then maps the
-native verdict into the established result envelope.
+compile-pass, compile-fail, and diagnostic entries. Both readers use
+`mncs.test.compile_outcome` for the public status, verdict, failure message
+and evidence selection. The adapter attaches the selected raw evidence.
+
+For results beyond the streaming reader’s limits, `mncs.test.compile_codes`
+receives up to 1,024 expected prefixes and 2,048 actual codes in one request.
+It enforces the prior work limit of 64 pairs of 16-by-32 windows and searches
+the full collection directly. The Gen 10 text prefix projection preserves
+complete characters within the first 512 bytes of actual codes. Expected
+prefixes must fit exactly. The structured document limits apply before
+projection, including the 1 MiB string limit and 4 MiB request limit.
 
 P-062 moved the compile-verdict diagnostic-code projection into the native
 `mncs.test.compile_diagnostic_verdict_v1` application. P-063 replaces its Test
@@ -153,8 +161,9 @@ JSON value-tree projection with a bounded stream over Stdlib
 `json_cursor.v1` events, validated in parallel by `json.v1`. MNCS selects
 root-array, `errors`, or `diagnostics` entries and retains up to 32 object
 `code` strings before applying the shared compile-verdict policy. This verdict
-scan does not construct a `JsonValueV1` tree. Documents are capped at 16,384
-bytes; at most 16 expected prefixes of 512 UTF-8 bytes each are admitted.
+scan does not construct a `JsonValueV1` tree. Gen 10 projects each input
+string into measured chunks at UTF-8 boundaries. Documents are capped at
+18,000 bytes with up to 16 expected prefixes of 512 UTF-8 bytes each.
 Incomplete scans,
 unsupported code shapes, and over-bound inputs return to the established
 compatibility adapter. Python still decodes detailed diagnostics for the

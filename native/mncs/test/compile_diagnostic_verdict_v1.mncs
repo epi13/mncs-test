@@ -1,4 +1,4 @@
-mncs 0.18;
+mncs 0.19;
 
 // Project bounded compiler diagnostics in MNCS. The cursor scan validates the
 // document and derives the compile verdict; a bounded cursor pass then selects
@@ -9,6 +9,7 @@ use mncs.std.application.v1;
 use mncs.std.json.v1 as json;
 use mncs.std.json_cursor.v1 as json_cursor;
 use mncs.test.compile_verdict_v1 as policy;
+use mncs.test.compile_outcome as report;
 use mncs.test.public_result_json_key_order_v1 as json_order;
 
 record CompileDiagnosticVerdictRequestV1 {
@@ -39,7 +40,8 @@ record CompileDiagnosticVerdictResultV1 {
     diagnostics_json_present: bool,
     diagnostics_json_start: u64,
     diagnostics_json_length: u64,
-    verdict: [byte; up_to 64]
+    verdict: [byte; up_to 64],
+    outcome: report.Outcome
 }
 
 record DiagnosticFrameV1 {
@@ -849,7 +851,8 @@ fn result(
         diagnostics_json_length: select(
             projection_supported, scanned.diagnostics_json_length, 0
         ),
-        verdict: verdict
+        verdict: verdict,
+        outcome: report.project(verdict)
     };
 }
 
@@ -861,7 +864,7 @@ fn compile_diagnostic_verdict_app_v1(context: ApplicationContext) -> (result: Ap
     if !context_is_bounded(context) || context.argv_count < 2 {
         return failure([97,114,103,118,32,114,101,113,117,105,114,101,115,32,50,32,99,111,109,112,105,108,101,32,100,105,97,103,110,111,115,116,105,99,32,112,97,116,104,115], 2);
     }
-    let request: CompileDiagnosticVerdictRequestV1 = structured_read(context.argv[0], request_schema());
+    let request: CompileDiagnosticVerdictRequestV1 = structured_project(context.argv[0], request_schema(), [123,34,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,125]);
     let shape: json_order.DocumentShapeV1 = json_order.document_shape(request.document);
     let request_valid: bool = schema_is(request.schema_version, request_schema())
         && request.expected_count == request.expected.len

@@ -1,0 +1,35 @@
+mncs 0.19;
+module mncs.test.compile_outcome;
+use mncs.test.compile_verdict_v1 as policy;
+
+// Raw evidence stays with the caller. Both diagnostic readers publish
+// the same instructions for constructing the public result.
+record Outcome {
+    status: [byte; up_to 64],
+    verdict: [byte; up_to 64],
+    expected_failure: bool,
+    message: [byte; up_to 64],
+    include_codes: bool,
+    include_diagnostics: bool
+}
+
+fn project(label: [byte; up_to 64]) -> (result: Outcome) {
+    let base: Outcome = Outcome { status: [102,97,105,108,101,100], verdict: [70,65,73,76], expected_failure: false,
+        message: [], include_codes: false, include_diagnostics: false };
+    if policy.same_bytes(label, policy.verdict_expected_failure()) {
+        return Outcome { ..base, status: label, verdict: [80,65,83,83], expected_failure: true };
+    }
+    if policy.same_bytes(label, policy.verdict_compile_pass()) {
+        return Outcome { ..base, status: [112,97,115,115,101,100], verdict: [80,65,83,83] };
+    }
+    if policy.same_bytes(label, policy.verdict_compile_expectation_mismatch()) {
+        return Outcome { ..base, message: [115,111,117,114,99,101,32,99,111,109,112,105,108,101,100,32,98,117,116,32,116,104,101,32,109,97,110,105,102,101,115,116,32,101,120,112,101,99,116,101,100,32,97,32,100,105,97,103,110,111,115,116,105,99] };
+    }
+    if policy.same_bytes(label, policy.verdict_diagnostic_mismatch()) {
+        return Outcome { ..base, message: [99,111,109,112,105,108,101,114,32,100,105,97,103,110,111,115,116,105,99,115,32,100,105,100,32,110,111,116,32,109,97,116,99,104,32,116,104,101,32,109,97,110,105,102,101,115,116], include_codes: true };
+    }
+    if policy.same_bytes(label, policy.verdict_compile_failure()) {
+        return Outcome { ..base, message: [115,111,117,114,99,101,32,100,105,100,32,110,111,116,32,99,111,109,112,105,108,101], include_diagnostics: true };
+    }
+    return base;
+}

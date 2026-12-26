@@ -26,12 +26,16 @@
     "schemas/test-result.schema.json",
     "tests/fixtures/compile_fail.mncs",
     "tools/mncs_test.py",
-    "tests/test_compile_verdict.py",
+    "tests/compile_integration.mncs",
+    "tests/fixtures/compile/documents.json",
+    "native/mncs/test/compile_codes.mncs",
+    "native/mncs/test/compile_outcome.mncs",
     "tests/test_compile_diagnostic_records.py"
   ],
   "relevant_tests": [
-    "tests/test_compile_verdict.py::test_native_diagnostic_document_verdict_matches_independent_json_expectations",
-    "tests/test_compile_verdict.py::test_native_diagnostic_result_exposes_typed_codes_to_the_test_consumer",
+    "tests/compile_integration.mncs::run",
+    "tests/compile_integration.mncs::documents",
+    "tests/compile_integration.mncs::codes",
     "tests/test_compile_diagnostic_records.py::test_native_diagnostic_span_matches_independent_json_values",
     "tests/test_compile_diagnostic_records.py::test_native_projection_accepts_empty_main_related_array",
     "tests/test_compile_diagnostic_records.py::test_native_span_preserves_extended_json_diagnostic_values",
@@ -48,12 +52,9 @@
     "tests/test_runner.py::test_compile_pass",
     "tests/test_runner.py::test_compile_expectation_mismatch_is_reported",
     "tests/test_runner.py::test_compile_failure_is_reported_for_compile_pass_expectation",
-    "tests/test_compile_verdict.py::test_native_diagnostic_code_json_canonicalizes_escaped_values",
-    "tests/test_compile_verdict.py::test_native_diagnostic_code_json_streams_across_bounded_chunks",
     "tests/test_compile_diagnostic_records.py::test_compile_entry_carries_native_observed_codes_as_json_fragment",
     "tests/test_compile_diagnostic_records.py::test_maximum_bounded_document_uses_one_native_diagnostic_scan",
-    "tests/test_compile_diagnostic_records.py::test_over_bound_success_diagnostics_keep_native_compile_verdict",
-    "tests/test_compile_verdict.py::test_native_diagnostic_document_declines_out_of_bound_or_unsupported_inputs"
+    "tests/test_compile_diagnostic_records.py::test_over_bound_success_diagnostics_keep_native_compile_verdict"
   ],
   "relevant_commits": [
     "mncs-test:8078c84",

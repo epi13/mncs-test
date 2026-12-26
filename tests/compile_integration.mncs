@@ -1,0 +1,183 @@
+mncs 0.19;
+module tests.compile_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+
+// Independent wire types check the published applications, including bounds.
+record Code { value: [byte; up_to 1024] }
+record Input {
+    schema_version: [byte; up_to 64], document: [byte; up_to 4096],
+    expected: [Code; up_to 16], expected_count: u64, compiler_exit_code: i64, expects_failure: bool
+}
+record Trial { request: Input, verdict: [byte; up_to 64], codes: [byte; up_to 4096], count: u64, message: [byte; up_to 64] }
+record Cases { cases: [Trial; up_to 32] }
+record Page { bytes: [byte; up_to 1024], length: u64 }
+record Public {
+    status: [byte; up_to 64], verdict: [byte; up_to 64], expected_failure: bool,
+    message: [byte; up_to 64], include_codes: bool, include_diagnostics: bool
+}
+record Reply {
+    outcome: Public,
+    supported: bool, verdict: [byte; up_to 64], diagnostic_code_count: u64,
+    diagnostic_codes_json_length: u64, diagnostic_codes_json_chunks: [Page; up_to 16]
+}
+record Collection {
+    schema_version: [byte; up_to 64], compiler_exit_code: i64,
+    compiler_result_is_object: bool, valid_field_present: bool, valid_field_is_true: bool,
+    expects_failure: bool, expected: [Code; up_to 2100], actual: [Code; up_to 2048]
+}
+record Decision { supported: bool, verdict: [byte; up_to 64] }
+
+fn invoke(context: ApplicationContext, descriptor: [byte; up_to 1024],
+    input: [byte; up_to 1024], output: [byte; up_to 1024]) -> (result: ProcessRequest) {
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: [[114,117,110,45,97,112,112], descriptor, [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116], [45,45,115,116,101,112,45,98,117,100,103,101,116], [56,48,48,48,48,48,48], [45,45], input, output],
+        argv_count: 9, environment: [], environment_count: 0, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 120000
+    };
+}
+
+fn completed(obs: ProcessCapture) -> (result: bool) {
+    return obs.has_exit_code && obs.exit_code == 0 && !obs.timed_out && !obs.stderr_truncated && !obs.stdout_truncated;
+}
+
+
+fn agrees(page: Page, text: [byte; up_to 4096], offset: u64) -> (result: bool) {
+    if page.length != page.bytes.len || offset + page.length > text.len { return false; }
+    iterate i over page.bytes carrying same: bool = true {
+        next same = same && page.bytes[i] == text[offset + i];
+    }
+    return same;
+}
+
+fn verify(reply: Reply, trial: Trial) -> (result: bool) {
+    if trial.verdict.len == 0 { return !reply.supported; }
+    if !reply.supported || !seq.equals_byte_view(reply.verdict, trial.verdict) { return false; }
+    let expected: bool = seq.equals_byte_view(trial.verdict, [101,120,112,101,99,116,101,100,95,102,97,105,108,117,114,101]);
+    let passed: bool = trial.message.len == 0;
+    let status: [byte; up_to 64] = select(expected, [101,120,112,101,99,116,101,100,95,102,97,105,108,117,114,101], select(passed, [112,97,115,115,101,100], [102,97,105,108,101,100]));
+    let verdict: [byte; up_to 64] = select(passed, [80,65,83,83], [70,65,73,76]);
+    if !seq.equals_byte_view(reply.outcome.message, trial.message)
+        || !seq.equals_byte_view(reply.outcome.status, status)
+        || !seq.equals_byte_view(reply.outcome.verdict, verdict)
+        || reply.outcome.expected_failure != expected
+        || reply.outcome.include_codes != seq.equals_byte_view(trial.verdict, [100,105,97,103,110,111,115,116,105,99,95,109,105,115,109,97,116,99,104])
+        || reply.outcome.include_diagnostics != seq.equals_byte_view(trial.verdict, [99,111,109,112,105,108,101,95,102,97,105,108,117,114,101]) {
+        return false;
+    }
+    if trial.codes.len == 0 { return true; }
+    let pages: [Page; up_to 16] = reply.diagnostic_codes_json_chunks;
+    if reply.diagnostic_code_count != trial.count || reply.diagnostic_codes_json_length != trial.codes.len
+        || pages.len != (trial.codes.len + 1023) / 1024 { return false; }
+    iterate i over pages carrying good: bool = true {
+        let remaining: u64 = trial.codes.len - i * 1024;
+        next good = good && pages[i].length == select(remaining > 1024, 1024, remaining)
+            && agrees(pages[i], trial.codes, i * 1024);
+    }
+    return good;
+}
+
+fn documents(context: ApplicationContext, trial: Trial) -> (result: bool)
+    capability results
+    capability compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+    effect process_run authorized_by compiler
+{
+    let input: [byte; up_to 1024] = [46,109,110,99,115,47,100,105,97,103,110,111,115,116,105,99,45,105,110,112,117,116,46,106,115,111,110];
+    let output: [byte; up_to 1024] = [46,109,110,99,115,47,100,105,97,103,110,111,115,116,105,99,45,111,117,116,112,117,116,46,106,115,111,110];
+    if structured_write(input, trial.request.schema_version, trial.request) == 0 { return false; }
+    let call: ProcessCapture = process_run(invoke(context, [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,99,111,109,112,105,108,101,45,100,105,97,103,110,111,115,116,105,99,45,118,101,114,100,105,99,116,46,106,115,111,110], input, output));
+    if !completed(call) { return false; }
+    let reply: Reply = structured_read(output, [109,110,99,115,46,116,101,115,116,45,99,111,109,112,105,108,101,45,100,105,97,103,110,111,115,116,105,99,45,118,101,114,100,105,99,116,47,54]);
+    return verify(reply, trial);
+}
+
+fn codes(context: ApplicationContext, expected: [Code; up_to 2100], actual: [Code; up_to 2048],
+    refused: bool, supported: bool, verdict: [byte; up_to 64]) -> (result: bool)
+    capability results
+    capability compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+    effect process_run authorized_by compiler
+{
+    let input: [byte; up_to 1024] = [46,109,110,99,115,47,99,111,109,112,105,108,101,45,105,110,112,117,116,46,106,115,111,110];
+    let output: [byte; up_to 1024] = [46,109,110,99,115,47,99,111,109,112,105,108,101,45,111,117,116,112,117,116,46,106,115,111,110];
+    let request: Collection = Collection {
+        schema_version: [109,110,99,115,46,116,101,115,116,46,99,111,109,112,105,108,101,45,99,111,100,101,115,45,114,101,113,117,101,115,116,47,49], compiler_exit_code: 1,
+        compiler_result_is_object: true, valid_field_present: true, valid_field_is_true: false,
+        expects_failure: true, expected: expected, actual: actual
+    };
+    if structured_write(input, request.schema_version, request) == 0 { return false; }
+    let call: ProcessCapture = process_run(invoke(context, [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,99,111,109,112,105,108,101,45,99,111,100,101,115,46,106,115,111,110], input, output));
+    if refused { return call.has_exit_code && call.exit_code == 3 && !call.timed_out; }
+    if !completed(call) { return false; }
+    let reply: Decision = structured_read(output, [109,110,99,115,46,116,101,115,116,46,99,111,109,112,105,108,101,45,99,111,100,101,115,47,49]);
+    return reply.supported == supported && seq.equals_byte_view(reply.verdict, verdict);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability results
+    capability compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+    effect process_run authorized_by compiler
+{
+    if context.argv_count != 1 { return app.failure([110,101,101,100,32,99,111,109,112,105,108,101,114], 2); }
+    let fixtures: Cases = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,99,111,109,112,105,108,101,47,100,111,99,117,109,101,110,116,115,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,99,111,109,112,105,108,101,45,102,105,120,116,117,114,101,115,47,49]);
+    if fixtures.cases.len != 15 { return app.failure([102,105,120,116,117,114,101,32,99,111,117,110,116], 1); }
+    iterate i over fixtures.cases carrying good: bool = true {
+        next good = good && documents(context, fixtures.cases[i]);
+    }
+    if !good { return app.failure([100,105,97,103,110,111,115,116,105,99,32,118,101,114,100,105,99,116,32,111,114,32,99,111,100,101,32,98,121,116,101,115], 1); }
+    let descriptor: [byte; up_to 1024] = [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,99,111,109,112,105,108,101,45,100,105,97,103,110,111,115,116,105,99,45,118,101,114,100,105,99,116,46,106,115,111,110];
+    let path: [byte; up_to 1024] = [46,109,110,99,115,47,111,118,101,114,115,105,122,101,100,45,114,101,115,117,108,116,46,106,115,111,110];
+    let large: ProcessCapture = process_run(invoke(context, descriptor, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,99,111,109,112,105,108,101,47,111,118,101,114,115,105,122,101,46,106,115,111,110], path));
+    if !completed(large) { return app.failure([111,118,101,114,115,105,122,101,32,99,97,108,108], 1); }
+    let rejected: Reply = structured_read(path, [109,110,99,115,46,116,101,115,116,45,99,111,109,112,105,108,101,45,100,105,97,103,110,111,115,116,105,99,45,118,101,114,100,105,99,116,47,54]);
+    if rejected.supported { return app.failure([100,111,99,117,109,101,110,116,32,98,111,117,110,100], 1); }
+    let too_many: ProcessCapture = process_run(invoke(context, descriptor, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,99,111,109,112,105,108,101,47,116,111,111,45,109,97,110,121,46,106,115,111,110], path));
+    if !too_many.has_exit_code || too_many.exit_code != 3 || too_many.timed_out { return app.failure([112,114,101,102,105,120,32,99,111,117,110,116], 1); }
+    let pass: [byte; up_to 64] = [101,120,112,101,99,116,101,100,95,102,97,105,108,117,114,101];
+    let prefix: Code = Code { value: [65; 512] };
+    let longer: Code = Code { value: [65; 518] };
+    let oversized: Code = Code { value: [77; 513] };
+    if !codes(context, [prefix], [longer], false, true, pass) { return app.failure([102,117,108,108,32,112,114,101,102,105,120], 1); }
+    if !codes(context, [oversized], [longer], true, false, []) { return app.failure([112,114,101,102,105,120,32,108,101,110,103,116,104], 1); }
+    let one: Code = Code { value: [77,78,69] };
+    if !codes(context, [one; 2100], [one], true, false, []) { return app.failure([101,120,112,101,99,116,101,100,32,98,111,117,110,100], 1); }
+    if !codes(context, [one; 1024], [one; 33], false, false, []) { return app.failure([119,111,114,107,32,98,111,117,110,100], 1); }
+    // Every match occurs after the first 32 actual codes.
+    let other: Code = Code { value: [88] };
+    let expected: [Code; 17] = [Code { value: [77,78,69,48,48,48] },
+        Code { value: [77,78,69,48,48,49] },
+        Code { value: [77,78,69,48,48,50] },
+        Code { value: [77,78,69,48,48,51] },
+        Code { value: [77,78,69,48,48,52] },
+        Code { value: [77,78,69,48,48,53] },
+        Code { value: [77,78,69,48,48,54] },
+        Code { value: [77,78,69,48,48,55] },
+        Code { value: [77,78,69,48,48,56] },
+        Code { value: [77,78,69,48,48,57] },
+        Code { value: [77,78,69,48,49,48] },
+        Code { value: [77,78,69,48,49,49] },
+        Code { value: [77,78,69,48,49,50] },
+        Code { value: [77,78,69,48,49,51] },
+        Code { value: [77,78,69,48,49,52] },
+        Code { value: [77,78,69,48,49,53] },
+        Code { value: [77,78,69,48,49,54] }];
+    iterate j over expected carrying actual: [Code; 49] = [other; 49] {
+        next actual = replace(actual, j + 32, expected[j]);
+    }
+    if !codes(context, expected, actual, false, true, pass) { return app.failure([108,97,116,101,32,109,97,116,99,104,101,115], 1); }
+    if !codes(context, expected, actual[0..48], false, true, [100,105,97,103,110,111,115,116,105,99,95,109,105,115,109,97,116,99,104]) {
+        return app.failure([109,105,115,115,105,110,103,32,102,105,110,97,108,32,109,97,116,99,104], 1);
+    }
+    return app.success([99,111,109,112,105,108,101,32,100,105,97,103,110,111,115,116,105,99,115,32,97,110,100,32,112,114,101,102,105,120,32,108,105,109,105,116,115,32,112,97,115,115,101,100]);
+}

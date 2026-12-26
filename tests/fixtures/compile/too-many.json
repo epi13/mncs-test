@@ -1,0 +1,60 @@
+{
+  "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+  "document": "{\"valid\":false}",
+  "expected": [
+    {
+      "value": "MNE000"
+    },
+    {
+      "value": "MNE001"
+    },
+    {
+      "value": "MNE002"
+    },
+    {
+      "value": "MNE003"
+    },
+    {
+      "value": "MNE004"
+    },
+    {
+      "value": "MNE005"
+    },
+    {
+      "value": "MNE006"
+    },
+    {
+      "value": "MNE007"
+    },
+    {
+      "value": "MNE008"
+    },
+    {
+      "value": "MNE009"
+    },
+    {
+      "value": "MNE010"
+    },
+    {
+      "value": "MNE011"
+    },
+    {
+      "value": "MNE012"
+    },
+    {
+      "value": "MNE013"
+    },
+    {
+      "value": "MNE014"
+    },
+    {
+      "value": "MNE015"
+    },
+    {
+      "value": "MNE016"
+    }
+  ],
+  "expected_count": 17,
+  "compiler_exit_code": 2,
+  "expects_failure": true
+}

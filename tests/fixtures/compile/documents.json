@@ -1,0 +1,246 @@
+{
+  "schema_version": "mncs.test.compile-fixtures/1",
+  "cases": [
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "[{\"code\":\"MNE041\"},null,{\"code\":\"MNE122\"}]",
+        "expected": [
+          {
+            "value": "MNE04"
+          },
+          {
+            "value": "MNE1"
+          }
+        ],
+        "expected_count": 2,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "expected_failure",
+      "codes": "",
+      "count": 0,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"valid\":false,\"errors\":[{\"code\":\"MNE\\u0031\"}],\"diagnostics\":[{\"code\":\"wrong\"}]}",
+        "expected": [
+          {
+            "value": "MNE1"
+          }
+        ],
+        "expected_count": 1,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "expected_failure",
+      "codes": "",
+      "count": 0,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"valid\":false,\"errors\":7,\"diagnostics\":[{\"code\":\"MNE041\"}]}",
+        "expected": [
+          {
+            "value": "MNE04"
+          }
+        ],
+        "expected_count": 1,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "expected_failure",
+      "codes": "",
+      "count": 0,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"valid\":true,\"errors\":[]}",
+        "expected": [
+          {
+            "value": "MNE"
+          }
+        ],
+        "expected_count": 1,
+        "compiler_exit_code": 0,
+        "expects_failure": true
+      },
+      "verdict": "compile_expectation_mismatch",
+      "codes": "",
+      "count": 0,
+      "message": "source compiled but the manifest expected a diagnostic"
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"valid\":false,\"errors\":[]}",
+        "expected": [],
+        "expected_count": 0,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "diagnostic_mismatch",
+      "codes": "",
+      "count": 0,
+      "message": "compiler diagnostics did not match the manifest"
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"valid\":true}",
+        "expected": [],
+        "expected_count": 0,
+        "compiler_exit_code": 0,
+        "expects_failure": false
+      },
+      "verdict": "compile_pass",
+      "codes": "",
+      "count": 0,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "[{\"code\":\"MNE041\"}]",
+        "expected": [],
+        "expected_count": 0,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "expected_failure",
+      "codes": "",
+      "count": 0,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"valid\":false,\"errors\":[{\"code\":\"MNE\\u0031\"},{\"code\":\"MNE042\"}]}",
+        "expected": [],
+        "expected_count": 0,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "expected_failure",
+      "codes": "[\"MNE1\",\"MNE042\"]",
+      "count": 2,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"valid\":false,\"errors\":[{\"code\":\"quote\\\"slash\\\\control\\u0001λ\"}]}",
+        "expected": [],
+        "expected_count": 0,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "expected_failure",
+      "codes": "[\"quote\\\"slash\\\\control\\u0001λ\"]",
+      "count": 1,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"valid\":false,\"errors\":[{\"code\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"},{\"code\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"},{\"code\":\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\"}]}",
+        "expected": [],
+        "expected_count": 0,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "expected_failure",
+      "codes": "[\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\",\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\"]",
+      "count": 3,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "[{\"code\": \"MNE000\"}, {\"code\": \"MNE001\"}, {\"code\": \"MNE002\"}, {\"code\": \"MNE003\"}, {\"code\": \"MNE004\"}, {\"code\": \"MNE005\"}, {\"code\": \"MNE006\"}, {\"code\": \"MNE007\"}, {\"code\": \"MNE008\"}, {\"code\": \"MNE009\"}, {\"code\": \"MNE010\"}, {\"code\": \"MNE011\"}, {\"code\": \"MNE012\"}, {\"code\": \"MNE013\"}, {\"code\": \"MNE014\"}, {\"code\": \"MNE015\"}, {\"code\": \"MNE016\"}, {\"code\": \"MNE017\"}, {\"code\": \"MNE018\"}, {\"code\": \"MNE019\"}, {\"code\": \"MNE020\"}, {\"code\": \"MNE021\"}, {\"code\": \"MNE022\"}, {\"code\": \"MNE023\"}, {\"code\": \"MNE024\"}, {\"code\": \"MNE025\"}, {\"code\": \"MNE026\"}, {\"code\": \"MNE027\"}, {\"code\": \"MNE028\"}, {\"code\": \"MNE029\"}, {\"code\": \"MNE030\"}, {\"code\": \"MNE031\"}, {\"code\": \"MNE032\"}]",
+        "expected": [
+          {
+            "value": "MNE"
+          }
+        ],
+        "expected_count": 1,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "",
+      "codes": "",
+      "count": 0,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "[",
+        "expected": [
+          {
+            "value": "MNE"
+          }
+        ],
+        "expected_count": 1,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "",
+      "codes": "",
+      "count": 0,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"other_00\": 0, \"other_01\": 1, \"other_02\": 2, \"other_03\": 3, \"other_04\": 4, \"other_05\": 5, \"other_06\": 6, \"other_07\": 7, \"other_08\": 8, \"other_09\": 9, \"other_10\": 10, \"other_11\": 11, \"other_12\": 12, \"other_13\": 13, \"other_14\": 14, \"other_15\": 15, \"other_16\": 16, \"other_17\": 17, \"other_18\": 18, \"other_19\": 19, \"other_20\": 20, \"other_21\": 21, \"other_22\": 22, \"other_23\": 23, \"other_24\": 24, \"other_25\": 25, \"other_26\": 26, \"other_27\": 27, \"other_28\": 28, \"other_29\": 29, \"other_30\": 30, \"other_31\": 31, \"valid\": false, \"errors\": []}",
+        "expected": [],
+        "expected_count": 0,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "",
+      "codes": "",
+      "count": 0,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "[{\"code\":7}]",
+        "expected": [
+          {
+            "value": "7"
+          }
+        ],
+        "expected_count": 1,
+        "compiler_exit_code": 2,
+        "expects_failure": true
+      },
+      "verdict": "",
+      "codes": "",
+      "count": 0,
+      "message": ""
+    },
+    {
+      "request": {
+        "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+        "document": "{\"valid\":false,\"errors\":[]}",
+        "expected": [],
+        "expected_count": 0,
+        "compiler_exit_code": 2,
+        "expects_failure": false
+      },
+      "verdict": "compile_failure",
+      "codes": "",
+      "count": 0,
+      "message": "source did not compile"
+    }
+  ]
+}

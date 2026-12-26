@@ -133,8 +133,8 @@ NATIVE_OBLIGATION_SELECTION_MAX_ITEMS = 16
 NATIVE_OBLIGATION_SELECTION_MAX_IDENTITY_LENGTH = 1024
 OBLIGATION_SELECTION_REQUEST_SCHEMA = "mncs.test-obligation-selection-request/1"
 OBLIGATION_SELECTION_RESULT_SCHEMA = "mncs.test-obligation-selection/1"
-COMPILE_VERDICT_REQUEST_SCHEMA = "mncs.test-compile-verdict-request/1"
-COMPILE_VERDICT_RESULT_SCHEMA = "mncs.test-compile-verdict/1"
+COMPILE_VERDICT_REQUEST_SCHEMA = "mncs.test.compile-codes-request/1"
+COMPILE_VERDICT_RESULT_SCHEMA = "mncs.test.compile-codes/1"
 COMPILE_DIAGNOSTIC_VERDICT_REQUEST_SCHEMA = "mncs.test-compile-diagnostic-verdict-request/1"
 COMPILE_DIAGNOSTIC_VERDICT_RESULT_SCHEMA = "mncs.test-compile-diagnostic-verdict/6"
 COMPILE_DIAGNOSTIC_VERDICT_MAX_DOCUMENT_BYTES = 18_000
@@ -152,12 +152,9 @@ TEST_LINEAGE_IDENTITY_REQUEST_SCHEMA = "mncs.test.lineage-input/1"
 TEST_LINEAGE_IDENTITY_RESULT_SCHEMA = "mncs.test.lineage-identity/1"
 TEST_RUN_IDENTITY_REQUEST_SCHEMA = "mncs.test.run-input/1"
 TEST_RUN_IDENTITY_RESULT_SCHEMA = "mncs.test.run-identity/1"
-COMPILE_VERDICT_EXPECTED_BATCH = 16
-COMPILE_VERDICT_ACTUAL_BATCH = 32
 MAX_DIAGNOSTIC_CODE_BYTES = 512
-MAX_COMPILE_VERDICT_PAIRS = 65_536
-MAX_COMPILE_VERDICT_CALLS = 64
-MAX_DIAGNOSTIC_EXPECTATIONS = COMPILE_VERDICT_EXPECTED_BATCH * MAX_COMPILE_VERDICT_CALLS
+MAX_DIAGNOSTIC_EXPECTATIONS = 1024
+MAX_DIAGNOSTIC_CODES = 2048
 
 EXIT_SUCCESS = 0
 EXIT_TEST_FAILURE = 1
@@ -1310,6 +1307,24 @@ def diagnostic_list(value: Any) -> list[dict[str, Any]]:
     return []
 
 
+def _diagnostic_expectations(expected: list[str], expects_failure: bool) -> list[dict[str, str]]:
+    if len(expected) > MAX_DIAGNOSTIC_EXPECTATIONS:
+        raise AdapterError("compile verdict exceeds the bounded native invocation limit")
+    expected_codes = []
+    for item in (expected if expects_failure else []):
+        if not isinstance(item, str):
+            raise ManifestError("diagnostic expectations must be text prefixes")
+        try:
+            if len(item.encode("utf-8")) > MAX_DIAGNOSTIC_CODE_BYTES:
+                raise ManifestError(
+                    "diagnostic expectation exceeds the native 512-byte prefix bound"
+                )
+        except UnicodeEncodeError as error:
+            raise ManifestError("diagnostic expectations must be valid UTF-8") from error
+        expected_codes.append({"value": item})
+    return expected_codes
+
+
 def native_compile_diagnostic_document_result(
     document: bytes,
     expected: list[str],
@@ -1330,20 +1345,7 @@ def native_compile_diagnostic_document_result(
     """
     if type(compiler_exit_code) is not int or type(expects_failure) is not bool:
         raise AdapterError("compiler result metadata is malformed")
-    if len(expected) > MAX_DIAGNOSTIC_EXPECTATIONS:
-        raise AdapterError("compile verdict exceeds the bounded native invocation limit")
-    expected_codes: list[str] = []
-    for item in (expected if expects_failure else []):
-        if not isinstance(item, str):
-            raise ManifestError("diagnostic expectations must be text prefixes")
-        try:
-            if len(item.encode("utf-8")) > MAX_DIAGNOSTIC_CODE_BYTES:
-                raise ManifestError(
-                    "diagnostic expectation exceeds the native 512-byte prefix bound"
-                )
-        except UnicodeEncodeError as error:
-            raise ManifestError("diagnostic expectations must be valid UTF-8") from error
-        expected_codes.append(item)
+    expected_codes = _diagnostic_expectations(expected, expects_failure)
     if len(expected_codes) > COMPILE_DIAGNOSTIC_VERDICT_MAX_EXPECTED_CODES:
         return None
     if (
@@ -1353,20 +1355,16 @@ def native_compile_diagnostic_document_result(
     ):
         return None
     try:
-        chunks = _public_result_input_chunks(document)
-        chunk_records = [
-            {"bytes": chunk.decode("utf-8"), "length": len(chunk)}
-            for chunk in chunks
-        ]
-    except (AdapterError, UnicodeDecodeError):
+        text = document.decode("utf-8")
+    except UnicodeDecodeError:
         return None
     request = {
         "schema_version": COMPILE_DIAGNOSTIC_VERDICT_REQUEST_SCHEMA,
-        "document": {"chunks": chunk_records, "byte_length": len(document)},
+        "document": text,
         "compiler_exit_code": compiler_exit_code,
         "expects_failure": expects_failure,
         "expected_count": len(expected_codes),
-        "expected": [{"value": code} for code in expected_codes],
+        "expected": expected_codes,
     }
     try:
         result = run_native_app(
@@ -1478,38 +1476,24 @@ def native_compile_diagnostic_document_result(
     if expects_failure and projection_supported and diagnostic_code_count != diagnostic_count:
         raise AdapterError("MNCS compiler diagnostic code count disagrees with its selected span")
     result["diagnostic_codes_json"] = diagnostic_codes_json
-    verdict = result.get("verdict")
-    if not isinstance(verdict, str) or verdict not in {
-        "compile_pass", "expected_failure", "compile_expectation_mismatch",
-        "diagnostic_mismatch", "compile_failure",
-    }:
-        raise AdapterError("MNCS compiler diagnostic app returned an unknown verdict")
+    return _checked_compile_result(result)
+
+
+def _checked_compile_result(result: dict[str, Any]) -> dict[str, Any]:
+    label = result.get("verdict")
+    outcome = result.get("outcome")
+    if (result.get("supported") is not True or not isinstance(label, str)
+            or label not in {"compile_pass", "expected_failure", "compile_expectation_mismatch",
+                             "diagnostic_mismatch", "compile_failure"}
+            or not isinstance(outcome, dict)
+            or outcome.get("status") not in ("passed", "expected_failure", "failed")
+            or outcome.get("verdict") not in ("PASS", "FAIL")
+            or not isinstance(outcome.get("message"), str)
+            or any(type(outcome.get(key)) is not bool for key in (
+                "expected_failure", "include_codes", "include_diagnostics"
+            ))):
+        raise AdapterError("MNCS compile verdict returned a malformed outcome")
     return result
-
-
-def native_compile_diagnostic_document_verdict(
-    document: bytes,
-    expected: list[str],
-    *,
-    compiler_exit_code: int,
-    expects_failure: bool,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> str | None:
-    """Return the native compile verdict while retaining the typed result API."""
-    result = native_compile_diagnostic_document_result(
-        document,
-        expected,
-        compiler_exit_code=compiler_exit_code,
-        expects_failure=expects_failure,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if result is None:
-        return None
-    return result["verdict"]
 
 
 def native_compile_diagnostic_values(
@@ -1588,7 +1572,7 @@ def native_compile_diagnostic_records(
     return records
 
 
-def native_compile_verdict(
+def native_compile_code_result(
     diagnostics: Iterable[dict[str, Any]],
     expected: list[str],
     *,
@@ -1600,7 +1584,7 @@ def native_compile_verdict(
     mncs: str,
     cwd: Path,
     environment: dict[str, str],
-) -> str:
+) -> dict[str, Any]:
     """Carry compiler fields to MNCS and return its compile-only verdict."""
     if type(compiler_exit_code) is not int:
         raise AdapterError("compiler exit status is not an integer")
@@ -1608,142 +1592,37 @@ def native_compile_verdict(
         compiler_result_is_object, valid_field_present, valid_field_is_true, expects_failure,
     )):
         raise AdapterError("compiler result metadata is malformed")
-    if len(expected) > MAX_DIAGNOSTIC_EXPECTATIONS:
-        raise AdapterError("compile verdict exceeds the bounded native invocation limit")
-
-    expected_codes: list[str] = []
-    for item in (expected if expects_failure else []):
-        if not isinstance(item, str):
-            raise ManifestError("diagnostic expectations must be text prefixes")
-        try:
-            if len(item.encode("utf-8")) > MAX_DIAGNOSTIC_CODE_BYTES:
-                raise ManifestError(
-                    "diagnostic expectation exceeds the native 512-byte prefix bound"
-                )
-        except UnicodeEncodeError as error:
-            raise ManifestError("diagnostic expectations must be valid UTF-8") from error
-        expected_codes.append(item)
-    expected_batch_count = (
-        len(expected_codes) + COMPILE_VERDICT_EXPECTED_BATCH - 1
-    ) // COMPILE_VERDICT_EXPECTED_BATCH
-    expected_batch_count = max(1, expected_batch_count)
-    if expected_batch_count > MAX_COMPILE_VERDICT_CALLS:
-        raise AdapterError("compile verdict exceeds the bounded native invocation limit")
-
-    def bounded_code(item: dict[str, Any]) -> str:
-        try:
-            raw = str(item.get("code", "")).encode("utf-8")
-        except UnicodeEncodeError as error:
-            raise AdapterError("compiler diagnostic codes must be valid UTF-8") from error
-        # Prefix matching only observes as many actual bytes as an expected
-        # prefix can contain. Truncating preserves that decision and keeps each
-        # native record bounded.
-        return raw[:MAX_DIAGNOSTIC_CODE_BYTES].decode("utf-8", errors="ignore")
-
-    if not expects_failure:
-        actual_codes: list[str] = []
-    elif not expected_codes:
-        # The native policy only asks whether a diagnostic exists in this
-        # case, so forwarding one real diagnostic keeps the request bounded.
-        absent = object()
-        first = next(iter(diagnostics), absent)
-        actual_codes = [bounded_code(first)] if first is not absent else []
-    else:
-        actual_codes: list[str] = []
-        maximum_actual_codes = (
-            MAX_COMPILE_VERDICT_CALLS // expected_batch_count
-        ) * COMPILE_VERDICT_ACTUAL_BATCH
-        for item in diagnostics:
-            if len(actual_codes) >= maximum_actual_codes:
-                raise AdapterError(
-                    "compile verdict exceeds the bounded native invocation limit"
-                )
-            actual_codes.append(bounded_code(item))
-
-    if len(expected_codes) * len(actual_codes) > MAX_COMPILE_VERDICT_PAIRS:
-        raise AdapterError("compile verdict exceeds the bounded native comparison limit")
-
-    expected_batches = [
-        expected_codes[index:index + COMPILE_VERDICT_EXPECTED_BATCH]
-        for index in range(0, len(expected_codes), COMPILE_VERDICT_EXPECTED_BATCH)
-    ] or [[]]
-    actual_batches = [
-        actual_codes[index:index + COMPILE_VERDICT_ACTUAL_BATCH]
-        for index in range(0, len(actual_codes), COMPILE_VERDICT_ACTUAL_BATCH)
-    ] or [[]]
-    if len(expected_batches) * len(actual_batches) > MAX_COMPILE_VERDICT_CALLS:
-        raise AdapterError("compile verdict exceeds the bounded native invocation limit")
-
-    all_expected_before = True
-    final_verdict: str | None = None
-    for expected_batch in expected_batches:
-        matched_before = [False] * COMPILE_VERDICT_EXPECTED_BATCH
-        diagnostics_seen_before = False
-        final_match: bool | None = None
-        batch_verdict: str | None = None
-        for actual_batch in actual_batches:
-            request = {
+    prefixes = _diagnostic_expectations(expected, expects_failure)
+    actual = []
+    if expects_failure:
+        for diagnostic in diagnostics:
+            if len(actual) >= MAX_DIAGNOSTIC_CODES:
+                raise AdapterError("compile verdict exceeds the bounded native invocation limit")
+            actual.append({"value": str(diagnostic.get("code", ""))})
+            if not prefixes:
+                break
+    try:
+        result = run_native_app(
+            "test-compile-codes.json",
+            {
                 "schema_version": COMPILE_VERDICT_REQUEST_SCHEMA,
                 "compiler_exit_code": compiler_exit_code,
                 "compiler_result_is_object": compiler_result_is_object,
                 "valid_field_present": valid_field_present,
                 "valid_field_is_true": valid_field_is_true,
                 "expects_failure": expects_failure,
-                "expected_count": len(expected_batch),
-                "expected": [{"value": item} for item in expected_batch],
-                "actual_count": len(actual_batch),
-                "actual": [{"value": item} for item in actual_batch],
-                "matched_before": matched_before,
-                "all_expected_before": all_expected_before,
-                "diagnostics_seen_before": diagnostics_seen_before,
-            }
-            try:
-                result = run_native_app(
-                    "test-compile-verdict.json",
-                    request,
-                    request_schema=COMPILE_VERDICT_REQUEST_SCHEMA,
-                    result_schema=COMPILE_VERDICT_RESULT_SCHEMA,
-                    mncs=mncs,
-                    cwd=cwd,
-                    environment=environment,
-                    step_budget=1_048_576,
-                )
-            except NativeTransportError as error:
-                raise AdapterError(f"native compile verdict failed: {error}") from error
-
-            returned_count = result.get("expected_count")
-            returned_matches = result.get("matched")
-            returned_all = result.get("all_matched")
-            returned_seen = result.get("diagnostics_seen")
-            if (
-                type(returned_count) is not int
-                or returned_count != len(expected_batch)
-                or not isinstance(returned_matches, list)
-                or len(returned_matches) != COMPILE_VERDICT_EXPECTED_BATCH
-                or any(type(value) is not bool for value in returned_matches)
-                or type(returned_all) is not bool
-                or type(returned_seen) is not bool
-            ):
-                raise AdapterError("MNCS compile-verdict app returned malformed state")
-            verdict = result.get("verdict")
-            if not isinstance(verdict, str) or verdict not in {
-                "compile_pass", "expected_failure", "compile_expectation_mismatch",
-                "diagnostic_mismatch", "compile_failure",
-            }:
-                raise AdapterError("MNCS compile-verdict app returned an unknown verdict")
-            matched_before = returned_matches
-            diagnostics_seen_before = returned_seen
-            final_match = returned_all
-            batch_verdict = verdict
-        if final_match is None:
-            raise AdapterError("MNCS compile-verdict app returned no batch decision")
-        if batch_verdict is None:
-            raise AdapterError("MNCS compile-verdict app returned no verdict")
-        all_expected_before = final_match
-        final_verdict = batch_verdict
-    if final_verdict is None:
-        raise AdapterError("MNCS compile-verdict app returned no verdict")
-    return final_verdict
+                "expected": prefixes,
+                "actual": actual,
+            },
+            request_schema=COMPILE_VERDICT_REQUEST_SCHEMA,
+            result_schema=COMPILE_VERDICT_RESULT_SCHEMA,
+            mncs=mncs, cwd=cwd, environment=environment, step_budget=128_000_000,
+        )
+    except NativeTransportError as error:
+        raise AdapterError(f"native compile verdict failed: {error}") from error
+    if result.get("supported") is False:
+        raise AdapterError("compile verdict exceeds the bounded native invocation limit")
+    return _checked_compile_result(result)
 
 
 def parse_json_output(stdout: bytes) -> Any:
@@ -4618,10 +4497,6 @@ def compile_entry(
             ]
         else:
             test_result["diagnostics"] = []
-        compiler_result_is_object = native_result["root_is_object"]
-        valid_field_present = native_result["valid_field_present"]
-        valid_field_is_true = native_result["valid_field_is_true"]
-        native_verdict: str | None = native_result["verdict"]
     else:
         decoded = parse_json_output(process["stdout"])
         diagnostics = diagnostic_list(decoded)
@@ -4629,12 +4504,11 @@ def compile_entry(
         compiler_result_is_object = isinstance(decoded, dict)
         valid_field_present = compiler_result_is_object and "valid" in decoded
         valid_field_is_true = compiler_result_is_object and decoded.get("valid") is True
-        native_verdict = native_result["verdict"] if native_result is not None else None
     test_result["process_exit_code"] = process["returncode"]
-    if native_verdict is None:
+    if native_result is None:
         if diagnostics is None:
             raise AdapterError("compile verdict fallback lost its diagnostic values")
-        native_verdict = native_compile_verdict(
+        native_result = native_compile_code_result(
             diagnostics,
             expected_codes,
             compiler_exit_code=process["returncode"],
@@ -4646,23 +4520,16 @@ def compile_entry(
             cwd=cwd,
             environment=environment,
         )
-    test_result["compile_verdict"] = native_verdict
-    if native_verdict == "expected_failure":
-        test_result["status"] = "expected_failure"
-        test_result["verdict"] = "PASS"
+    outcome = native_result["outcome"]
+    test_result["compile_verdict"] = native_result["verdict"]
+    test_result["status"] = outcome["status"]
+    test_result["verdict"] = outcome["verdict"]
+    if outcome["expected_failure"]:
         test_result["expected_failure"] = True
+    if not outcome["message"]:
         return test_result
-    if native_verdict == "compile_pass":
-        test_result["status"] = "passed"
-        test_result["verdict"] = "PASS"
-        return test_result
-    if native_verdict == "compile_expectation_mismatch":
-        return result_failure(
-            test_result,
-            failure_class=native_verdict,
-            message="source compiled but the manifest expected a diagnostic",
-        )
-    if native_verdict == "diagnostic_mismatch":
+    failure = {"class": native_result["verdict"], "message": outcome["message"]}
+    if outcome["include_codes"]:
         if native_values is not None:
             observed_codes = _native_json_fragment_marker(
                 native_values.diagnostic_codes_json, 2
@@ -4672,29 +4539,18 @@ def compile_entry(
             )
         else:
             observed_codes = [str(item.get("code", "")) for item in diagnostics or []]
-        return result_failure(
-            test_result,
-            failure_class=native_verdict,
-            message="compiler diagnostics did not match the manifest",
-            expected_codes=expected_codes,
-            observed_codes=observed_codes,
-        )
-    if native_verdict != "compile_failure":
-        raise AdapterError("MNCS compile verdict is not recognized by the Test adapter")
-    if native_values is not None and native_values.json_span_present:
-        failure_marker = _native_json_fragment_marker(native_values.json_fragment, 1)
-        test_result.setdefault("_mncs_raw_json_fragments", []).append(
-            (failure_marker, native_values.json_fragment)
-        )
-        failure_diagnostics: Any = failure_marker
-    else:
-        failure_diagnostics = diagnostics or []
-    return result_failure(
-        test_result,
-        failure_class=native_verdict,
-        message="source did not compile",
-        diagnostics=failure_diagnostics,
-    )
+        failure.update(expected_codes=expected_codes, observed_codes=observed_codes)
+    if outcome["include_diagnostics"]:
+        if native_values is not None and native_values.json_span_present:
+            marker = _native_json_fragment_marker(native_values.json_fragment, 1)
+            test_result.setdefault("_mncs_raw_json_fragments", []).append(
+                (marker, native_values.json_fragment)
+            )
+            failure["diagnostics"] = marker
+        else:
+            failure["diagnostics"] = diagnostics or []
+    test_result["failure"] = failure
+    return test_result
 
 
 def native_runner_policy(

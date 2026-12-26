@@ -306,6 +306,13 @@ Native testing, verification, and conformance framework for MNCS and the broader
 ../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-compat.json --step-budget 8000000 --grant-read-page compat_source=bin/mncs-test-compat
 ```
 
+The native compile integration checks diagnostic selection, exact JSON code
+bytes, public failure details, late prefix matches and request limits.
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-compile-integration.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 8000000 -- ../mncs-language/target/release/mncs
+```
+
 ```bash
 ../mncs-language/target/release/mncs run-app native-applications/test-structured-entries.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 1048576 -- ../mncs-language/target/release/mncs
 ```

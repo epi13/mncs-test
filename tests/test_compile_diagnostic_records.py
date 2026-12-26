@@ -507,6 +507,9 @@ def test_compile_entry_falls_back_atomically_when_native_span_declines(
         "diagnostics_json_length": 0,
         "diagnostic_count": 0,
         "verdict": "expected_failure",
+        "outcome": {"status": "expected_failure", "verdict": "PASS",
+                    "message": "", "expected_failure": True,
+                    "include_codes": False, "include_diagnostics": False},
     }
     monkeypatch.setattr(mncs_test, "run_process", lambda *args, **kwargs: process)
     monkeypatch.setattr(
@@ -564,6 +567,9 @@ def test_compile_entry_fallback_preserves_unsupported_diagnostic_values(
         "supported": True,
         "projection_supported": False,
         "verdict": "expected_failure",
+        "outcome": {"status": "expected_failure", "verdict": "PASS",
+                    "message": "", "expected_failure": True,
+                    "include_codes": False, "include_diagnostics": False},
     }
     monkeypatch.setattr(mncs_test, "run_process", lambda *args, **kwargs: process)
     monkeypatch.setattr(

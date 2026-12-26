@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.compile-integration",
+  "source": "../tests/compile_integration.mncs",
+  "module": "tests.compile_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "7ae76f3abb2cb1ab91e259cb4cf14637a6da4a4fd5a1a1c9305d8d405c1f9127",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}
