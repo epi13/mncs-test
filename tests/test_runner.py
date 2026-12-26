@@ -894,7 +894,18 @@ class RunnerTests(unittest.TestCase):
             request_path = root / "request.json"
             request_path.write_text(json.dumps(request), encoding="utf-8")
 
-            def fake_inner_run(command, *, cwd, capture_output, text, check, timeout):
+            digest_inputs = []
+
+            def fake_inner_run(command, **kwargs):
+                # Only supply the nested runner fixture. Native artifact
+                # digest grants must still read the two real output files.
+                if command[:3] != [sys.executable, str(SCRIPT.resolve()), "run"]:
+                    if command[1] == "run-app" and Path(command[2]).name == "test-artifact-identity.json":
+                        digest_inputs.extend(
+                            Path(arg.removeprefix("inputs=")).read_bytes()
+                            for arg in command if arg.startswith("inputs=") and arg != "inputs=-"
+                        )
+                    return subprocess.run(command, **kwargs)
                 result_path = Path(command[command.index("--result") + 1])
                 check_path = Path(command[command.index("--check-result") + 1])
                 result_path.write_bytes(mncs_test.json_bytes(result))
@@ -987,7 +998,11 @@ class RunnerTests(unittest.TestCase):
                 mock.patch.object(
                     mncs_test,
                     "subprocess",
-                    SimpleNamespace(run=fake_inner_run, SubprocessError=subprocess.SubprocessError),
+                    SimpleNamespace(
+                        run=fake_inner_run,
+                        SubprocessError=subprocess.SubprocessError,
+                        TimeoutExpired=subprocess.TimeoutExpired,
+                    ),
                 ),
                 mock.patch.object(
                     mncs_test, "run_native_app", side_effect=observe_native_app
@@ -1122,7 +1137,11 @@ class RunnerTests(unittest.TestCase):
             native_json_requests[0]["expected_inventory_identity"],
             check["selector"]["inventory_identity"],
         )
-        self.assertIn("test-result-identity.json", native_applications)
+        self.assertIn(expected_test_result_document, digest_inputs)
+        self.assertEqual(
+            response["execution"]["result_sha256"],
+            hashlib.sha256(expected_test_result_document).hexdigest(),
+        )
         self.assertGreaterEqual(
             sum(name in public_json_apps for name in native_applications),
             2,

@@ -1163,7 +1163,7 @@ def library_tree_identity_sha256(
         mncs=mncs,
         cwd=cwd,
         environment=environment,
-        step_budget=8_000_000,
+        step_budget=128_000_000,
     )
     digest = result.get("digest")
     if (
