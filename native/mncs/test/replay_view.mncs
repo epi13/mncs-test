@@ -1,0 +1,46 @@
+mncs 0.19;
+module mncs.test.replay_view;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+
+// Replay only displays recorded commands. No process capability is granted.
+record Schema { kind: [byte; up_to 16], text: [byte; up_to 4096] }
+record Command { kind: [byte; up_to 16], text: [[byte; up_to 4096]; up_to 256] }
+record Reproduction { command: Command, replay_command: Command }
+record Stored { schema_version: Schema, reproduction: Reproduction }
+record Input { document: Stored }
+record Replay {
+    schema_version: [byte; up_to 64], supported: bool, result_schema_valid: bool,
+    text_projection_supported: bool, lines: [[[byte; up_to 4096]; up_to 256]; up_to 2]
+}
+
+fn printable(command: Command) -> (result: bool) {
+    return seq.equals_byte_view(command.kind, [115,116,114,105,110,103]) || seq.equals_byte_view(command.kind, [109,105,115,115,105,110,103]);
+}
+
+fn read_commands(stored: Stored) -> (result: Replay) {
+    let expected: [byte; up_to 4096] = [109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,47,49];
+    let valid: bool = seq.equals_byte_view(stored.schema_version.kind, [115,116,114,105,110,103])
+        && stored.schema_version.text == expected;
+    let history: Reproduction = stored.reproduction;
+    let empty: Replay = Replay { schema_version: [109,110,99,115,46,116,101,115,116,46,114,101,112,108,97,121,45,118,105,101,119,47,49],
+        supported: true, result_schema_valid: valid, text_projection_supported: false, lines: [] };
+    if !valid || !printable(history.command) || !printable(history.replay_command) { return empty; }
+    return Replay { ..empty, text_projection_supported: true,
+        lines: [history.command.text, history.replay_command.text] };
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,112,108,97,121,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    let input: Input = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,114,101,112,108,97,121,45,118,105,101,119,45,114,101,113,117,101,115,116,47,49],
+        [123,34,100,111,99,117,109,101,110,116,34,58,123,34,106,115,111,110,95,100,111,99,117,109,101,110,116,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,114,101,112,114,111,100,117,99,116,105,111,110,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,114,101,112,114,111,100,117,99,116,105,111,110,46,99,111,109,109,97,110,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,114,101,112,114,111,100,117,99,116,105,111,110,46,99,111,109,109,97,110,100,46,116,101,120,116,34,58,123,34,116,101,120,116,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,114,101,112,114,111,100,117,99,116,105,111,110,46,114,101,112,108,97,121,95,99,111,109,109,97,110,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,114,101,112,114,111,100,117,99,116,105,111,110,46,114,101,112,108,97,121,95,99,111,109,109,97,110,100,46,116,101,120,116,34,58,123,34,116,101,120,116,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    let view: Replay = read_commands(input.document);
+    if structured_write(context.argv[1], view.schema_version, view) == 0 {
+        return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,114,101,112,108,97,121], 3);
+    }
+    return app.success([]);
+}

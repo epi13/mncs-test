@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.result-text-integration",
+  "source": "../tests/result_text_integration.mncs",
+  "module": "tests.result_text_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "60a51e0263d2feb571919393ec7a8a1c3882a1432b3f6b9929e1698621027d4c",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}

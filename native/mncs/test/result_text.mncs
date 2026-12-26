@@ -1,0 +1,98 @@
+mncs 0.19;
+module mncs.test.result_text;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+
+// Decode the original document once. Only fields used for display enter
+// the typed view. Message pages retain complete decoded Unicode scalars.
+record Scalar { kind: [byte; up_to 16], text: [byte; up_to 4096] }
+record Message { kind: [byte; up_to 16], text: [[byte; up_to 4096]; up_to 256] }
+record Detail { message: Message }
+record Failure { present: bool, nonempty: bool, value: Detail }
+record Counts { passed: Scalar, failed: Scalar, skipped: Scalar, unsupported: Scalar }
+record Case { id: Scalar, status: Scalar, verdict: Scalar, failure: Failure }
+record Report {
+    id: Scalar, verdict: Scalar, classification: Scalar, summary: Counts,
+    tests: [Case; up_to 2048], failure: Failure
+}
+record Input { document: Report, first: bool, last: bool }
+record Line {
+    prefix: [[byte; up_to 4096]; up_to 16],
+    body: [[byte; up_to 4096]; up_to 256],
+    ending: [byte; up_to 1]
+}
+record Rendered {
+    schema_version: [byte; up_to 64], supported: bool, done: bool,
+    lines: [Line; up_to 2050]
+}
+
+fn display(field: Scalar, fallback: [byte; up_to 4096]) -> (result: [byte; up_to 4096]) {
+    if seq.equals_byte_view(field.kind, [109,105,115,115,105,110,103]) { return fallback; }
+    if seq.equals_byte_view(field.kind, [110,117,108,108]) { return [78,111,110,101]; }
+    if seq.equals_byte_view(field.kind, [98,111,111,108,101,97,110]) {
+        let truth: [byte; up_to 4096] = [116,114,117,101];
+        if field.text == truth { return [84,114,117,101]; }
+        return [70,97,108,115,101];
+    }
+    return field.text;
+}
+
+fn message(value: Message) -> (result: [[byte; up_to 4096]; up_to 256]) {
+    if seq.equals_byte_view(value.kind, [110,117,108,108]) { return [[78,111,110,101]]; }
+    if seq.equals_byte_view(value.kind, [98,111,111,108,101,97,110]) && value.text.len == 1 {
+        let truth: [byte; up_to 4096] = [116,114,117,101];
+        if value.text[0] == truth { return [[84,114,117,101]]; }
+        return [[70,97,108,115,101]];
+    }
+    return value.text;
+}
+
+fn heading(report: Report) -> (result: Line) {
+    let counts: Counts = report.summary;
+    return Line { prefix: [
+        display(report.id, [109,110,99,115,45,116,101,115,116]), [58,32], display(report.verdict, [78,111,110,101]),
+        [32,40], display(report.classification, [78,111,110,101]), [41,32,226,128,148,32],
+        display(counts.passed, [48]), [32,112,97,115,115,101,100,44,32], display(counts.failed, [48]), [32,102,97,105,108,101,100,44,32],
+        display(counts.skipped, [48]), [32,115,107,105,112,112,101,100,44,32], display(counts.unsupported, [48]), [32,117,110,115,117,112,112,111,114,116,101,100]
+    ], body: [], ending: [10] };
+}
+
+fn case_line(item: Case) -> (result: Line) {
+    let suffix: [byte; up_to 4096] = select(item.failure.present, [58,32], []);
+    return Line { prefix: [
+        [32,32], display(item.id, [78,111,110,101]), [58,32], display(item.status, [78,111,110,101]),
+        [32,91], display(item.verdict, [78,111,110,101]), [93], suffix
+    ], body: message(item.failure.value.message), ending: [10] };
+}
+
+fn render(report: Report, first: bool, last: bool) -> (result: Rendered) {
+    let blank: Line = Line { prefix: [], body: [], ending: [] };
+    let empty: [Line; 2050] = [blank; 2050];
+    let initial: [Line; 2050] = replace(empty, 0, heading(report));
+    iterate i over report.tests carrying lines: [Line; 2050] = initial {
+        next lines = replace(lines, i + 1, case_line(report.tests[i]));
+    }
+    // Empty failure objects add a case suffix but no report footer.
+    let footer: Line = Line { prefix: [[102,97,105,108,117,114,101,58,32]], body: message(report.failure.value.message), ending: [10] };
+    let complete: [Line; 2050] = replace(lines, report.tests.len + 1, footer);
+    let count: u64 = report.tests.len + select(last && report.failure.nonempty, 2, 1);
+    return Rendered { schema_version: [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,114,101,115,117,108,116,45,116,101,120,116,47,51],
+        supported: true, done: true, lines: complete[select(first, 0, 1)..count] };
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !app.context_is_bounded(context) || context.argv_count != 2 {
+        return app.failure([101,120,112,101,99,116,101,100,32,114,101,112,111,114,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2);
+    }
+    let input: Input = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,114,101,115,117,108,116,45,116,101,120,116,45,114,101,113,117,101,115,116,47,51],
+        [123,34,100,111,99,117,109,101,110,116,34,58,123,34,106,115,111,110,95,100,111,99,117,109,101,110,116,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,116,101,115,116,115,34,58,91,93,44,34,100,111,99,117,109,101,110,116,46,115,117,109,109,97,114,121,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,105,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,118,101,114,100,105,99,116,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,99,108,97,115,115,105,102,105,99,97,116,105,111,110,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,102,97,105,108,117,114,101,34,58,123,34,111,98,106,101,99,116,95,118,105,101,119,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,102,97,105,108,117,114,101,46,118,97,108,117,101,46,109,101,115,115,97,103,101,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,102,97,105,108,117,114,101,46,118,97,108,117,101,46,109,101,115,115,97,103,101,46,116,101,120,116,34,58,123,34,116,101,120,116,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,116,101,115,116,115,46,42,46,105,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,116,101,115,116,115,46,42,46,118,101,114,100,105,99,116,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,116,101,115,116,115,46,42,46,115,116,97,116,117,115,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,116,101,115,116,115,46,42,46,102,97,105,108,117,114,101,34,58,123,34,111,98,106,101,99,116,95,118,105,101,119,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,116,101,115,116,115,46,42,46,102,97,105,108,117,114,101,46,118,97,108,117,101,46,109,101,115,115,97,103,101,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,116,101,115,116,115,46,42,46,102,97,105,108,117,114,101,46,118,97,108,117,101,46,109,101,115,115,97,103,101,46,116,101,120,116,34,58,123,34,116,101,120,116,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,115,117,109,109,97,114,121,46,112,97,115,115,101,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,115,117,109,109,97,114,121,46,102,97,105,108,101,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,115,117,109,109,97,114,121,46,115,107,105,112,112,101,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,100,111,99,117,109,101,110,116,46,115,117,109,109,97,114,121,46,117,110,115,117,112,112,111,114,116,101,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,102,105,114,115,116,34,58,116,114,117,101,44,34,108,97,115,116,34,58,116,114,117,101,125]);
+    let output: Rendered = render(input.document, input.first, input.last);
+    if structured_write(context.argv[1], output.schema_version, output) == 0 {
+        return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,114,101,115,117,108,116,32,116,101,120,116], 3);
+    }
+    return app.success([]);
+}

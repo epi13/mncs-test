@@ -1,0 +1,127 @@
+mncs 0.19;
+module tests.result_text_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+// Golden hashes cover every byte, including embedded newlines and page seams.
+record Fixture { digest: [byte; 32] }
+record Line {
+    prefix: [[byte; up_to 4096]; up_to 16],
+    body: [[byte; up_to 4096]; up_to 256],
+    ending: [byte; up_to 1]
+}
+record Report { supported: bool, done: bool, lines: [Line; up_to 16] }
+record Stream { pages: [[byte; up_to 4096]; 512], count: u64 }
+
+fn invoke(context: ApplicationContext, descriptor: [byte; up_to 1024],
+    input: [byte; up_to 1024], output: [byte; up_to 1024]) -> (result: ProcessRequest) {
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: [[114,117,110,45,97,112,112], descriptor, [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116], [45,45,115,116,101,112,45,98,117,100,103,101,116], [56,48,48,48,48,48,48], [45,45], input, output],
+        argv_count: 9, environment: [], environment_count: 0, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 120000
+    };
+}
+
+fn completed(obs: ProcessCapture) -> (result: bool) {
+    return obs.has_exit_code && obs.exit_code == 0 && !obs.timed_out && !obs.stderr_truncated && !obs.stdout_truncated;
+}
+
+
+fn push(stream: Stream, page: [byte; up_to 4096]) -> (result: Stream) {
+    if stream.count >= 512 { return Stream { ..stream, count: 513 }; }
+    return Stream { pages: replace(stream.pages, stream.count, page), count: stream.count + 1 };
+}
+
+fn line(stream: Stream, item: Line) -> (result: Stream) {
+    iterate i over item.prefix carrying head: Stream = stream {
+        next head = push(head, item.prefix[i]);
+    }
+    iterate j over item.body carrying body: Stream = head {
+        next body = push(body, item.body[j]);
+    }
+    return push(body, item.ending);
+}
+
+fn check(context: ApplicationContext, input: [byte; up_to 1024]) -> (result: bool)
+    capability compiler
+    capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect sha256_digest authorized_by results
+{
+    let fixture: Fixture = structured_read(input, [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,114,101,115,117,108,116,45,116,101,120,116,45,114,101,113,117,101,115,116,47,51]);
+    let path: [byte; up_to 1024] = [46,109,110,99,115,47,116,101,120,116,45,111,117,116,112,117,116,46,106,115,111,110];
+    let call: ProcessCapture = process_run(invoke(context, [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,114,101,115,117,108,116,45,116,101,120,116,46,106,115,111,110], input, path));
+    if !completed(call) { return false; }
+    let output: Report = structured_read(path, [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,114,101,115,117,108,116,45,116,101,120,116,47,51]);
+    let blank: [byte; up_to 4096] = [];
+    let initial: Stream = Stream { pages: [blank; 512], count: 0 };
+    iterate i over output.lines carrying stream: Stream = initial {
+        next stream = line(stream, output.lines[i]);
+    }
+    if !output.supported || !output.done || stream.count == 0 || stream.count > 512 { return false; }
+    let actual: [byte; 32] = sha256_pages(stream.pages[0..stream.count]);
+    return actual == fixture.digest;
+}
+
+record ReplayCase { valid: bool, text: bool, digest: [byte; 32] }
+record Commands {
+    result_schema_valid: bool, text_projection_supported: bool,
+    lines: [[[byte; up_to 4096]; up_to 256]; up_to 2]
+}
+fn replay(context: ApplicationContext, input: [byte; up_to 1024]) -> (result: bool)
+    capability compiler
+    capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect sha256_digest authorized_by results
+{
+    let fixture: ReplayCase = structured_read(input, [109,110,99,115,46,116,101,115,116,46,114,101,112,108,97,121,45,118,105,101,119,45,114,101,113,117,101,115,116,47,49]);
+    let path: [byte; up_to 1024] = [46,109,110,99,115,47,114,101,112,108,97,121,45,118,105,101,119,46,106,115,111,110];
+    let call: ProcessCapture = process_run(invoke(context, [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,114,101,112,108,97,121,45,118,105,101,119,46,106,115,111,110], input, path));
+    if !completed(call) { return false; }
+    let view: Commands = structured_read(path, [109,110,99,115,46,116,101,115,116,46,114,101,112,108,97,121,45,118,105,101,119,47,49]);
+    if view.result_schema_valid != fixture.valid || view.text_projection_supported != fixture.text {
+        return false;
+    }
+    if !fixture.text { return view.lines.len == 0; }
+    if view.lines.len != 2 { return false; }
+    let blank: [byte; up_to 4096] = [];
+    let initial: Stream = Stream { pages: [blank; 512], count: 0 };
+    iterate i over view.lines carrying stream: Stream = initial {
+        let row: Line = Line { prefix: [], body: view.lines[i], ending: [10] };
+        next stream = line(stream, row);
+    }
+    if stream.count > 512 { return false; }
+    return sha256_pages(stream.pages[0..stream.count]) == fixture.digest;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler
+    capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect sha256_digest authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,117,110,105,99,111,100,101,46,106,115,111,110]) { return app.failure([117,110,105,99,111,100,101,32,114,101,112,111,114,116], 1); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,101,109,112,116,121,46,106,115,111,110]) { return app.failure([101,109,112,116,121,32,114,101,112,111,114,116], 1); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,101,115,99,97,112,101,100,46,106,115,111,110]) { return app.failure([101,115,99,97,112,101,100,32,114,101,112,111,114,116], 1); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,109,105,115,115,105,110,103,46,106,115,111,110]) { return app.failure([109,105,115,115,105,110,103,32,114,101,112,111,114,116], 1); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,110,117,108,108,115,46,106,115,111,110]) { return app.failure([110,117,108,108,115,32,114,101,112,111,114,116], 1); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,119,105,100,101,46,106,115,111,110]) { return app.failure([119,105,100,101,32,114,101,112,111,114,116], 1); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,108,97,114,103,101,46,106,115,111,110]) { return app.failure([108,97,114,103,101,32,114,101,112,111,114,116], 1); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,102,105,114,115,116,46,106,115,111,110]) { return app.failure([102,105,114,115,116,32,102,105,120,116,117,114,101], 1); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,109,105,100,100,108,101,46,106,115,111,110]) { return app.failure([109,105,100,100,108,101,32,102,105,120,116,117,114,101], 1); }
+    if !check(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,108,97,115,116,46,106,115,111,110]) { return app.failure([108,97,115,116,32,102,105,120,116,117,114,101], 1); }
+    if !replay(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,99,111,109,109,97,110,100,115,46,106,115,111,110]) { return app.failure([99,111,109,109,97,110,100,115,32,102,105,120,116,117,114,101], 1); }
+    if !replay(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,101,109,112,116,121,45,99,111,109,109,97,110,100,115,46,106,115,111,110]) { return app.failure([101,109,112,116,121,45,99,111,109,109,97,110,100,115,32,102,105,120,116,117,114,101], 1); }
+    if !replay(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,105,110,118,97,108,105,100,46,106,115,111,110]) { return app.failure([105,110,118,97,108,105,100,32,102,105,120,116,117,114,101], 1); }
+    if !replay(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,115,117,108,116,45,116,101,120,116,47,110,111,110,116,101,120,116,46,106,115,111,110]) { return app.failure([110,111,110,116,101,120,116,32,102,105,120,116,117,114,101], 1); }
+    return app.success([116,101,110,32,114,101,112,111,114,116,32,97,110,100,32,102,111,117,114,32,114,101,112,108,97,121,32,102,105,120,116,117,114,101,115,32,112,97,115,115,101,100]);
+}

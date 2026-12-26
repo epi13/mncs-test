@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.replay-view",
+  "source": "../native/mncs/test/replay_view.mncs",
+  "module": "mncs.test.replay_view",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "3196de6c8f68a4bf2e9e71b1185c3d4405b0bbcee1eb18a0fc88b4f0f13ee84f",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

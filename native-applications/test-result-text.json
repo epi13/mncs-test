@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.result-text",
+  "source": "../native/mncs/test/result_text.mncs",
+  "module": "mncs.test.result_text",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "d275f3f2931db9f783a9340a4ea40c1fdabe6c83c429cf21056cb4e87e24614f",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

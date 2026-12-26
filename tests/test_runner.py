@@ -276,30 +276,15 @@ class RunnerTests(unittest.TestCase):
                 "mncs-test replay --format text\n",
             )
             self.assertEqual(string_scalar_parses, [])
-            replay_schema = native_results[1]
-            self.assertEqual(
-                replay_schema["reproduction_command_text"],
-                stored["reproduction"]["command"],
-            )
-            self.assertEqual(
-                replay_schema["reproduction_replay_command_text"],
-                stored["reproduction"]["replay_command"],
-            )
-            self.assertNotIn("reproduction_command_start", replay_schema)
-            self.assertNotIn("reproduction_replay_command_start", replay_schema)
-            self.assertEqual(
-                native_apps,
-                [
-                    "test-public-result-json-key-order.json",
-                    "test-replay-schema.json",
-                ],
-            )
+            self.assertEqual(native_apps, ["test-replay-view.json"])
+            self.assertTrue(native_results[0]["text_projection_supported"])
+
 
     @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
-    def test_replay_text_falls_back_for_native_string_decode_bound(self):
+    def test_replay_text_preserves_commands_across_native_pages(self):
         with tempfile.TemporaryDirectory(prefix="mncs-test-replay-text-long-") as directory:
             result_path = Path(directory) / "result.json"
-            command = "x" * 300
+            command = "x" * 4095 + "🪐" * 300
             result_path.write_bytes(
                 mncs_test.json_bytes(
                     {
@@ -405,7 +390,7 @@ class RunnerTests(unittest.TestCase):
                 [call.args[0] for call in native_app.call_args_list],
                 [
                     "test-public-result-json-key-order.json",
-                    "test-replay-schema.json",
+                    "test-replay-view.json",
                     "test-public-document.json",
                     "test-public-document.json",
                 ],
@@ -479,7 +464,7 @@ class RunnerTests(unittest.TestCase):
                 native_apps,
                 [
                     "test-public-result-json-key-order.json",
-                    "test-replay-schema.json",
+                    "test-replay-view.json",
                 ],
             )
 
@@ -556,18 +541,15 @@ class RunnerTests(unittest.TestCase):
             document = json.loads(result.read_text(encoding="utf-8"))
             self.assertEqual(document["schema_version"], "mncs.test-result/1")
             self.assertEqual(document["verdict"], "PASS")
-            reference_text = io.StringIO()
-            with redirect_stdout(reference_text):
-                mncs_test.print_result(document, "text")
             native_text = mncs_test._native_public_result_text_payload(
-                result.read_bytes(),
-                mncs=str(MNCS),
-                cwd=REPO,
+                result.read_bytes(), report=document,
+                mncs=str(MNCS), cwd=REPO,
                 environment=mncs_test.native_application_environment(REPO),
             )
-            self.assertEqual(completed.stdout, reference_text.getvalue())
-            if native_text is not None:
-                self.assertEqual(native_text.decode("utf-8"), reference_text.getvalue())
+            self.assertIsNotNone(native_text)
+            self.assertEqual(completed.stdout, native_text.decode("utf-8"))
+            for case in document["tests"]:
+                self.assertIn(f"  {case['id']}: {case['status']} [{case['verdict']}]", completed.stdout)
             identity_material = {
                 "manifest": document["provenance"]["manifest"],
                 "source": document["provenance"]["source"],

@@ -61,9 +61,8 @@ CHECK_RESULT_PROJECTION_RESULT_SCHEMA = "mncs.test-check-result-projection/1"
 CHECK_RESULT_JSON_NATIVE_REQUEST_SCHEMA = "mncs.test-check-result-json-native-request/5"
 CHECK_RESULT_JSON_NATIVE_RESULT_SCHEMA = "mncs.test-check-result-json-native/5"
 PUBLIC_RESULT_JSON_REQUEST_SCHEMA = "mncs.test.public-json-token-start/3"
-PUBLIC_RESULT_TEXT_REQUEST_SCHEMA = "mncs.test.public-result-text-request/2"
-PUBLIC_RESULT_TEXT_WINDOW_REQUEST_SCHEMA = "mncs.test.public-result-text-window-request/1"
-PUBLIC_RESULT_TEXT_RESULT_SCHEMA = "mncs.test.public-result-text/2"
+PUBLIC_RESULT_TEXT_REQUEST_SCHEMA = "mncs.test.public-result-text-request/3"
+PUBLIC_RESULT_TEXT_RESULT_SCHEMA = "mncs.test.public-result-text/3"
 PUBLIC_RESULT_JSON_RESULT_SCHEMA = "mncs.test.public-json-token/3"
 PUBLIC_RESULT_JSON_WINDOW_REQUEST_SCHEMA = "mncs.test.public-json-token-window/4"
 PUBLIC_RESULT_JSON_KEY_ORDER_REQUEST_SCHEMA = "mncs.test.public-json-key-order-request/1"
@@ -85,8 +84,8 @@ NATIVE_EXECUTION_RESULT_ADJUDICATION_MAX_DOCUMENT_BYTES = 16_384
 NATIVE_EXECUTION_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES = (
     EXECUTION_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES
 )
-REPLAY_SCHEMA_REQUEST_SCHEMA = "mncs.test.replay-schema-request/1"
-REPLAY_SCHEMA_RESULT_SCHEMA = "mncs.test.replay-schema/4"
+REPLAY_SCHEMA_REQUEST_SCHEMA = "mncs.test.replay-view-request/1"
+REPLAY_SCHEMA_RESULT_SCHEMA = "mncs.test.replay-view/1"
 FAMILY_CHECK_MANIFEST_NATIVE_REQUEST_SCHEMA = "mncs.test.family-check-manifest-request/1"
 FAMILY_CHECK_MANIFEST_NATIVE_RESULT_SCHEMA = "mncs.test.family-check-manifest/2"
 FAMILY_CHECK_MANIFEST_NATIVE_MAX_BYTES = 65_536
@@ -95,9 +94,7 @@ PUBLIC_RESULT_JSON_INPUT_MAX_CHUNKS = 64
 PUBLIC_RESULT_JSON_WINDOW_BYTES = 4096
 PUBLIC_RESULT_JSON_V1_MAX_OUTPUT_BYTES = 8192
 PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES = 65536
-PUBLIC_RESULT_TEXT_MAX_INPUT_BYTES = PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
-PUBLIC_RESULT_TEXT_MAX_OUTPUT_BYTES = 2048
-PUBLIC_RESULT_TEXT_WINDOW_CHUNKS = 4
+PUBLIC_RESULT_TEXT_MAX_INPUT_BYTES = 1_048_576
 PUBLIC_RESULT_JSON_FAMILY_WINDOW_BYTES = 4096
 CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES = 16896
 PUBLIC_RESULT_JSON_KEY_ORDER_MAX_INPUT_BYTES = PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES
@@ -310,100 +307,82 @@ def _decode_public_result_chunks(
 
 
 def _native_public_result_text_payload(
-    document: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
+    document: bytes, *, mncs: str, cwd: Path, environment: dict[str, str],
+    report: dict[str, Any] | None = None,
 ) -> bytes | None:
-    """Project a bounded serialized TestResult into CLI text in MNCS."""
+    """Transport one complete report, or bounded pages of the same observations."""
+    transport = {"mncs": mncs, "cwd": cwd, "environment": environment}
+    if report is None or len(report.get("tests", [])) <= 2048:
+        rendered = _render_text_page(document, first=True, last=True, **transport)
+        if rendered is not None or report is None:
+            return rendered
+
+    # Opaque artifacts and returned values can dwarf the display fields.
+    # Preserve empty objects and missing keys in the reduced wire records.
+    def fields(row, names):
+        view = {key: row[key] for key in names if key in row}
+        failure = row.get("failure")
+        if isinstance(failure, dict):
+            view["failure"] = ({"message": failure.get("message", "")} if failure else {})
+        return view
+
+    base = fields(report, ("id", "classification", "verdict", "summary"))
+    rows = report.get("tests", [])
+    output = bytearray()
+    offset = 0
+    while True:
+        end = min(offset + 512, len(rows))
+        while True:
+            page = dict(base, tests=[fields(row, ("id", "status", "verdict"))
+                                     for row in rows[offset:end]])
+            part = _render_text_page(
+                compact_json(page, sort_keys=False).encode("utf-8"),
+                first=offset == 0, last=end == len(rows), **transport,
+            )
+            if part is not None:
+                break
+            if end - offset <= 1:
+                raise AdapterError("a single TestResult text record exceeds native limits")
+            end = (offset + end) // 2
+        output.extend(part)
+        if end == len(rows):
+            return bytes(output)
+        offset = end
+
+
+def _render_text_page(
+    document: bytes, *, first: bool, last: bool, mncs: str,
+    cwd: Path, environment: dict[str, str],
+) -> bytes | None:
     if not document or len(document) > PUBLIC_RESULT_TEXT_MAX_INPUT_BYTES:
         return None
-    prepared = _native_public_result_document_request(document)
-    if prepared is None:
-        return None
-    base_request, source_length = prepared
-    source_chunks = base_request["document"]["chunks"]
-    input_sha256 = base_request["input_sha256"]
-    if (
-        source_length != len(document)
-        or len(source_chunks) > PUBLIC_RESULT_JSON_INPUT_MAX_CHUNKS
-        or not isinstance(input_sha256, str)
-        or not SHA256_HEX.fullmatch(input_sha256)
-    ):
-        return None
-    continuation: dict[str, Any] | None = None
-    for start in range(0, len(source_chunks), PUBLIC_RESULT_TEXT_WINDOW_CHUNKS):
-        selected_chunks = source_chunks[start : start + PUBLIC_RESULT_TEXT_WINDOW_CHUNKS]
-        window_document = {
-            "chunks": selected_chunks,
-            "byte_length": sum(chunk["length"] for chunk in selected_chunks),
-        }
-        more = start + len(selected_chunks) < len(source_chunks)
-        if continuation is None:
-            app_name = "test-public-result-text.json"
-            request_schema = PUBLIC_RESULT_TEXT_REQUEST_SCHEMA
-            request = {
-                "schema_version": request_schema,
-                "document": window_document,
-                "input_sha256": input_sha256,
-                "more": more,
-            }
-        else:
-            app_name = "test-public-result-text-window.json"
-            request_schema = PUBLIC_RESULT_TEXT_WINDOW_REQUEST_SCHEMA
-            request = {
-                "schema_version": request_schema,
-                "document": window_document,
-                "input_sha256": input_sha256,
-                "state": continuation,
-                "more": more,
-            }
-        try:
-            result = run_native_app(
-                app_name,
-                request,
-                request_schema=request_schema,
-                result_schema=PUBLIC_RESULT_TEXT_RESULT_SCHEMA,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-                step_budget=8_000_000,
-            )
-        except (NativeBudgetExhaustedError, NativeInputBoundError):
-            return None
-        except NativeTransportError as error:
-            raise AdapterError(f"MNCS native TestResult text projection failed: {error}") from error
-
-        if result.get("schema_version") != PUBLIC_RESULT_TEXT_RESULT_SCHEMA:
-            raise AdapterError("MNCS TestResult text projection returned an unsupported result schema")
-        if type(result.get("supported")) is not bool:
-            raise AdapterError("MNCS TestResult text projection returned malformed support metadata")
-        if not result["supported"]:
-            return None
-        if result.get("input_sha256") != input_sha256 or type(result.get("done")) is not bool:
-            raise AdapterError("MNCS TestResult text projection returned malformed continuation metadata")
-        if not result["done"]:
-            if not more or result.get("byte_length") != 0 or result.get("chunk_count") != 0:
-                raise AdapterError("MNCS TestResult text projection returned an invalid continuation window")
-            continuation = result.get("state")
-            if not isinstance(continuation, dict):
-                raise AdapterError("MNCS TestResult text projection returned malformed continuation state")
-            continue
-        if more:
-            raise AdapterError("MNCS TestResult text projection completed before the final input window")
-        byte_length = result.get("byte_length")
-        if (
-            type(byte_length) is not int
-            or not 0 < byte_length <= PUBLIC_RESULT_TEXT_MAX_OUTPUT_BYTES
-        ):
-            raise AdapterError("MNCS TestResult text projection returned malformed output metadata")
-        return _decode_public_result_chunks(
-            result,
-            byte_length=byte_length,
-            maximum_chunks=2,
+    try:
+        result = run_native_app(
+            "test-result-text.json",
+            {"schema_version": PUBLIC_RESULT_TEXT_REQUEST_SCHEMA,
+             "document": document.decode("utf-8"), "first": first, "last": last},
+            request_schema=PUBLIC_RESULT_TEXT_REQUEST_SCHEMA,
+            result_schema=PUBLIC_RESULT_TEXT_RESULT_SCHEMA,
+            mncs=mncs, cwd=cwd, environment=environment, step_budget=8_000_000,
         )
-    return None
+    except (NativeBudgetExhaustedError, NativeInputBoundError, UnicodeDecodeError):
+        return None
+    except NativeTransportError as error:
+        raise AdapterError(f"MNCS native TestResult text projection failed: {error}") from error
+    lines = result.get("lines")
+    if (result.get("supported") is not True or result.get("done") is not True
+            or not isinstance(lines, list) or not 1 <= len(lines) <= 2050):
+        raise AdapterError("MNCS returned malformed text output")
+    output = bytearray()
+    for line in lines:
+        if (not isinstance(line, dict) or not isinstance(line.get("prefix"), list)
+                or not isinstance(line.get("body"), list) or line.get("ending") != "\n"):
+            raise AdapterError("MNCS returned a malformed text line")
+        for part in (*line["prefix"], *line["body"], line["ending"]):
+            if not isinstance(part, str):
+                raise AdapterError("MNCS returned a malformed text segment")
+            output.extend(part.encode("utf-8"))
+    return bytes(output)
 
 
 def _decode_public_result_token_tape_chunks(
@@ -848,13 +827,13 @@ def _native_replay_json_payload(
     )
     if ordered is None:
         return None
-    schema_valid = _native_replay_schema_valid(
+    view = _native_replay_schema_result(
         ordered,
         mncs=mncs,
         cwd=cwd,
         environment=environment,
     )
-    if schema_valid is not True:
+    if view is None or not view["result_schema_valid"]:
         return None
     canonical = _native_public_result_document_payload(
         ordered,
@@ -885,134 +864,39 @@ def _native_replay_schema_result(
     environment: dict[str, str],
 ) -> dict[str, Any] | None:
     """Parse a bounded replay result and return its native field projection."""
-    packed = _native_public_result_document_request(document)
-    if packed is None:
+    if not document or len(document) > PUBLIC_RESULT_TEXT_MAX_INPUT_BYTES:
         return None
-    start_request, source_length = packed
-    request = {
-        "schema_version": REPLAY_SCHEMA_REQUEST_SCHEMA,
-        "document": start_request["document"],
-        "input_sha256": start_request["input_sha256"],
-    }
     try:
-        result = run_native_app(
-            "test-replay-schema.json",
-            request,
+        view = run_native_app(
+            "test-replay-view.json",
+            {"schema_version": REPLAY_SCHEMA_REQUEST_SCHEMA, "document": document.decode("utf-8")},
             request_schema=REPLAY_SCHEMA_REQUEST_SCHEMA,
             result_schema=REPLAY_SCHEMA_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            step_budget=8_000_000,
+            mncs=mncs, cwd=cwd, environment=environment,
         )
-    except (NativeBudgetExhaustedError, NativeInputBoundError):
+    except (NativeBudgetExhaustedError, NativeInputBoundError, UnicodeDecodeError):
         return None
     except NativeTransportError as error:
         raise AdapterError(f"native Test replay schema validation failed: {error}") from error
-
-    if result.get("schema_version") != REPLAY_SCHEMA_RESULT_SCHEMA:
-        raise AdapterError("MNCS replay schema app returned an unsupported result schema")
-    if (
-        type(result.get("supported")) is not bool
-        or type(result.get("result_schema_valid")) is not bool
-        or type(result.get("text_projection_supported")) is not bool
-        or type(result.get("reproduction_command_present")) is not bool
-        or type(result.get("reproduction_replay_command_present")) is not bool
-        or type(result.get("document_length")) is not int
-        or result.get("document_length") != source_length
-        or result.get("input_sha256") != start_request["input_sha256"]
-    ):
-        raise AdapterError("MNCS replay schema app returned malformed validation metadata")
-    for text_name, length_name in (
-        ("reproduction_command_text", "reproduction_command_text_length"),
-        ("reproduction_replay_command_text", "reproduction_replay_command_text_length"),
-    ):
-        raw_text = result.get(text_name)
-        length = result.get(length_name)
-        try:
-            text_length = len(raw_text.encode("utf-8")) if isinstance(raw_text, str) else -1
-        except UnicodeEncodeError:
-            text_length = -1
-        if (
-            not isinstance(raw_text, str)
-            or type(length) is not int
-            or not 0 <= length <= 256
-            or text_length != length
-        ):
-            raise AdapterError("MNCS replay schema app returned malformed decoded text")
-    if not result["supported"]:
-        return None
-    return result
-
-
-def _native_replay_schema_valid(
-    document: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> bool | None:
-    """Check a bounded result document's schema through the MNCS JSON parser."""
-    result = _native_replay_schema_result(
-        document,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if result is None:
-        return None
-    return result["result_schema_valid"]
+    if (view.get("supported") is not True
+            or type(view.get("result_schema_valid")) is not bool
+            or type(view.get("text_projection_supported")) is not bool):
+        raise AdapterError("MNCS replay returned malformed schema metadata")
+    return view
 
 
 def _native_replay_text_commands(
-    source: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
+    source: bytes, *, mncs: str, cwd: Path, environment: dict[str, str],
 ) -> tuple[str, str] | None:
-    """Project and decode bounded replay command strings in MNCS."""
-    ordered = _native_public_result_key_order(
-        source,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if ordered is None:
+    view = _native_replay_schema_result(source, mncs=mncs, cwd=cwd, environment=environment)
+    if not view or not view["result_schema_valid"] or not view["text_projection_supported"]:
         return None
-    result = _native_replay_schema_result(
-        ordered,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if (
-        result is None
-        or result["result_schema_valid"] is not True
-        or result["text_projection_supported"] is not True
-    ):
-        return None
-
-    def decoded_text(present_name: str, text_name: str) -> str:
-        if not result[present_name]:
-            if result[text_name] != "":
-                raise AdapterError("MNCS replay schema app returned text without a present command")
-            return ""
-        value = result.get(text_name)
-        if not isinstance(value, str):
-            raise AdapterError("MNCS replay schema app returned non-text command content")
-        return value
-
-    return (
-        decoded_text(
-            "reproduction_command_present",
-            "reproduction_command_text",
-        ),
-        decoded_text(
-            "reproduction_replay_command_present",
-            "reproduction_replay_command_text",
-        ),
-    )
+    lines = view.get("lines")
+    if (not isinstance(lines, list) or len(lines) != 2
+            or not all(isinstance(line, list) and all(isinstance(page, str) for page in line)
+                       for line in lines)):
+        raise AdapterError("MNCS replay returned malformed command pages")
+    return "".join(lines[0]), "".join(lines[1])
 
 
 def _public_result_input_chunks(document: bytes) -> list[bytes]:
@@ -7715,36 +7599,9 @@ def result_paths(args: argparse.Namespace, cwd: Path) -> tuple[Path | None, Path
     return result_path, check_path, artifact_root
 
 
-def print_result(
-    result: dict[str, Any],
-    output_format: str,
-    *,
-    serialized_json: bytes | None = None,
-    serialized_text: bytes | None = None,
-) -> None:
-    if output_format == "text":
-        if serialized_text is not None:
-            sys.stdout.write(serialized_text.decode("utf-8"))
-            return
-        summary = result.get("summary", {})
-        print(
-            f"{result.get('id', 'mncs-test')}: {result.get('verdict')} "
-            f"({result.get('classification')}) — "
-            f"{summary.get('passed', 0)} passed, {summary.get('failed', 0)} failed, "
-            f"{summary.get('skipped', 0)} skipped, {summary.get('unsupported', 0)} unsupported"
-        )
-        for item in result.get("tests", []):
-            suffix = ""
-            if isinstance(item.get("failure"), dict):
-                suffix = f": {item['failure'].get('message', '')}"
-            print(f"  {item.get('id')}: {item.get('status')} [{item.get('verdict')}]" + suffix)
-        if result.get("failure"):
-            print(f"failure: {result['failure'].get('message', '')}")
-        return
-    if serialized_json is not None:
-        sys.stdout.write(serialized_json.decode("utf-8"))
-        return
-    print(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False))
+def print_result(payload: bytes) -> None:
+    """Forward completed output without reserializing the report."""
+    sys.stdout.write(payload.decode("utf-8"))
 
 
 def print_cli_json(
@@ -8614,20 +8471,14 @@ def run_manifest(args: argparse.Namespace) -> int:
                 cwd=cwd,
                 environment=environment,
             )
-    native_text_payload = None
+    payload = result_payload
     if args.format == "text":
-        native_text_payload = _native_public_result_text_payload(
-            result_payload,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
+        payload = _native_public_result_text_payload(
+            result_payload, report=result, mncs=mncs, cwd=cwd, environment=environment,
         )
-    print_result(
-        result,
-        args.format,
-        serialized_json=result_payload,
-        serialized_text=native_text_payload,
-    )
+        if payload is None:
+            raise AdapterError("native report renderer returned no output")
+    print_result(payload)
     return int(result["exit_code"])
 
 

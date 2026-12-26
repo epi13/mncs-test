@@ -522,114 +522,27 @@ def test_print_result_uses_preformatted_json_without_host_reserialization(
         "dumps",
         side_effect=AssertionError("JSON output must reuse the serialized bytes"),
     ):
-        mncs_test.print_result(
-            {"native": "tree"},
-            "json",
-            serialized_json=payload,
-        )
+        mncs_test.print_result(payload)
 
     assert capsys.readouterr().out.encode("utf-8") == payload
 
 
-def test_native_text_result_projection_matches_reference_and_declines_escapes(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+def test_text_transport_sends_one_document_and_reuses_rendered_bytes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    result = {
-        "id": "mncs:test-native-text 🪐",
-        "verdict": "FAIL",
-        "classification": "test_failure",
-        "summary": {"passed": 1, "failed": 1, "skipped": 1, "unsupported": 1},
-        "tests": [
-            {
-                "id": "case-雪",
-                "status": "failed",
-                "verdict": "FAIL",
-                "failure": {"message": "Lúna 東京 — expected 4, observed 3"},
-            },
-            {"id": "case-ok", "status": "passed", "verdict": "PASS"},
-            {
-                "id": "case-empty-failure",
-                "status": "passed",
-                "verdict": "PASS",
-                "failure": {},
-            },
-        ],
-        "failure": {"message": "suite failure: independent golden"},
-    }
-    mncs_test.print_result(result, "text")
-    expected = capsys.readouterr().out.encode("utf-8")
-
-    payload = _python_result_bytes(result)
-    native_apps: list[str] = []
-    real_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(
-        name: str,
-        request: dict[str, object],
-        **kwargs: object,
-    ) -> dict[str, object]:
-        native_apps.append(name)
-        return real_run_native_app(name, request, **kwargs)
-
-    with mock.patch.object(mncs_test, "run_native_app", side_effect=observe_native_app):
-        actual = mncs_test._native_public_result_text_payload(
-            payload,
-            mncs=str(MNCS),
-            cwd=tmp_path,
+    # Native integration owns the golden cases. Check the remaining CLI boundary.
+    fixture = ROOT / "tests/fixtures/result-text/wide.json"
+    request = json.loads(fixture.read_text(encoding="utf-8"))
+    with mock.patch.object(mncs_test, "run_native_app", wraps=mncs_test.run_native_app) as invoke:
+        rendered = mncs_test._native_public_result_text_payload(
+            request["document"].encode(), mncs=str(MNCS), cwd=tmp_path,
             environment=_native_environment(),
         )
-    assert actual == expected
-    assert native_apps == ["test-public-result-text.json"]
-
-    wide_document = _python_result_bytes({**result, "unused_payload": "x" * 20000})
-    assert 8192 < len(wide_document) <= 65536
-    with mock.patch.object(mncs_test, "run_native_app", side_effect=observe_native_app):
-        wide_actual = mncs_test._native_public_result_text_payload(
-            wide_document,
-            mncs=str(MNCS),
-            cwd=tmp_path,
-            environment=_native_environment(),
-        )
-    assert wide_actual == expected
-    wide_window_count = (
-        len(mncs_test._public_result_input_chunks(wide_document))
-        + mncs_test.PUBLIC_RESULT_TEXT_WINDOW_CHUNKS
-        - 1
-    ) // mncs_test.PUBLIC_RESULT_TEXT_WINDOW_CHUNKS
-    assert native_apps == ["test-public-result-text.json"] * 2 + [
-        "test-public-result-text-window.json"
-    ] * (wide_window_count - 1)
-
-    mncs_test.print_result(result, "text", serialized_text=actual)
-    assert capsys.readouterr().out.encode("utf-8") == expected
-
-    empty_root_failure = {**result, "failure": {}}
-    mncs_test.print_result(empty_root_failure, "text")
-    empty_root_expected = capsys.readouterr().out.encode("utf-8")
-    empty_root_actual = mncs_test._native_public_result_text_payload(
-        _python_result_bytes(empty_root_failure),
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_native_environment(),
-    )
-    assert empty_root_actual == empty_root_expected
-
-    escaped = {
-        **result,
-        "tests": [{
-            "id": "case",
-            "status": "failed",
-            "verdict": "FAIL",
-            "failure": {"message": "line one\nline two"},
-        }],
-    }
-    assert mncs_test._native_public_result_text_payload(
-        _python_result_bytes(escaped),
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_native_environment(),
-    ) is None
+    invoke.assert_called_once()
+    assert invoke.call_args.args[1]["document"] == request["document"]
+    assert rendered == request["golden"].encode()
+    mncs_test.print_result(rendered)
+    assert capsys.readouterr().out == request["golden"]
 
 
 def test_family_check_error_response_uses_native_json_serializer(
@@ -2002,10 +1915,12 @@ def test_compile_failure_runner_keeps_medium_public_result_native(
     assert document["tests"][0]["status"] == "expected_failure"
     assert document["tests"][0]["diagnostics"]
     assert result_path.read_bytes() == _python_result_bytes(document)
-    reference_text = io.StringIO()
-    with redirect_stdout(reference_text):
-        mncs_test.print_result(document, "text")
-    assert captured.out == reference_text.getvalue()
+    case = document["tests"][0]
+    assert captured.out == (
+        f"{document['id']}: PASS ({document['classification']}) — "
+        "1 passed, 0 failed, 0 skipped, 0 unsupported\n"
+        f"  {case['id']}: expected_failure [PASS]\n"
+    )
     assert public_calls
     assert all(call["status"] == "success" for call in public_calls)
     assert all(call.get("input_bytes", 0) > 0 for call in public_calls)
@@ -2014,15 +1929,8 @@ def test_compile_failure_runner_keeps_medium_public_result_native(
         for call in public_calls
     )
     assert all(not call.get("has_typed_tree") for call in public_calls)
-    text_calls = [
-        call
-        for call in app_calls
-        if call["application"] in {
-            "test-public-result-text.json",
-            "test-public-result-text-window.json",
-        }
-    ]
-    assert text_calls
+    text_calls = [call for call in app_calls if call["application"] == "test-result-text.json"]
+    assert len(text_calls) == 1
     assert all(call["status"] == "success" for call in text_calls)
     assert text_calls[-1]["supported"] is True
     assert text_calls[-1]["done"] is True

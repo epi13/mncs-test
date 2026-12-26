@@ -283,6 +283,26 @@ continuation. A 29,188-byte nested array now completes natively in ten bounded
 calls; its 37,377-byte output and digest match the independent golden under
 the existing 8,000,000-step ceiling.
 
+For CLI text, `mncs.test.result_text` reads the serialized report through
+Gen 10 structured projection. MNCS produces the heading, case lines, failure
+details, line endings and footer. It distinguishes a missing failure from
+an empty object, and handles escaped or multibyte messages in decoded
+UTF-8 pages. The normal path sends one report, with no parser state sent
+back to the adapter. The prior versioned window applications remain
+available for existing callers.
+
+A request accepts up to 1 MiB of input text and 2,048 cases within the
+structured artifact limits. When a report exceeds these limits, the
+adapter transports display fields in batches of up to 512 cases, reducing
+the size on a bound refusal. First and last flags keep the heading and
+footer unique. A single display record must fit one request. Scalar fields
+other than messages must fit 4,096 UTF-8 bytes.
+
+`mncs.test.replay_view` checks the stored result schema and projects the
+two recorded command strings in a single invocation. The application has
+only structured I/O authority. Non-text commands and offline replay retain
+the compatibility reader.
+
 For decoded runtime outcomes, `mncs.test.execution_adjudication_v1` owns the
 Test runner's execution-status, expected-failure, native-verdict, and suite
 result policy. Retained-session batches are projected into bounded cases and
