@@ -59,3 +59,27 @@ original callable and agree byte for byte except for their single-digit request
 IDs. The test checks the returned verdict separately from VM completion.
 The published file is `.mncs/retained-artifact.json`. The application build
 provider and the compatibility runner have separate integration coverage.
+
+## Application build and retained execution
+
+The application-build entry in [.mncs/project-state.json](../.mncs/project-state.json)
+runs [application_build_vm.mncs](../tests/application_build_vm.mncs) from the Test
+root with Language 649a768 or newer. It grants read access to the root source
+and the native Test library, plus process access to the sibling Compiler
+Stage-0 probe and release VM. It uses the compiler's application-build/4
+protocol directly. This regression covers the provider protocol independently
+of the compatibility runner.
+
+The test checks the verified entry and interface, publishes the artifact,
+then feeds two calls to a single VM session. Both replies must have the
+expected request ID, artifact identity, return status, PASS variant and
+suite counts. The test publishes the compiler response and a versioned
+summary under `.mncs/` and emits an admission containing the summary
+digest. The two files are `native-application-build.json` and
+`native-application-build-vm-result.json`. The old Python test's environment
+output directory and debug VM defaults no longer apply.
+
+The verifier only launches this exact command for its own repository when
+execution budget remains. Other repositories cannot supply commands to run.
+The MNCS coherence policy must admit the new evidence before the verifier
+reports an executed verdict. Previous files alone cannot satisfy the check.

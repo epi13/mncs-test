@@ -72,8 +72,9 @@ Language 72fbf60 supplies Profile 0.19 `structured_publish` and contextual
 publishes a compiler artifact and validates a complete three-call VM transcript
 in MNCS. It sends all requests before reading the results. A runner that
 constructs the next request from the prior response still needs interactive
-I/O for a live process. Large suite artifacts can also exceed the 32,768-node
-structured input limit. The single-test fixture fits that bound.
+I/O for a live process. Language 649a768 accepts up to 131,072 nodes for captured JSON.
+This covers the application-build/4 response including its VM artifact.
+Typed file reads retain the 32,768-node limit.
 
 ## Inventory filtering and semantic recall
 
@@ -161,10 +162,12 @@ a different backend.
   launchers bind fixed capability grants. Preserve integration checks
   for those interfaces until their replacements run end to end.
 
-The family verifier runs four native obligations. Its remaining external
-application-build obligation uses `python3 tools/test_application_build_vm.py`
-and must be checked separately. A pass there does not change the verifier's
-INCOMPLETE summary.
+The family verifier runs four declaration suites and the native
+application-build integration. The latter supplies fresh external evidence
+to the MNCS coherence policy. A dry run, insufficient execution budget,
+missing sibling tool or failed integration supplies no new evidence.
+The verifier still uses Python to launch the fixed command and transport
+the evidence. The compiler request, VM calls and verdict checks run in MNCS.
 
 ## Digest transport
 

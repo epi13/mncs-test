@@ -1,0 +1,284 @@
+mncs 0.19;
+module tests.application_build_vm;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+use mncs.std.json_emit.v1 as json;
+
+fn process(context: ApplicationContext, program: [byte; up_to 1024], args: [[byte; up_to 1024]; up_to 256],
+    chunks: [[byte; up_to 4096]; up_to 256]) -> (result: ProcessRequest) {
+    let envelope: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: program, argv: args, argv_count: args.len, current_dir: context.current_dir,
+        environment: [], environment_count: 0, resources: envelope, stdin: [],
+        stdin_chunks: chunks, stdin_chunk_count: chunks.len,
+        stdout_limit: 4194304, stderr_limit: 4096, deadline_ms: 120000
+    };
+}
+
+fn emit(req: ProcessRequest) -> (result: ProcessCapture)
+    capability compiler effect process_run authorized_by compiler
+{ return process_run(req); }
+
+fn serve(req: ProcessRequest) -> (result: ProcessCapture)
+    capability vm effect process_run authorized_by vm
+{ return process_run(req); }
+
+fn exited(obs: ProcessCapture) -> (result: bool) {
+    return obs.has_exit_code && obs.exit_code == 0 && !obs.timed_out && !obs.stdout_truncated && !obs.stderr_truncated;
+}
+
+// ProcessCapture uses 4096-byte pages. Track absolute frame boundaries so
+// a line can span pages and two lines can share the same page.
+record Lines { ends: [u64; 4], count: u64 }
+fn scan(page: [byte; up_to 4096], base: u64, previous: Lines) -> (result: Lines) {
+    iterate i over page carrying lines: Lines = previous {
+        let found: bool = page[i] == 10;
+        let slot: u64 = select(lines.count < 4, lines.count, 0);
+        let end: u64 = select(found, base + i, lines.ends[slot]);
+        next lines = Lines { ends: replace(lines.ends, slot, end), count: lines.count + select(found, 1, 0) };
+    }
+    return lines;
+}
+
+record Frame { parts: [[byte; up_to 4096]; 16], count: u64 }
+fn frame(obs: ProcessCapture, start: u64, end: u64) -> (result: [[byte; up_to 4096]; up_to 16]) {
+    let empty: [byte; up_to 4096] = [];
+    let initial: Frame = Frame { parts: [empty; 16], count: 0 };
+    iterate i over obs.stdout carrying acc: Frame = initial {
+        let base: u64 = i * 4096;
+        let page: [byte; up_to 4096] = obs.stdout[i];
+        let lo: u64 = select(start > base, start -% base, 0);
+        let hi: u64 = select(end < base + page.len, end -% base, page.len);
+        let take: bool = base < end && lo < hi;
+        let part: [byte; up_to 4096] = page[select(take,lo,0)..select(take,hi,0)];
+        next acc = Frame { parts: replace(acc.parts, acc.count, part), count: acc.count + select(take,1,0) };
+    }
+    return acc.parts[0..acc.count];
+}
+
+
+record Wire { parts: [[byte; up_to 4096]; 256], count: u64 }
+fn push(w: Wire, part: [byte; up_to 4096]) -> (result: Wire) {
+    return Wire { parts: replace(w.parts, w.count, part), count: w.count + 1 };
+}
+
+// Escape raw chunks without interpreting a partial UTF-8 character.
+record Escaped { bytes: [byte; 4096], count: u64 }
+fn escape(chunk: [byte; up_to 64]) -> (result: [byte; up_to 4096]) {
+    let seed: Escaped = Escaped { bytes: [0; 4096], count: 0 };
+    iterate i over chunk carrying state: Escaped = seed {
+        let writer: Writer = json.put_quoted_byte(json.open(), chunk[i]);
+        let live: [byte; up_to 64] = writer.buf[0..writer.len];
+        iterate j over live carrying acc: Escaped = state {
+            next acc = Escaped { bytes: replace(acc.bytes, acc.count, live[j]), count: acc.count + 1 };
+        }
+        next state = acc;
+    }
+    return state.bytes[0..state.count];
+}
+
+fn quoted(chunk: [byte; up_to 64], encoded: [byte; up_to 4096]) -> (result: [byte; up_to 4096]) {
+    if encoded[0] == 34 { return encoded[1..encoded.len-2]; }
+    return escape(chunk);
+}
+
+fn locate(name: [byte; up_to 64]) -> (result: u64)
+    capability libraries effect fs_list authorized_by libraries
+{
+    let count: u64 = fs_list_count();
+    iterate i up_to 256 carrying index: u64 = count {
+        let value: [byte; up_to 64] = fs_entry_name_at(select(i < count, i, 0));
+        next index = select(i < count && seq.equals_byte_view(name, value), i, index);
+    }
+    return index;
+}
+
+fn include(w: Wire, index: u64) -> (result: Wire)
+    capability libraries
+    effect fs_list authorized_by libraries
+    effect fs_read authorized_by libraries
+    capability artifacts
+    effect structured_write authorized_by artifacts
+{
+    let size: u64 = fs_entry_size_at(index);
+    if size == 0 || size > 7680 { return w; }
+    iterate i up_to 120 carrying state: Wire = w {
+        let chunk: [byte; up_to 64] = fs_read_bytes_at(index, i * 64, 64);
+        let encoded: [[byte; up_to 4096]; up_to 1024] = structured_encode(chunk);
+        let part: [byte; up_to 4096] = quoted(chunk, encoded[0]);
+        next state = Wire { parts: replace(state.parts, state.count, part), count: state.count + select(chunk.len > 0, 1, 0) };
+    }
+    return state;
+}
+
+record Interface { status: [byte; up_to 64], identity: [byte; up_to 128] }
+record Entry { status: [byte; up_to 64], interface: Interface, module: [byte; up_to 128], function: [byte; up_to 64] }
+record Artifact { identity: [byte; up_to 128] }
+record Build { schema_version: [byte; up_to 64], status: [byte; up_to 64], entry: Entry, artifact: Artifact }
+record Target { module: [byte; up_to 128], function: [byte; up_to 64] }
+record Request { schema_version: [byte; up_to 64], target: Target, arguments: [u64; up_to 1], step_budget: u64 }
+record Call { schema_version: [byte; up_to 64], id: u64, request: Request }
+record Origin { identity: [byte; up_to 128] }
+record Runtime { vm_contract: [byte; up_to 64], build_origin: Origin }
+record Ready { schema_version: [byte; up_to 64], status: [byte; up_to 64], artifact_id: [byte; up_to 128], runtime: Runtime }
+record Execution { artifact_identity: [byte; up_to 128], status: [byte; up_to 64] }
+record Result { execution: Execution }
+record Reply { schema_version: [byte; up_to 64], id: u64, ok: bool, result: Result }
+
+// Validate each returned SuiteSummary against its field names as well as values.
+fn passed(pages: [[byte; up_to 4096]; up_to 16], expected: u64, artifact: [byte; up_to 128]) -> (result: bool)
+    capability artifacts
+    effect structured_read authorized_by artifacts
+{
+    let reply: Reply = structured_decode(pages, []);
+    if !reply.ok || reply.id != expected || !seq.equals_byte_view(reply.schema_version, [109,110,99,115,46,118,109,46,115,101,115,115,105,111,110,47,49])
+        || !seq.equals_byte_view(reply.result.execution.status, [114,101,116,117,114,110,101,100])
+        || !seq.equals_byte_view(reply.result.execution.artifact_identity, artifact) { return false; }
+    let key3: [byte; up_to 64] = structured_decode(pages, [47,114,101,115,117,108,116,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,51,47,48]);
+    let value3: u64 = structured_decode(pages, [47,114,101,115,117,108,116,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,51,47,49,47,73,110,116,101,103,101,114,47,118,97,108,117,101]);
+    if !seq.equals_byte_view(key3, [102,97,105,108,101,100]) || value3 != 0 { return false; }
+    let key6: [byte; up_to 64] = structured_decode(pages, [47,114,101,115,117,108,116,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,54,47,48]);
+    let value6: u64 = structured_decode(pages, [47,114,101,115,117,108,116,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,54,47,49,47,73,110,116,101,103,101,114,47,118,97,108,117,101]);
+    if !seq.equals_byte_view(key6, [112,97,115,115,101,100]) || value6 != 2 { return false; }
+    let key11: [byte; up_to 64] = structured_decode(pages, [47,114,101,115,117,108,116,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,49,47,48]);
+    let value11: u64 = structured_decode(pages, [47,114,101,115,117,108,116,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,49,47,49,47,73,110,116,101,103,101,114,47,118,97,108,117,101]);
+    if !seq.equals_byte_view(key11, [116,111,116,97,108]) || value11 != 2 { return false; }
+    let key14: [byte; up_to 64] = structured_decode(pages, [47,114,101,115,117,108,116,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,48]);
+    let value14: u64 = structured_decode(pages, [47,114,101,115,117,108,116,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,49,47,73,110,116,101,103,101,114,47,118,97,108,117,101]);
+    if !seq.equals_byte_view(key14, [118,101,114,100,105,99,116,95,99,111,100,101]) || value14 != 0 { return false; }
+    let verdict: [byte; up_to 128] = structured_decode(pages, [47,114,101,115,117,108,116,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,51,47,49,47,70,105,110,105,116,101,47,118,97,114,105,97,110,116,95,105,100]);
+    return seq.equals_byte_view(verdict, [109,110,99,115,58,48,46,50,58,102,105,110,105,116,101,45,118,97,114,105,97,110,116,58,109,110,99,115,46,116,101,115,116,46,97,115,115,101,114,116,105,111,110,115,58,58,86,101,114,100,105,99,116,58,58,80,65,83,83]);
+}
+
+record Cases { id: [byte; up_to 64], verdict: [byte; up_to 64], status: [byte; up_to 64] }
+record Summary { total: u64, passed: u64, failed: u64, verdict: [byte; up_to 64] }
+record Session { runtime: Runtime, calls: u64, batch_calls: u64 }
+record Evidence {
+    schema_version: [byte; up_to 64], kind: [byte; up_to 128], status: [byte; up_to 64],
+    compiler_response_schema: [byte; up_to 64], compiler_response_sha256: [byte; 32],
+    compiler_artifact_identity: [byte; up_to 128], vm_artifact_identity: [byte; up_to 128],
+    entry_interface_identity: [byte; up_to 128], test_cases: [Cases; 2], suite: Summary, retained_session: Session
+}
+
+record Admission {
+    obligation: [byte; up_to 128], subject_digest: [byte; up_to 128],
+    verdict: [byte; up_to 64], evidence_id: [byte; 32]
+}
+
+record PagedApplicationExit {
+    exit_code: i64, stderr: [byte; up_to 1024], stdout: [[byte; up_to 4096]; up_to 1024]
+}
+fn error(message: [byte; up_to 1024], code: i64) -> (result: PagedApplicationExit) {
+    return PagedApplicationExit { exit_code: code, stderr: message, stdout: [] };
+}
+
+// Both JSONL producers terminate compact JSON with LF. Published files omit it.
+fn digest(pages: [[byte; up_to 4096]; up_to 1024]) -> (result: [byte; 32])
+    capability artifacts effect sha256_digest authorized_by artifacts
+{
+    let blank: [byte; up_to 4096] = [];
+    let last: u64 = pages.len - 1;
+    iterate i over pages carrying clean: [[byte; up_to 4096]; 1024] = [blank; 1024] {
+        let page: [byte; up_to 4096] = pages[i];
+        let end: u64 = page.len - select(i == last, 1, 0);
+        next clean = replace(clean, i, page[0..end]);
+    }
+    return sha256_pages(clean[0..pages.len]);
+}
+
+fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
+    capability compiler
+    capability vm
+    capability artifacts
+    capability libraries
+    capability application
+    effect process_run authorized_by compiler
+    effect process_run authorized_by vm
+    effect structured_write authorized_by artifacts
+    effect structured_read authorized_by artifacts
+    effect sha256_digest authorized_by artifacts
+    effect fs_list authorized_by libraries
+    effect fs_read authorized_by libraries
+    effect host_read authorized_by application
+{
+    if context.argv_count != 2 { return error([99,111,109,112,105,108,101,114,32,97,110,100,32,86,77,32,114,101,113,117,105,114,101,100], 2); }
+    let root: [byte; up_to 4096] = host_read();
+    let encoded: [[byte; up_to 4096]; up_to 1024] = structured_encode(root);
+    if encoded.len != 1 { return error([114,111,111,116,32,115,111,117,114,99,101,32,98,111,117,110,100], 1); }
+    let generation: u64 = fs_generation();
+    let blank: [byte; up_to 4096] = [];
+    let empty: Wire = Wire { parts: [blank; 256], count: 0 };
+    // application-build-request/1 with live root source and library modules.
+    let header: Wire = push(empty, [123,34,99,111,109,112,105,108,101,95,97,112,112,108,105,99,97,116,105,111,110,34,58,123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,99,111,109,112,105,108,101,114,46,97,112,112,108,105,99,97,116,105,111,110,45,98,117,105,108,100,45,114,101,113,117,101,115,116,47,49,34,44,34,116,97,114,103,101,116,34,58,34,109,110,99,115,45,118,109,45,48,46,49,34,44,34,114,111,111,116,95,115,111,117,114,99,101,95,105,100,34,58,34,116,101,115,116,115,47,110,97,116,105,118,101,95,97,112,112,108,105,99,97,116,105,111,110,95,98,117,105,108,100,95,114,101,97,100,105,110,101,115,115,46,109,110,99,115,34,44,34,114,111,111,116,95,115,111,117,114,99,101,34,58]);
+    let start: Wire = push(header, encoded[0][0..encoded[0].len-1]);
+    let libs: Wire = push(start, [44,34,101,110,116,114,121,34,58,123,34,109,111,100,117,108,101,34,58,34,116,101,115,116,115,46,110,97,116,105,118,101,95,97,112,112,108,105,99,97,116,105,111,110,95,98,117,105,108,100,95,114,101,97,100,105,110,101,115,115,34,44,34,102,117,110,99,116,105,111,110,34,58,34,97,112,112,108,105,99,97,116,105,111,110,95,101,110,116,114,121,34,125,44,34,109,111,100,117,108,101,115,34,58,123,34,109,110,99,115,46,116,101,115,116,46,97,115,115,101,114,116,105,111,110,115,34,58,34]);
+    let assertions: Wire = include(libs, locate([97,115,115,101,114,116,105,111,110,115,46,109,110,99,115]));
+    let middle: Wire = push(assertions, [34,44,34,109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,34,58,34]);
+    let suite: Wire = include(middle, locate([115,117,105,116,101,46,109,110,99,115]));
+    if assertions.count == libs.count || suite.count == middle.count || generation != fs_generation() {
+        return error([108,105,98,114,97,114,121,32,117,110,97,118,97,105,108,97,98,108,101,32,111,114,32,99,104,97,110,103,101,100], 1);
+    }
+    let wire: Wire = push(suite, [34,125,44,34,103,101,110,101,114,105,99,95,115,101,101,100,115,34,58,91,123,34,109,111,100,117,108,101,34,58,34,109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,34,44,34,102,117,110,99,116,105,111,110,34,58,34,115,117,109,109,97,114,105,122,101,34,44,34,116,121,112,101,95,97,114,103,117,109,101,110,116,115,34,58,91,123,34,107,105,110,100,34,58,34,110,97,116,34,44,34,118,97,108,117,101,34,58,50,125,93,125,93,44,34,99,97,112,97,98,105,108,105,116,105,101,115,34,58,91,93,44,34,101,102,102,101,99,116,95,97,115,115,117,109,112,116,105,111,110,115,34,58,91,93,44,34,111,112,116,105,109,105,122,97,116,105,111,110,95,112,111,108,105,99,121,34,58,34,100,101,102,97,117,108,116,34,44,34,118,101,114,105,102,105,99,97,116,105,111,110,95,112,111,108,105,99,121,34,58,34,115,116,97,103,101,48,45,115,101,109,97,110,116,105,99,45,99,104,101,99,107,43,99,97,110,111,110,105,99,97,108,45,118,109,45,97,114,116,105,102,97,99,116,47,49,34,125,125,10]);
+    let modules: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,77,79,68,85,76,69,83], value: [] };
+    let execution: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,69,88,69,67,85,84,73,79,78,95,77,79,68,85,76,69,83], value: [] };
+    let cache: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,67,65,67,72,69,95,68,73,82], value: [46,109,110,99,115,47,97,112,112,108,105,99,97,116,105,111,110,45,99,97,99,104,101] };
+    let toolchain: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,80,82,79,66,69,95,84,79,79,76,67,72,65,73,78,95,73,68,69,78,84,73,84,89,95,82,79,79,84], value: [46,46,47,109,110,99,115,45,99,111,109,112,105,108,101,114] };
+    let base: ProcessRequest = process(context, context.argv[0], [], wire.parts[0..wire.count]);
+    let compiled: ProcessCapture = emit(ProcessRequest { ..base, environment: [modules, execution, cache, toolchain], environment_count: 4 });
+    if !exited(compiled) { return error([97,112,112,108,105,99,97,116,105,111,110,32,98,117,105,108,100,32,102,97,105,108,101,100], 1); }
+    let product: Build = structured_decode(compiled.stdout, []);
+    let verified: [byte; up_to 64] = [118,101,114,105,102,105,101,100];
+    if !seq.equals_byte_view(product.schema_version, [109,110,99,115,46,99,111,109,112,105,108,101,114,46,97,112,112,108,105,99,97,116,105,111,110,45,98,117,105,108,100,47,52])
+        || !seq.equals_byte_view(product.status, verified) || !seq.equals_byte_view(product.entry.status, verified)
+        || !seq.equals_byte_view(product.entry.interface.status, verified) || product.entry.interface.identity.len != 71
+        || !seq.equals_byte_view(product.entry.module, [116,101,115,116,115,46,110,97,116,105,118,101,95,97,112,112,108,105,99,97,116,105,111,110,95,98,117,105,108,100,95,114,101,97,100,105,110,101,115,115])
+        || !seq.equals_byte_view(product.entry.function, [97,112,112,108,105,99,97,116,105,111,110,95,101,110,116,114,121]) {
+        return error([117,110,118,101,114,105,102,105,101,100,32,97,112,112,108,105,99,97,116,105,111,110], 1);
+    }
+    let path: [byte; up_to 1024] = [46,109,110,99,115,47,97,112,112,108,105,99,97,116,105,111,110,45,118,109,46,106,115,111,110];
+    let published: u64 = structured_publish(path, [109,110,99,115,46,118,109,46,97,114,116,105,102,97,99,116,47,49], compiled.stdout, [47,97,114,116,105,102,97,99,116,47,118,97,108,117,101]);
+    if published == 0 { return error([97,114,116,105,102,97,99,116,32,109,105,115,115,105,110,103], 1); }
+    let target: Target = Target { module: product.entry.module, function: product.entry.function };
+    let request: Request = Request { schema_version: [48,46,49], target: target, arguments: [], step_budget: 200000 };
+    let first: Call = Call { schema_version: [109,110,99,115,46,118,109,46,115,101,115,115,105,111,110,47,49], id: 1, request: request };
+    let a: [[byte; up_to 4096]; up_to 1024] = structured_encode(first);
+    let b: [[byte; up_to 4096]; up_to 1024] = structured_encode(Call { ..first, id: 2 });
+    if a.len != 1 || b.len != 1 { return error([114,101,113,117,101,115,116,32,98,111,117,110,100], 1); }
+    let obs: ProcessCapture = serve(process(context, context.argv[1], [[115,101,114,118,101],[45,45,97,114,116,105,102,97,99,116],path], [a[0],b[0]]));
+    if !exited(obs) || obs.stdout.len > 16 { return error([86,77,32,102,97,105,108,101,100], 1); }
+    let initial: Lines = Lines { ends: [0; 4], count: 0 };
+    iterate j over obs.stdout carrying lines: Lines = initial {
+        next lines = scan(obs.stdout[j], j * 4096, lines);
+    }
+    if lines.count != 3 || lines.ends[2] + 1 != proc.captured_length(obs.stdout) { return error([102,114,97,109,101,32,99,111,117,110,116], 1); }
+    let ready: Ready = structured_decode(frame(obs, 0, lines.ends[0]), []);
+    if !seq.equals_byte_view(ready.status, [114,101,97,100,121]) || !seq.equals_byte_view(ready.artifact_id, product.artifact.identity)
+        || !seq.equals_byte_view(ready.runtime.vm_contract, [109,110,99,115,46,118,109,47,48,46,49])
+        || !seq.equals_byte_view(ready.schema_version, first.schema_version) { return error([86,77,32,97,100,109,105,115,115,105,111,110], 1); }
+    let before: [[byte; up_to 4096]; up_to 16] = frame(obs, lines.ends[0]+1, lines.ends[1]);
+    let after: [[byte; up_to 4096]; up_to 16] = frame(obs, lines.ends[1]+1, lines.ends[2]);
+    if !passed(before, 1, ready.artifact_id) || !passed(after, 2, ready.artifact_id) {
+        return error([115,117,105,116,101,32,114,101,115,117,108,116,32,109,105,115,109,97,116,99,104], 1);
+    }
+    let response: u64 = structured_publish([46,109,110,99,115,47,110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,45,98,117,105,108,100,46,106,115,111,110], product.schema_version, compiled.stdout, []);
+    if response == 0 { return error([101,109,112,116,121,32,114,101,115,112,111,110,115,101], 1); }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,97,112,112,108,105,99,97,116,105,111,110,45,98,117,105,108,100,45,118,109,47,49];
+    let one: Cases = Cases { id: [97,112,112,108,105,99,97,116,105,111,110,45,98,117,105,108,100,45,115,117,105,116,101,45,99,97,108,108,45,49], verdict: [80,65,83,83], status: [112,97,115,115,101,100] };
+    let two: Cases = Cases { ..one, id: [97,112,112,108,105,99,97,116,105,111,110,45,98,117,105,108,100,45,115,117,105,116,101,45,99,97,108,108,45,50] };
+    let report: Evidence = Evidence {
+        schema_version: schema, kind: [109,110,99,115,45,116,101,115,116,46,99,111,109,112,105,108,101,114,45,97,112,112,108,105,99,97,116,105,111,110,45,98,117,105,108,100,45,118,109,45,105,110,116,101,103,114,97,116,105,111,110], status: [112,97,115,115],
+        compiler_response_schema: product.schema_version, compiler_response_sha256: digest(compiled.stdout),
+        compiler_artifact_identity: product.artifact.identity, vm_artifact_identity: ready.artifact_id,
+        entry_interface_identity: product.entry.interface.identity, test_cases: [one, two],
+        suite: Summary { total: 2, passed: 2, failed: 0, verdict: one.verdict },
+        retained_session: Session { runtime: ready.runtime, calls: 2, batch_calls: 1 }
+    };
+    let saved: u64 = structured_write([46,109,110,99,115,47,110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,45,98,117,105,108,100,45,118,109,45,114,101,115,117,108,116,46,106,115,111,110], schema, report);
+    if saved == 0 { return error([101,109,112,116,121,32,101,118,105,100,101,110,99,101], 1); }
+    let admission: Admission = Admission { obligation: [109,110,99,115,45,116,101,115,116,46,110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,45,98,117,105,108,100,45,118,109],
+        subject_digest: ready.artifact_id, verdict: one.verdict, evidence_id: digest(structured_encode(report)) };
+    return PagedApplicationExit { exit_code: 0, stderr: [], stdout: structured_encode(admission) };
+}

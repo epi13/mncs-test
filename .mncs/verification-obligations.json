@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-test",
-  "revision": 7,
+  "revision": 8,
   "obligations": [
     {
       "identity": "mncs-test.identity-bound-provider-execution",
@@ -212,19 +212,34 @@
       ],
       "invalidation_dependencies": [
         "tests/native_application_build_readiness.mncs",
-        "tools/test_application_build_vm.py",
-        "tools/mncs_test.py",
-        "tools/vm_transport.py",
+        "tests/application_build_vm.mncs",
+        "native-applications/test-application-build-vm.json",
         "native/mncs/test/assertions.mncs",
         "native/mncs/test/suite.mncs"
       ],
       "executor": {
         "provider": "mncs-test",
         "kind": "external_integration",
-        "entrypoint": "python3 tools/test_application_build_vm.py",
+        "entrypoint": "../mncs-language/target/release/mncs run-app native-applications/test-application-build-vm.json --grant-process compiler=../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe --grant-process vm=../mncs-vm/target/release/mncs-vm --grant-fs libraries=native/mncs/test --grant-read-page application=tests/native_application_build_readiness.mncs --grant-structured artifacts --step-budget 8000000 -- ../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe ../mncs-vm/target/release/mncs-vm",
         "argv": [
-          "python3",
-          "tools/test_application_build_vm.py"
+          "../mncs-language/target/release/mncs",
+          "run-app",
+          "native-applications/test-application-build-vm.json",
+          "--grant-process",
+          "compiler=../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+          "--grant-process",
+          "vm=../mncs-vm/target/release/mncs-vm",
+          "--grant-fs",
+          "libraries=native/mncs/test",
+          "--grant-read-page",
+          "application=tests/native_application_build_readiness.mncs",
+          "--grant-structured",
+          "artifacts",
+          "--step-budget",
+          "8000000",
+          "--",
+          "../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe",
+          "../mncs-vm/target/release/mncs-vm"
         ],
         "working_directory": ".",
         "timeout_seconds": 180,
@@ -233,8 +248,8 @@
         ],
         "ephemeral_roots": [],
         "shareable_artifacts": [
-          "native-application-build-vm/native-application-build.json",
-          "native-application-build-vm/native-application-build-vm-result.json"
+          ".mncs/native-application-build.json",
+          ".mncs/native-application-build-vm-result.json"
         ]
       },
       "evidence_identity": {

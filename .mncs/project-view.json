@@ -31,7 +31,8 @@
         "bin/mncs-test-vm",
         "tests/native_application_build_readiness.mncs",
         "tools/mncs_test.py",
-        "tools/test_application_build_vm.py",
+        "tests/application_build_vm.mncs",
+        "native-applications/test-application-build-vm.json",
         "tools/vm_transport.py"
       ],
       "invocation": {

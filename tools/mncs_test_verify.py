@@ -1924,6 +1924,18 @@ def collect_garbage(artifacts_root: Path, keep: int = ARTIFACT_KEEP) -> int:
 # ---------------------------------------------------------------------------
 
 
+APPLICATION_VM_COMMAND = (
+    "../mncs-language/target/release/mncs run-app native-applications/test-application-build-vm.json "
+    "--grant-process compiler=../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe "
+    "--grant-process vm=../mncs-vm/target/release/mncs-vm "
+    "--grant-fs libraries=native/mncs/test "
+    "--grant-read-page application=tests/native_application_build_readiness.mncs "
+    "--grant-structured artifacts --step-budget 8000000 -- "
+    "../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe "
+    "../mncs-vm/target/release/mncs-vm"
+).split()
+
+
 def verify_repository(
     repo: Path,
     *,
@@ -2211,6 +2223,38 @@ def _verify_repository_inner(
                 admission["head_matches"] = True
             verdicts[identity] = item
             run_queue.discard(identity)
+
+    # Only this checkout's fixed integration may launch the sibling tools.
+    # Never execute an argv supplied by a repository under inspection.
+    external = "mncs-test.native-application-build-vm"
+    world = measured.get(external)
+    if (
+        world and repo.resolve() == adapter_native.parent and not dry_run
+        and provider_available and len(run_queue) < max_executions
+        and world["obligation"]["executor"].get("argv") == APPLICATION_VM_COMMAND
+        and verdicts.get(external, {}).get("reason") == "executor_not_runnable"
+    ):
+        try:
+            stats["subprocesses"] += 1
+            stats["suite_runs"] += 1
+            child = subprocess.run(
+                [mncs, *APPLICATION_VM_COMMAND[1:]], cwd=repo, env=base_environment,
+                capture_output=True, timeout=min(180, suite_timeout), check=True,
+            )
+            row = dict(rows[row_order.index(external)])
+            row.update(external_evidence_present=True, external_evidence=json.loads(child.stdout))
+            stats["subprocesses"] += 1
+            stats["coherence_runs"] += 1
+            evaluated = evaluate_coherence(
+                [row], mncs=mncs, cwd=repo, environment=base_environment,
+                max_executions=0, timeout_seconds=coherence_timeout,
+            )
+            for item in evaluated["verdicts"]:
+                if item["identity"] == external and item["status"] == "current":
+                    verdicts[external] = item
+                    world["external_execution"] = True
+        except (OSError, subprocess.SubprocessError, ValueError, VerifyError) as error:
+            world["external_error"] = str(error)[:MAX_STDERR_TEXT]
 
     for identity in row_order:
         world = measured[identity]
@@ -2575,6 +2619,12 @@ def act_on_verdict(
         "resolved_test_identities": resolved,
         "notes": [],
     }
+    if world.get("external_execution"):
+        entry.update(action="executed", verdict=verdict["verdict"],
+                     evidence_id=verdict["evidence_id"], verdict_source="external")
+        return entry
+    if "external_error" in world:
+        entry["notes"].append(world["external_error"])
     if admit_store and not dry_run:
         repair_note = repair_projection(receipts_dir, world)
         if repair_note:
