@@ -3481,132 +3481,47 @@ def _repository_tool_identity(argv: list[str], *, cwd: Path) -> str | None:
     return "; ".join(values)
 
 
-def _cargo_package_from_argv(argv: list[str]) -> str | None:
-    for index, value in enumerate(argv):
-        if value in {"--package", "-p"} and index + 1 < len(argv):
-            return argv[index + 1]
-        if value.startswith("--package="):
-            return value.partition("=")[2]
-    return None
+def _cargo_workspace(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Observe resolved paths once. Leave membership and target policy to MNCS."""
+    root = Path(metadata["workspace_root"]).resolve()
 
-
-def _cargo_package_paths(metadata: dict[str, Any], package_name: str) -> list[str] | None:
-    packages = metadata.get("packages")
-    resolution = metadata.get("resolve")
-    nodes = resolution.get("nodes") if isinstance(resolution, dict) else None
-    if not isinstance(packages, list) or not isinstance(nodes, list):
-        return None
-    workspace_ids = set(metadata.get("workspace_members", []))
-    named = [item for item in packages if isinstance(item, dict) and item.get("name") == package_name and item.get("id") in workspace_ids]
-    if len(named) != 1:
-        return None
-    by_id = {item.get("id"): item for item in packages if isinstance(item, dict)}
-    node_by_id = {item.get("id"): item for item in nodes if isinstance(item, dict)}
-    closure: set[str] = set()
-    pending = [str(named[0]["id"])]
-    while pending:
-        identity = pending.pop()
-        if identity in closure:
-            continue
-        closure.add(identity)
-        node = node_by_id.get(identity, {})
-        dependencies = node.get("deps", [])
-        if not isinstance(dependencies, list):
-            return None
-        for dependency in dependencies:
-            package_id = dependency.get("pkg") if isinstance(dependency, dict) else None
-            if package_id in workspace_ids and package_id not in closure:
-                pending.append(str(package_id))
-    workspace_root = Path(str(metadata.get("workspace_root", "")))
-    paths = {"Cargo.toml", "Cargo.lock"}
-    for identity in closure:
-        package = by_id.get(identity, {})
-        manifest_path = package.get("manifest_path")
-        if not isinstance(manifest_path, str):
-            return None
+    def relative(path: Path) -> str:
         try:
-            paths.add(Path(manifest_path).parent.relative_to(workspace_root).as_posix())
+            return path.resolve().relative_to(root).as_posix()
         except ValueError:
-            return None
-    for optional in ("rust-toolchain", "rust-toolchain.toml", ".cargo"):
-        if (workspace_root / optional).exists():
-            paths.add(optional)
-    return sorted(paths)
+            return ""
+
+    files = []
+    for package in metadata["packages"]:
+        manifest = Path(package["manifest_path"])
+        directory = manifest.parent
+        files.append({
+            "directory": relative(directory),
+            "manifest": relative(manifest) if manifest.is_file() else "",
+            "src": relative(directory / "src") if (directory / "src").is_dir() else "",
+            "build": relative(directory / "build.rs") if (directory / "build.rs").is_file() else "",
+            "sources": [relative(Path(t["src_path"])) for t in package["targets"]],
+        })
+    return {
+        "workspace_members": metadata["workspace_members"],
+        "packages": metadata["packages"],
+        "nodes": metadata["resolve"]["nodes"],
+        "files": files,
+        "optional": [p for p in ("rust-toolchain", "rust-toolchain.toml", ".cargo") if (root / p).exists()],
+    }
 
 
-def _cargo_test_target_declarations(
-    metadata: dict[str, Any], package_name: str, parent_name: str, argv: list[str]
-) -> list[dict[str, str | list[str]]]:
-    packages = metadata.get("packages")
-    workspace_ids = set(metadata.get("workspace_members", []))
-    named = [
-        item for item in packages if isinstance(item, dict)
-        and item.get("name") == package_name and item.get("id") in workspace_ids
-    ] if isinstance(packages, list) else []
-    if len(named) != 1:
-        return []
-    workspace_root = Path(str(metadata.get("workspace_root", ""))).resolve()
-    output: list[dict[str, str | list[str]]] = []
-    for target in named[0].get("targets", []):
-        if not isinstance(target, dict) or (target.get("test") is not True and target.get("doctest") is not True):
-            continue
-        kinds = target.get("kind", [])
-        name = target.get("name")
-        source_path = target.get("src_path")
-        if not isinstance(kinds, list) or not isinstance(name, str) or not isinstance(source_path, str):
-            continue
-        source = Path(source_path).resolve()
-        try:
-            relative_source = source.relative_to(workspace_root).as_posix()
-        except ValueError:
-            continue
-        if target.get("test") is True:
-            target_kind = next((kind for kind in ("lib", "bin", "test", "example") if kind in kinds), None)
-            if target_kind is not None:
-                selector = {
-                    "lib": ["--lib"],
-                    "bin": ["--bin", name],
-                    "test": ["--test", name],
-                    "example": ["--example", name],
-                }[target_kind]
-                output.append({
-                    "name": f"{parent_name}.cargo.{target_kind}.{name}",
-                    "target_identity": f"{package_name}:{target_kind}:{name}",
-                    "source_path": relative_source,
-                    "argv": [*argv, *selector],
-                })
-        if "lib" in kinds and target.get("doctest") is True:
-            output.append({
-                "name": f"{parent_name}.cargo.doc.{name}",
-                "target_identity": f"{package_name}:doc:{name}",
-                "source_path": relative_source,
-                "argv": [*argv, "--doc"],
-            })
-    output.sort(key=lambda item: str(item["target_identity"]))
-    return output
-
-
-def _cargo_test_target_paths(
-    metadata: dict[str, Any], package_name: str, target_source_path: str
-) -> list[str] | None:
-    package_paths = _cargo_package_paths(metadata, package_name)
-    if package_paths is None:
-        return None
-    workspace_root = Path(str(metadata.get("workspace_root", ""))).resolve()
-    paths: set[str] = set()
-    for package_path in package_paths:
-        candidate = workspace_root / package_path
-        if package_path in {"Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".cargo"}:
-            paths.add(package_path)
-            continue
-        if (candidate / "Cargo.toml").is_file():
-            paths.add((Path(package_path) / "Cargo.toml").as_posix())
-        if (candidate / "src").is_dir():
-            paths.add((Path(package_path) / "src").as_posix())
-        if (candidate / "build.rs").is_file():
-            paths.add((Path(package_path) / "build.rs").as_posix())
-    paths.add(target_source_path)
-    return sorted(paths)
+def _cargo_report(workspace: dict[str, Any], parent: str, argv: list[str], *,
+                  mncs: str, cwd: Path, environment: dict[str, str]) -> dict[str, Any]:
+    request = {"schema_version": "mncs.test.cargo-targets/1", "parent": parent, "argv": argv, **workspace}
+    try:
+        return run_native_app(
+            "test-cargo-targets.json", request, request_schema=request["schema_version"],
+            result_schema="mncs.test.cargo-targets-result/1", mncs=mncs, cwd=cwd,
+            environment=environment, step_budget=128_000_000,
+        )
+    except NativeTransportError as error:
+        raise ManifestError(f"native Cargo target expansion failed: {error}") from error
 
 
 def _prepare_repository_obligation_context(
@@ -3668,6 +3583,16 @@ def _prepare_repository_obligation_context(
         declared_tests.append({"identity": identity, "name": name, "command": argv})
         timeout_seconds = command.get("timeout_seconds", test.get("timeout_seconds")) if isinstance(command, dict) else None
         target_mode = command.get("target_mode") if isinstance(command, dict) else None
+        if argv[0] == "cargo" and cargo_metadata is None:
+            try:
+                metadata_process = subprocess.run(
+                    ["cargo", "metadata", "--format-version", "1"],
+                    cwd=root, capture_output=True, text=True, check=False,
+                    timeout=120, stdin=subprocess.DEVNULL,
+                )
+                cargo_metadata = _cargo_workspace(json.loads(metadata_process.stdout)) if metadata_process.returncode == 0 else None
+            except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError, TypeError):
+                cargo_metadata = None
         if target_mode is None:
             if identity in tests_by_identity:
                 raise ManifestError(f"duplicate repository self-test identity: {identity}")
@@ -3681,17 +3606,9 @@ def _prepare_repository_obligation_context(
         if target_mode != "cargo_test_targets" or argv[0] != "cargo" or not isinstance(timeout_seconds, int):
             raise ManifestError(f"repository self-test {identity} has an unsupported target_mode")
         if cargo_metadata is None:
-            try:
-                metadata_process = subprocess.run(
-                    ["cargo", "metadata", "--format-version", "1"],
-                    cwd=root, capture_output=True, text=True, check=False,
-                    timeout=120, stdin=subprocess.DEVNULL,
-                )
-                cargo_metadata = json.loads(metadata_process.stdout) if metadata_process.returncode == 0 else None
-            except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
-                cargo_metadata = None
-        package = _cargo_package_from_argv(argv)
-        targets = _cargo_test_target_declarations(cargo_metadata or {}, package or "", name, argv)
+            raise ManifestError(f"repository self-test {identity} has no Cargo workspace metadata")
+        report = _cargo_report(cargo_metadata, name, argv, mncs=mncs, cwd=cwd, environment=environment)
+        targets = report["targets"]
         if not targets:
             raise ManifestError(f"repository self-test {identity} has no Cargo test targets to expand")
         for target in targets:
@@ -3704,7 +3621,7 @@ def _prepare_repository_obligation_context(
                 "project_test": test,
                 "command": {"argv": target["argv"], "timeout_seconds": timeout_seconds},
                 "cargo_target_identity": target["target_identity"],
-                "cargo_target_source_path": target["source_path"],
+                "cargo_paths": [*report["target_paths"], target["source_path"]],
             }
             required_project_test_ids.append(child_identity)
     canonical_inventory_ids = [
@@ -3848,15 +3765,14 @@ def _verify_repository_obligation_identities(
             if not argument.startswith("-") and (root / argument).exists():
                 dependencies.append(argument)
         dependencies = sorted(set(dependencies))
+        target_identity = declaration.get("cargo_target_identity") or declaration["test"]
         if argv[0] == "cargo":
-            package = _cargo_package_from_argv(argv)
-            target_source = declaration.get("cargo_target_source_path")
-            paths = (
-                _cargo_test_target_paths(metadata, package, str(target_source))
-                if metadata and package and isinstance(target_source, str)
-                else _cargo_package_paths(metadata, package) if metadata and package else None
-            )
-            if paths is None:
+            paths = declaration.get("cargo_paths")
+            if paths is None and metadata:
+                report = _cargo_report(metadata, declaration["test"], argv, mncs=mncs, cwd=cwd, environment=environment)
+                paths = report["package_paths"]
+                target_identity = report["package_name"]
+            if not paths:
                 raise ManifestError(f"project test {identity} has no bounded Cargo package target")
             dependencies = sorted(set(dependencies + paths))
         invalidation, complete = _repository_file_fingerprint(root, dependencies)
@@ -3869,7 +3785,7 @@ def _verify_repository_obligation_identities(
             "argv": argv,
             "working_directory": ".",
             "timeout_seconds": timeout_seconds,
-            "target_identity": declaration.get("cargo_target_identity") or _cargo_package_from_argv(argv) or declaration["test"],
+            "target_identity": target_identity,
             "library_paths": [],
             "verifier_identity": tool_version,
         }

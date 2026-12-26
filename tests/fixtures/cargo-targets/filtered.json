@@ -1,0 +1,125 @@
+{
+  "schema_version": "mncs.test.cargo-targets/1",
+  "parent": "fixture-tests",
+  "argv": [
+    "cargo",
+    "test",
+    "--package",
+    "fixture"
+  ],
+  "workspace_members": [
+    "id",
+    "dep"
+  ],
+  "packages": [
+    {
+      "name": "fixture",
+      "id": "id",
+      "targets": [
+        {
+          "name": "docs",
+          "kind": [
+            "lib"
+          ],
+          "test": false,
+          "doctest": true
+        },
+        {
+          "name": "hello",
+          "kind": [
+            "example"
+          ],
+          "test": true,
+          "doctest": false
+        },
+        {
+          "name": "ignored",
+          "kind": [
+            "bench"
+          ],
+          "test": true,
+          "doctest": false
+        },
+        {
+          "name": "external",
+          "kind": [
+            "bin"
+          ],
+          "test": true,
+          "doctest": false
+        },
+        {
+          "name": "disabled",
+          "kind": [
+            "test"
+          ],
+          "test": false,
+          "doctest": false
+        }
+      ]
+    },
+    {
+      "name": "fixture",
+      "id": "registry",
+      "targets": []
+    },
+    {
+      "name": "support",
+      "id": "dep",
+      "targets": []
+    }
+  ],
+  "files": [
+    {
+      "directory": "fixture",
+      "manifest": "fixture/Cargo.toml",
+      "src": "fixture/src",
+      "build": "",
+      "sources": [
+        "docs.rs",
+        "hello.rs",
+        "bench.rs",
+        "",
+        "disabled.rs"
+      ]
+    },
+    {
+      "directory": "",
+      "manifest": "/Cargo.toml",
+      "src": "/src",
+      "build": "",
+      "sources": []
+    },
+    {
+      "directory": "support",
+      "manifest": "support/Cargo.toml",
+      "src": "support/src",
+      "build": "",
+      "sources": []
+    }
+  ],
+  "nodes": [
+    {
+      "id": "id",
+      "deps": [
+        {
+          "pkg": "dep"
+        },
+        {
+          "pkg": "registry"
+        }
+      ]
+    },
+    {
+      "id": "dep",
+      "deps": [
+        {
+          "pkg": "id"
+        }
+      ]
+    }
+  ],
+  "optional": [
+    ".cargo"
+  ]
+}

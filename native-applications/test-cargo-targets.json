@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.cargo-targets",
+  "source": "../native/mncs/test/cargo_targets.mncs",
+  "module": "mncs.test.cargo_targets",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "50b3e0b773af4e47ad3c5165ef2f22021c6d3e7dfc1e35a15d2e55ec2b6c3162",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

@@ -74,6 +74,21 @@ cache with `MNCS_NATIVE_APPLICATION_CACHE_DIR`. The compiler separates builds
 using its embedded build receipt. Structured entries otherwise use the
 descriptor cache. The compatibility adapter selects the compiler's shared workspace cache.
 
+## Repository executors
+
+The Cargo selector reads workspace packages, resolution nodes and filesystem
+observations in package order. It resolves the package flag, walks only
+workspace dependencies, and emits sorted test targets with their argument
+vectors. Package fingerprints use the dependency directories. Target
+fingerprints use the manifests, source trees and build scripts in
+`target_paths` plus the individual target's source file. An empty resolved
+source path excludes a target outside the workspace.
+
+```bash
+bin/mncs-test-cargo-targets tests/fixtures/cargo-targets/workspace.json .mncs/cargo.json
+../mncs-language/target/release/mncs run-app native-applications/test-cargo-targets-integration.json --grant-structured test_artifact --step-budget 128000000
+```
+
 ## Plan selection
 
 These Gen 10 commands bind validated plans to compiler inventory positions.

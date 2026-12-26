@@ -1,0 +1,222 @@
+mncs 0.19;
+module mncs.test.cargo_targets;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.plan_selection as plan;
+
+// Paths are filesystem observations relative to the resolved workspace.
+// An empty path denotes a file outside that workspace or an absent file.
+record Target {
+    name: [byte; up_to 1024], kind: [[byte; up_to 64]; up_to 32],
+    enabled: bool, doctest: bool
+}
+record Package { id: [byte; up_to 1024], name: [byte; up_to 1024], targets: [Target; up_to 1024] }
+record Dependency { pkg: [byte; up_to 1024] }
+record Node { id: [byte; up_to 1024], deps: [Dependency; up_to 1024] }
+record Files {
+    directory: [byte; up_to 1024], manifest: [byte; up_to 1024],
+    src: [byte; up_to 1024], build: [byte; up_to 1024],
+    sources: [[byte; up_to 1024]; up_to 1024]
+}
+record Request {
+    parent: [byte; up_to 1024], argv: [[byte; up_to 1024]; up_to 16],
+    workspace_members: [[byte; up_to 1024]; up_to 1024],
+    packages: [Package; up_to 1024], files: [Files; up_to 1024],
+    nodes: [Node; up_to 1024], optional: [[byte; up_to 1024]; up_to 3]
+}
+record Declaration {
+    name: [byte; up_to 1024], target_identity: [byte; up_to 1024],
+    source_path: [byte; up_to 1024], argv: [[byte; up_to 1024]; up_to 18]
+}
+record Report {
+    schema_version: [byte; up_to 64], package_name: [byte; up_to 1024],
+    targets: [Declaration; up_to 1024],
+    package_paths: [[byte; up_to 1024]; up_to 1024],
+    target_paths: [[byte; up_to 1024]; up_to 1024]
+}
+record Targets { rows: [Declaration; 1024], count: u64 }
+record Queue { seen: [bool; 1024], positions: [u64; 1024], count: u64 }
+record Paths { packages: plan.List, targets: plan.List }
+fn schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,99,97,114,103,111,45,116,97,114,103,101,116,115,45,114,101,115,117,108,116,47,49]; }
+fn package_name(argv: [[byte; up_to 1024]; up_to 16]) -> (result: [byte; up_to 1024]) {
+    let prefix: [byte; up_to 1024] = [45,45,112,97,99,107,97,103,101,61];
+    iterate i over argv carrying absent: [byte; up_to 1024] = [] {
+        let arg: [byte; up_to 1024] = argv[i];
+        if (seq.equals_byte_view(arg, [45,112]) || seq.equals_byte_view(arg, [45,45,112,97,99,107,97,103,101])) && i + 1 < argv.len {
+            return argv[i + 1];
+        }
+        if arg.len >= prefix.len {
+            if arg[0..prefix.len] == prefix { return arg[prefix.len..arg.len]; }
+        }
+        next absent = [];
+    }
+    return absent;
+}
+fn member(request: Request, id: [byte; up_to 1024]) -> (result: bool) {
+    iterate i over request.workspace_members carrying found: bool = false {
+        if request.workspace_members[i] == id { return true; }
+        next found = false;
+    }
+    return found;
+}
+fn root(request: Request, name: [byte; up_to 1024]) -> (result: u64) {
+    iterate i over request.packages carrying index: u64 = request.packages.len {
+        let item: Package = request.packages[i];
+        let match_name: bool = item.name == name && member(request, item.id);
+        if match_name && index != request.packages.len { return request.packages.len; }
+        next index = select(match_name, i, index);
+    }
+    return index;
+}
+fn enqueue(queue: Queue, index: u64) -> (result: Queue) {
+    if queue.seen[index] { return queue; }
+    return Queue { seen: replace(queue.seen, index, true),
+        positions: replace(queue.positions, queue.count, index), count: queue.count + 1 };
+}
+fn follow(request: Request, queue: Queue, id: [byte; up_to 1024]) -> (result: Queue) {
+    if !member(request, id) { return queue; }
+    iterate i over request.packages carrying unchanged: Queue = queue {
+        if request.packages[i].id == id { return enqueue(queue, i); }
+        next unchanged = queue;
+    }
+    // Dangling workspace edges must not establish a dependency closure.
+    return Queue { ..queue, count: 1025 };
+}
+fn visit(request: Request, queue: Queue, node: Node) -> (result: Queue) {
+    iterate i over node.deps carrying state: Queue = queue {
+        if state.count > 1024 { return state; }
+        next state = follow(request, state, node.deps[i].pkg);
+    }
+    return state;
+}
+fn expand(request: Request, queue: Queue, index: u64) -> (result: Queue) {
+    let id: [byte; up_to 1024] = request.packages[index].id;
+    iterate i over request.nodes carrying unchanged: Queue = queue {
+        if request.nodes[i].id == id { return visit(request, queue, request.nodes[i]); }
+        next unchanged = queue;
+    }
+    return unchanged;
+}
+fn closure(request: Request, index: u64) -> (result: Queue) {
+    let seed: Queue = Queue { seen: [false; 1024], positions: [0; 1024], count: 0 };
+    iterate i over request.packages carrying queue: Queue = enqueue(seed, index) {
+        if i >= queue.count || queue.count > 1024 { return queue; }
+        next queue = expand(request, queue, queue.positions[i]);
+    }
+    return queue;
+}
+fn add(paths: plan.List, path: [byte; up_to 1024]) -> (result: plan.List) {
+    if path.len == 0 { return paths; }
+    return plan.insert(paths, path, true);
+}
+fn dependencies(request: Request, queue: Queue) -> (result: Paths) {
+    let anchors: plan.List = add(add(plan.empty(), [67,97,114,103,111,46,116,111,109,108]), [67,97,114,103,111,46,108,111,99,107]);
+    iterate i over request.optional carrying common: plan.List = anchors {
+        next common = add(common, request.optional[i]);
+    }
+    let active: [u64; up_to 1024] = queue.positions[0..queue.count];
+    iterate j over active carrying paths: Paths = Paths { packages: common, targets: common } {
+        let files: Files = request.files[active[j]];
+        if files.directory.len == 0 {
+            return Paths { ..paths, packages: plan.List { ..common, overflow: true } };
+        }
+        next paths = Paths { packages: add(paths.packages, files.directory),
+            targets: add(add(add(paths.targets, files.manifest), files.src), files.build) };
+    }
+    return paths;
+}
+fn has(target: Target, kind: [byte; up_to 64]) -> (result: bool) {
+    iterate i over target.kind carrying found: bool = false {
+        if target.kind[i] == kind { return true; }
+        next found = false;
+    }
+    return found;
+}
+fn classify(target: Target) -> (result: [byte; up_to 1024]) {
+    if !target.enabled { return []; }
+    if has(target, [108,105,98]) { return [108,105,98]; }
+    if has(target, [98,105,110]) { return [98,105,110]; }
+    if has(target, [116,101,115,116]) { return [116,101,115,116]; }
+    if has(target, [101,120,97,109,112,108,101]) { return [101,120,97,109,112,108,101]; }
+    return [];
+}
+fn join(parts: [[byte; up_to 1024]; up_to 5]) -> (result: [byte; up_to 1024]) {
+    let blank: [byte; 1024] = [0; 1024];
+    iterate i over parts carrying text: [byte; up_to 1024] = [] {
+        let part: [byte; up_to 1024] = parts[i];
+        let prefix: [byte; 1024] = copy_span(blank, 0, text, 0, text.len);
+        let full: [byte; 1024] = copy_span(prefix, text.len, part, 0, part.len);
+        next text = full[0..text.len + part.len];
+    }
+    return text;
+}
+fn command(request: Request, kind: [byte; up_to 1024], name: [byte; up_to 1024]) -> (result: [[byte; up_to 1024]; up_to 18]) {
+    let flag: [byte; up_to 1024] = join([[45,45], kind]);
+    let named: bool = !seq.equals_byte_view(kind, [108,105,98]) && !seq.equals_byte_view(kind, [100,111,99]);
+    let blank: [byte; up_to 1024] = [];
+    iterate i over request.argv carrying argv: [[byte; up_to 1024]; 18] = [blank; 18] {
+        next argv = replace(argv, i, request.argv[i]);
+    }
+    let n: u64 = request.argv.len;
+    let args: [[byte; up_to 1024]; 18] = replace(replace(argv, n, flag), n + 1, name);
+    return args[0..n + select(named, 2, 1)];
+}
+fn append(request: Request, package: Package, index: u64, path: [byte; up_to 1024],
+    kind: [byte; up_to 1024], state: Targets) -> (result: Targets) {
+    if kind.len == 0 || path.len == 0 { return state; }
+    let name: [byte; up_to 1024] = package.targets[index].name;
+    let row: Declaration = Declaration {
+        name: join([request.parent, [46,99,97,114,103,111,46], kind, [46], name]),
+        target_identity: join([package.name, [58], kind, [58], name]),
+        source_path: path, argv: command(request, kind, name)
+    };
+    return Targets { rows: replace(state.rows, state.count, row), count: state.count + 1 };
+}
+fn declarations(request: Request, package: Package, files: Files) -> (result: [Declaration; up_to 1024]) {
+    let blank: Declaration = Declaration { name: [], target_identity: [], source_path: [], argv: [] };
+    let seed: Targets = Targets { rows: [blank; 1024], count: 0 };
+    iterate i over package.targets carrying state: Targets = seed {
+        let target: Target = package.targets[i];
+        let path: [byte; up_to 1024] = files.sources[i];
+        let regular: Targets = append(request, package, i, path, classify(target), state);
+        let doc: [byte; up_to 1024] = select(target.doctest && has(target, [108,105,98]), [100,111,99], []);
+        next state = append(request, package, i, path, doc, regular);
+    }
+    let rows: [Declaration; up_to 1024] = state.rows[0..state.count];
+    let none: [byte; up_to 1024] = [];
+    iterate j over rows carrying names: [[byte; up_to 1024]; 1024] = [none; 1024] {
+        next names = replace(names, j, rows[j].target_identity);
+    }
+    let order: [u64; 4096] = plan.order_by_id(names[0..rows.len]);
+    iterate k over rows carrying sorted: [Declaration; 1024] = [blank; 1024] {
+        next sorted = replace(sorted, k, rows[order[k]]);
+    }
+    return sorted[0..rows.len];
+}
+fn read(path: [byte; up_to 1024]) -> (result: Report)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"packages.*.targets.*.enabled":"test"}
+    let request: Request = structured_project(path, [109,110,99,115,46,116,101,115,116,46,99,97,114,103,111,45,116,97,114,103,101,116,115,47,49], [123,34,112,97,99,107,97,103,101,115,46,42,46,116,97,114,103,101,116,115,46,42,46,101,110,97,98,108,101,100,34,58,34,116,101,115,116,34,125]);
+    let name: [byte; up_to 1024] = package_name(request.argv);
+    let index: u64 = root(request, name);
+    let empty: Report = Report { schema_version: schema(), package_name: name, targets: [], package_paths: [], target_paths: [] };
+    if index == request.packages.len || request.packages.len != request.files.len { return empty; }
+    let queue: Queue = closure(request, index);
+    if queue.count > 1024 { return empty; }
+    let paths: Paths = dependencies(request, queue);
+    if paths.packages.overflow || paths.targets.overflow { return empty; }
+    let rows: [Declaration; up_to 1024] = declarations(request, request.packages[index], request.files[index]);
+    return Report { ..empty, targets: rows, package_paths: plan.finish(paths.packages), target_paths: plan.finish(paths.targets) };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    let size: u64 = structured_write(context.argv[1], schema(), read(context.argv[0]));
+    if size == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,67,97,114,103,111,32,116,97,114,103,101,116,115], 3); }
+    return app.success([]);
+}

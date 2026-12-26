@@ -15,7 +15,6 @@ import mncs_test
 from mncs_test import (
     ArtifactStore,
     _apply_host_grants,
-    _cargo_test_target_declarations,
     canonical_execution_request,
     embed_execution_request,
     execute_batch,
@@ -126,37 +125,6 @@ def test_repository_manifest_grant_is_exactly_selected_and_transported(
         transport={},
     )
     assert session.requests[0]["grants"] == [grant]
-
-
-def test_cargo_test_target_expansion_emits_stable_exact_commands() -> None:
-    metadata = {
-        "workspace_root": "/workspace",
-        "workspace_members": ["path+file:///workspace#fixture@0.1.0"],
-        "packages": [{
-            "id": "path+file:///workspace#fixture@0.1.0",
-            "name": "fixture",
-            "targets": [
-                {"name": "fixture", "kind": ["lib"], "src_path": "/workspace/src/lib.rs", "test": True, "doctest": True},
-                {"name": "parser", "kind": ["test"], "src_path": "/workspace/tests/parser.rs", "test": True, "doctest": False},
-                {"name": "fixture-tool", "kind": ["bin"], "src_path": "/workspace/src/bin/fixture-tool.rs", "test": True, "doctest": False},
-            ],
-        }],
-    }
-    targets = _cargo_test_target_declarations(
-        metadata, "fixture", "fixture-tests", ["cargo", "test", "--package", "fixture"]
-    )
-    assert [target["target_identity"] for target in targets] == [
-        "fixture:bin:fixture-tool",
-        "fixture:doc:fixture",
-        "fixture:lib:fixture",
-        "fixture:test:parser",
-    ]
-    assert [target["argv"][4:] for target in targets] == [
-        ["--bin", "fixture-tool"],
-        ["--doc"],
-        ["--lib"],
-        ["--test", "parser"],
-    ]
 
 
 def test_repository_host_environment_isolated_from_native_library_paths(

@@ -1,0 +1,106 @@
+{
+  "schema_version": "mncs.test.cargo-targets/1",
+  "parent": "fixture-tests",
+  "argv": [
+    "cargo",
+    "test",
+    "--package=fixture"
+  ],
+  "workspace_members": [
+    "id",
+    "dep"
+  ],
+  "packages": [
+    {
+      "name": "fixture",
+      "id": "id",
+      "targets": [
+        {
+          "name": "fixture",
+          "kind": [
+            "lib"
+          ],
+          "test": true,
+          "doctest": true
+        },
+        {
+          "name": "parser",
+          "kind": [
+            "test"
+          ],
+          "test": true,
+          "doctest": false
+        },
+        {
+          "name": "fixture-tool",
+          "kind": [
+            "bin"
+          ],
+          "test": true,
+          "doctest": false
+        }
+      ]
+    },
+    {
+      "name": "fixture",
+      "id": "registry",
+      "targets": []
+    },
+    {
+      "name": "support",
+      "id": "dep",
+      "targets": []
+    }
+  ],
+  "files": [
+    {
+      "directory": "fixture",
+      "manifest": "fixture/Cargo.toml",
+      "src": "fixture/src",
+      "build": "",
+      "sources": [
+        "fixture/src/lib.rs",
+        "fixture/tests/parser.rs",
+        "fixture/src/bin/tool.rs"
+      ]
+    },
+    {
+      "directory": "",
+      "manifest": "/Cargo.toml",
+      "src": "/src",
+      "build": "",
+      "sources": []
+    },
+    {
+      "directory": "support",
+      "manifest": "support/Cargo.toml",
+      "src": "support/src",
+      "build": "",
+      "sources": []
+    }
+  ],
+  "nodes": [
+    {
+      "id": "id",
+      "deps": [
+        {
+          "pkg": "dep"
+        },
+        {
+          "pkg": "registry"
+        }
+      ]
+    },
+    {
+      "id": "dep",
+      "deps": [
+        {
+          "pkg": "id"
+        }
+      ]
+    }
+  ],
+  "optional": [
+    ".cargo"
+  ]
+}
