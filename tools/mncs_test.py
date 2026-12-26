@@ -2022,46 +2022,6 @@ def boolean_value(value: Any) -> bool | None:
     return None
 
 
-def finite_discriminant(value: Any) -> int | None:
-    if not isinstance(value, dict):
-        return None
-    finite = value.get("finite")
-    if isinstance(finite, dict) and isinstance(finite.get("discriminant"), int):
-        return finite["discriminant"]
-    return None
-
-
-def finite_variant(value: Any, *, type_name: str) -> str | None:
-    """Read the nominal finite variant exposed by the typed value ABI.
-
-    The discriminant remains in the compatibility projection, but it is not
-    a semantic authority.  Variant identity is stable across enum evolution
-    and fails closed when a different finite type is returned.
-    """
-
-    if not isinstance(value, dict):
-        return None
-    finite = value.get("finite")
-    if not isinstance(finite, dict):
-        return None
-    type_identity = finite.get("type_identity")
-    variant_identity = finite.get("variant_identity")
-    if isinstance(type_identity, str) and isinstance(variant_identity, str):
-        variant_parts = variant_identity.rsplit("::", 2)
-        if (
-            not type_identity.endswith(f"::{type_name}")
-            or len(variant_parts) != 3
-            or variant_parts[-2] != type_name
-        ):
-            return None
-        return variant_parts[-1]
-    # Accept the legacy typed-value spelling only when it still carries the
-    # nominal type name; never fall back to the numeric discriminant.
-    if finite.get("type") == type_name and isinstance(finite.get("variant"), str):
-        return finite["variant"]
-    return None
-
-
 def diagnostic_list(value: Any) -> list[dict[str, Any]]:
     if isinstance(value, list):
         return [item for item in value if isinstance(item, dict)]
@@ -2518,70 +2478,6 @@ def parse_json_output(stdout: bytes) -> Any:
         return json.loads(text)
     except json.JSONDecodeError:
         return None
-
-
-def _compatibility_native_test_result(execution: dict[str, Any]) -> dict[str, Any] | None:
-    returned = execution.get("returned")
-    if not isinstance(returned, list) or len(returned) != 1:
-        return None
-    fields = record_fields(returned[0])
-    if fields is None:
-        return None
-    verdict = finite_variant(fields.get("verdict"), type_name="Verdict")
-    failure_kind = finite_variant(fields.get("failure_kind"), type_name="FailureKind")
-    if verdict not in {"PASS", "FAIL", "SKIP", "UNSUPPORTED"} or failure_kind is None:
-        return None
-    return {
-        "verdict": verdict,
-        # Compatibility fields are retained for downstream evidence readers;
-        # neither field participates in semantic control flow anymore.
-        "verdict_code": integer_value(fields.get("verdict_code")),
-        "failure_kind": "none" if failure_kind == "NoFailure" else failure_kind.lower(),
-        "failure_kind_name": failure_kind,
-        "failure_kind_code": finite_discriminant(fields.get("failure_kind")),
-        "failure_code": integer_value(fields.get("failure_code")),
-        "assertions": integer_value(fields.get("assertions")),
-        "failures": integer_value(fields.get("failures")),
-        "expected": integer_value(fields.get("expected")),
-        "actual": integer_value(fields.get("actual")),
-        "assertion_code": integer_value(fields.get("assertion_code")),
-    }
-
-
-def _compatibility_native_suite_summary(execution: dict[str, Any]) -> dict[str, Any] | None:
-    returned = execution.get("returned")
-    if not isinstance(returned, list) or len(returned) != 1:
-        return None
-    fields = record_fields(returned[0])
-    if fields is None:
-        return None
-    verdict = finite_variant(fields.get("verdict"), type_name="Verdict")
-    if verdict not in {"PASS", "FAIL", "UNSUPPORTED"}:
-        return None
-    values: dict[str, Any] = {}
-    for name in (
-        "total",
-        "passed",
-        "failed",
-        "skipped",
-        "unsupported",
-        "assertion_failures",
-        "setup_failures",
-        "compile_failures",
-        "runtime_failures",
-        "timeout_failures",
-        "infrastructure_failures",
-        "assertion_count",
-        "failure_count",
-    ):
-        values[name] = integer_value(fields.get(name))
-    if any(value is None for value in values.values()):
-        return None
-    return {
-        "verdict": verdict,
-        "verdict_code": integer_value(fields.get("verdict_code")),
-        **values,
-    }
 
 
 def _native_result_projection_value(item: Any, kind: int) -> dict[str, Any] | None:
@@ -5782,7 +5678,6 @@ def execution_adjudication_case(
     decoded: dict[str, Any],
     suite: bool,
     native_projection: dict[str, Any] | None = None,
-    native_projection_attempted: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Project one decoded output into the bounded native policy request."""
     status = decoded.get("status")
@@ -5799,15 +5694,8 @@ def execution_adjudication_case(
         status if isinstance(status, str) and status_size <= 64
         else "<invalid-status>"
     )
-    native: dict[str, Any] | None = None
-    if status == "returned":
-        native = native_projection if native_projection_attempted else None
-        if native is None:
-            native = (
-                _compatibility_native_suite_summary(decoded)
-                if suite
-                else _compatibility_native_test_result(decoded)
-            )
+    # A refused native projection cannot become a result through a second decoder.
+    native = native_projection if status == "returned" else None
     expected_status = expected_status_for(test) or ""
     return {
         "execution_status": native_status,
@@ -5935,7 +5823,6 @@ def execution_result_from_decoded(
     suite: bool = False,
     transport: dict[str, Any] | None = None,
     native_projection: dict[str, Any] | None = None,
-    native_projection_attempted: bool = False,
 ) -> dict[str, Any]:
     """Project one structured MNCS observation into the runner envelope."""
 
@@ -5998,15 +5885,7 @@ def execution_result_from_decoded(
             **expected_reference,
             "execution_status": decoded.get("status"),
         }
-    if native_projection_attempted:
-        native = native_projection
-    elif decoded.get("status") == "returned":
-        native = (
-            _compatibility_native_suite_summary(decoded)
-            if suite else _compatibility_native_test_result(decoded)
-        )
-    else:
-        native = None
+    native = native_projection if decoded.get("status") == "returned" else None
     if not isinstance(adjudication, dict):
         raise AdapterError("execution result is missing its native adjudication")
     return apply_execution_adjudication(
@@ -6131,7 +6010,6 @@ def execute_entry(
                 decoded=decoded if isinstance(decoded, dict) else {},
                 suite=suite,
                 native_projection=native_projection,
-                native_projection_attempted=projection_attempted,
             )
             try:
                 process_decision = run_process_transport_adjudication(
@@ -6386,7 +6264,6 @@ def execute_batch(
         if index < len(tests) and isinstance(value, dict)
     ]
     native_projection_by_index: dict[int, dict[str, Any] | None] = {}
-    native_projection_attempted_by_index: dict[int, bool] = {}
     adjudication_by_index: dict[int, dict[str, Any]] = {}
     if native_batch_rows is not None:
         returned_candidates = 0
@@ -6397,7 +6274,6 @@ def execute_batch(
                 raise AdapterError("native batch envelope omitted execution adjudication")
             adjudication_by_index[index] = outcome
             native_projection_by_index[index] = row["native_result"]
-            native_projection_attempted_by_index[index] = row["projection_attempted"]
             returned_candidates += int(row["projection_attempted"] is True)
         combined_results: list[dict[str, Any] | None] = []
         combined_stats = {
@@ -6433,7 +6309,6 @@ def execute_batch(
                 raise AdapterError("native execution result adjudication omitted its outcome")
             adjudication_by_index[index] = outcome
             native_projection_by_index[index] = row["native_projection"]
-            native_projection_attempted_by_index[index] = row["native_projection_attempted"]
     if legacy_indices:
         returned_indices = [
             index for index in legacy_indices
@@ -6449,9 +6324,6 @@ def execute_batch(
         native_projection_by_index.update(
             zip(returned_indices, projected_values, strict=True)
         )
-        native_projection_attempted_by_index.update(
-            (index, True) for index in returned_indices
-        )
         adjudication_cases: list[dict[str, Any]] = []
         for index in legacy_indices:
             case, _native = execution_adjudication_case(
@@ -6459,7 +6331,6 @@ def execute_batch(
                 decoded=decoded[index],
                 suite=suite,
                 native_projection=native_projection_by_index.get(index),
-                native_projection_attempted=decoded[index].get("status") == "returned",
             )
             adjudication_cases.append(case)
         for offset in range(0, len(adjudication_cases), EXECUTION_ADJUDICATION_MAX_CASES):
@@ -6512,7 +6383,6 @@ def execute_batch(
                 suite=suite,
                 transport=transport,
                 native_projection=native_projection_by_index.get(index),
-                native_projection_attempted=native_projection_attempted_by_index.get(index, False),
             )
             if index in raw_fragments_by_index:
                 marker, returned_json, returned_value_json = raw_fragments_by_index[index]
@@ -6692,10 +6562,6 @@ def native_suite_fold(
             [summary_output], kind=2, mncs=mncs, cwd=cwd, environment=environment
         )
         summary = projected_summaries[0]
-        projection_authority = "mncs.test.native_result_projection_v1"
-        if summary is None:
-            summary = _compatibility_native_suite_summary(summary_output)
-            projection_authority = "host-compatibility"
         if summary is None:
             return None, {
                 "authority": "mncs.test.suite",
@@ -6712,7 +6578,7 @@ def native_suite_fold(
             "batch_size": 16,
             "batches": batch_count,
             "batch_functions": ["fold_many"] + (["observe_many"] if batch_count > 1 else []),
-            "summary_projection": projection_authority,
+            "summary_projection": "mncs.test.native_result_projection_v1",
             "summary_projection_native_calls": projection_stats["calls"],
         }
     except (AdapterError, IndexError) as error:

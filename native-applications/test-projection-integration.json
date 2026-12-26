@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.projection-integration",
+  "source": "../tests/projection_integration.mncs",
+  "module": "tests.projection_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "392b70d8d449d54318750b630bdede2163989f83f4ea490485a6a95f26c99030",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}

@@ -1230,10 +1230,12 @@ bounded ABI document as UTF-8 text chunks; MNCS parses the JSON with the existin
 Test JSON cursor, resolves fields by name, and validates finite variant and
 integer representations before returning bounded scalar slots. The native
 projection now feeds single-test and batch execution adjudication and the final
-native suite fold. Differential fixtures compare its projected records with the
-compatibility interpretation, including signed values, failure variants, and
-suite counters. Unsupported or malformed records retain the exact prior host
-compatibility route, and host aggregation policy remains in its existing owner.
+native suite fold. The native projection integration test checks signed values,
+failure variants, all suite counters and rejection of an unrelated verdict
+type. It reuses the same input records in combined execution adjudication.
+When the projection is unavailable the adapter passes an absent result to
+adjudication or reports an unavailable suite fold. Only a native projection
+may supply the verdict and counters.
 The 16-record batch and 16,384-byte per-document bounds keep transport and native
 work finite. The parser already serves this Test consumer, so P-045 did not add a
 Stdlib API.

@@ -1,0 +1,119 @@
+mncs 0.19;
+module tests.projection_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+
+record Chunk { bytes: [byte; up_to 1024], length: u64 }
+record Document { chunks: [Chunk; up_to 64], byte_length: u64 }
+record Source { kind: byte, document: Document }
+record Sources { items: [Source; up_to 16] }
+record Observation {
+    process_start_failed: bool, timed_out: bool, structured_result_present: bool,
+    nonzero_exit: bool, diagnostics_present: bool, execution_status: [byte; up_to 64],
+    expected_status: [byte; up_to 64], suite: bool, kind: byte, document: Document
+}
+record Request { schema_version: [byte; up_to 64], item_count: u64, items: [Observation; up_to 16] }
+record Projection {
+    kind: byte, supported: bool, verdict: [byte; 64], verdict_length: u64,
+    failure_kind: [byte; 64], failure_kind_length: u64,
+    failure_kind_name: [byte; 64], failure_kind_name_length: u64,
+    unsigned_present: [bool; 16], unsigned_values: [u64; 16],
+    signed_present: [bool; 2], signed_values: [i64; 2]
+}
+record Batch { item_count: u64, items: [Projection; 16] }
+record Outcome { decision: [byte; up_to 64] }
+record ProcessResultView { execution_outcome_present: bool, execution_outcome: Outcome }
+record Row { projection_attempted: bool, native_result: Projection, process_result: ProcessResultView }
+record Adjudications { item_count: u64, rows: [Row; 16] }
+
+fn invoke(context: ApplicationContext, descriptor: [byte; up_to 1024],
+    input: [byte; up_to 1024], output: [byte; up_to 1024]) -> (result: ProcessRequest) {
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: [[114,117,110,45,97,112,112], descriptor, [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116], [45,45,115,116,101,112,45,98,117,100,103,101,116], [56,48,48,48,48,48,48], [45,45], input, output],
+        argv_count: 9, environment: [], environment_count: 0, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 120000
+    };
+}
+
+fn completed(obs: ProcessCapture) -> (result: bool) {
+    return obs.has_exit_code && obs.exit_code == 0 && !obs.timed_out && !obs.stderr_truncated && !obs.stdout_truncated;
+}
+
+fn observed(source: Source) -> (result: Observation) {
+    return Observation {
+        process_start_failed: false, timed_out: false, structured_result_present: true,
+        nonzero_exit: false, diagnostics_present: false, execution_status: [114,101,116,117,114,110,101,100],
+        expected_status: [], suite: false, kind: source.kind, document: source.document
+    };
+}
+
+fn fields(p: Projection, expected: [u64; 6], left: i64, right: i64,
+    verdict: [byte; up_to 64], name: [byte; up_to 64], failure: [byte; up_to 64]) -> (result: bool) {
+    iterate i up_to 6 carrying exact: bool = true {
+        next exact = exact && p.unsigned_present[i] && p.unsigned_values[i] == expected[i];
+    }
+    return exact && p.supported && p.kind == 1 && p.signed_present[0] && p.signed_present[1]
+        && p.signed_values[0] == left && p.signed_values[1] == right
+        && seq.equals_byte_view(p.verdict[0..p.verdict_length], verdict)
+        && seq.equals_byte_view(p.failure_kind_name[0..p.failure_kind_name_length], name)
+        && seq.equals_byte_view(p.failure_kind[0..p.failure_kind_length], failure);
+}
+
+fn pair(a: Projection, b: Projection) -> (result: bool) {
+    return fields(a, [0,0,9000,4,0,1001], -7, 9, [80,65,83,83], [78,111,70,97,105,108,117,114,101], [110,111,102,97,105,108,117,114,101])
+        && fields(b, [1,2,9001,5,1,1002], 41, 42, [70,65,73,76], [65,115,115,101,114,116,105,111,110,70,97,105,108,117,114,101], [97,115,115,101,114,116,105,111,110,102,97,105,108,117,114,101]);
+}
+
+fn suite(p: Projection) -> (result: bool) {
+    iterate i up_to 13 carrying exact: bool = true {
+        next exact = exact && p.unsigned_present[i+1] && p.unsigned_values[i+1] == i+10;
+    }
+    return exact && p.kind == 2 && p.supported && p.unsigned_present[0] && p.unsigned_values[0] == 1
+        && seq.equals_byte_view(p.verdict[0..p.verdict_length], [70,65,73,76]);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler
+    capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let source: [byte; up_to 1024] = [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,112,114,111,106,101,99,116,105,111,110,47,114,101,113,117,101,115,116,46,106,115,111,110];
+    let projected: [byte; up_to 1024] = [46,109,110,99,115,47,112,114,111,106,101,99,116,101,100,46,106,115,111,110];
+    let first: ProcessCapture = process_run(invoke(context, [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,110,97,116,105,118,101,45,114,101,115,117,108,116,45,112,114,111,106,101,99,116,105,111,110,46,106,115,111,110], source, projected));
+    if !completed(first) { return app.failure([112,114,111,106,101,99,116,105,111,110,32,105,110,118,111,99,97,116,105,111,110], 1); }
+    let batch: Batch = structured_read(projected, [109,110,99,115,46,116,101,115,116,46,110,97,116,105,118,101,45,114,101,115,117,108,116,45,112,114,111,106,101,99,116,105,111,110,47,49]);
+    if batch.item_count != 4 || !pair(batch.items[0], batch.items[1]) || !suite(batch.items[2])
+        || batch.items[3].supported { return app.failure([117,110,101,120,112,101,99,116,101,100,32,116,121,112,101,100,32,114,101,115,117,108,116], 1); }
+
+    // Reuse the exact same two returned documents for combined adjudication.
+    let samples: Sources = structured_read(source, [109,110,99,115,46,116,101,115,116,46,110,97,116,105,118,101,45,114,101,115,117,108,116,45,112,114,111,106,101,99,116,105,111,110,45,114,101,113,117,101,115,116,47,49]);
+    let input: [byte; up_to 1024] = [46,109,110,99,115,47,112,114,111,106,101,99,116,45,101,120,101,99,117,116,105,111,110,46,106,115,111,110];
+    let output: [byte; up_to 1024] = [46,109,110,99,115,47,112,114,111,106,101,99,116,45,100,101,99,105,115,105,111,110,115,46,106,115,111,110];
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,101,120,101,99,117,116,105,111,110,45,114,101,115,117,108,116,45,97,100,106,117,100,105,99,97,116,105,111,110,45,114,101,113,117,101,115,116,47,49];
+    let request: Request = Request { schema_version: schema, item_count: 2,
+        items: [observed(samples.items[0]), observed(samples.items[1])] };
+    let written: u64 = structured_write(input, schema, request);
+    if written == 0 { return app.failure([101,109,112,116,121,32,111,98,115,101,114,118,97,116,105,111,110], 1); }
+    let second: ProcessCapture = process_run(invoke(context, [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,101,120,101,99,117,116,105,111,110,45,114,101,115,117,108,116,45,97,100,106,117,100,105,99,97,116,105,111,110,46,106,115,111,110], input, output));
+    if !completed(second) { return app.failure([97,100,106,117,100,105,99,97,116,105,111,110,32,105,110,118,111,99,97,116,105,111,110], 1); }
+    let results: Adjudications = structured_read(output, [109,110,99,115,46,116,101,115,116,46,101,120,101,99,117,116,105,111,110,45,114,101,115,117,108,116,45,97,100,106,117,100,105,99,97,116,105,111,110,47,49]);
+    let a: Row = results.rows[0];
+    let b: Row = results.rows[1];
+    if results.item_count != 2 || !a.projection_attempted || !b.projection_attempted
+        || !pair(a.native_result, b.native_result) || !a.process_result.execution_outcome_present
+        || !b.process_result.execution_outcome_present
+        || !seq.equals_byte_view(a.process_result.execution_outcome.decision, [115,117,99,99,101,115,115])
+        || !seq.equals_byte_view(b.process_result.execution_outcome.decision, [97,115,115,101,114,116,105,111,110,95,102,97,105,108,117,114,101]) {
+        return app.failure([117,110,101,120,112,101,99,116,101,100,32,97,100,106,117,100,105,99,97,116,105,111,110], 1);
+    }
+    return app.success([110,97,116,105,118,101,32,114,101,115,117,108,116,32,112,114,111,106,101,99,116,105,111,110,115,32,112,97,115,115,101,100]);
+}

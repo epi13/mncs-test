@@ -26,9 +26,9 @@ Git common-directory cache for older compilers.
 
 Run the Project entry commands from the repository root. Twenty-two suites
 exercise 150 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Twelve MNCS applications
+skip. Each suite retains its own native result in `.mncs/`. Thirteen MNCS applications
 check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
-retained VM sessions, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
+result projection, retained VM sessions, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
 build and execution identities, paging, folds, refusal paths and VM step
