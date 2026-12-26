@@ -1,4 +1,4 @@
-mncs 0.18;
+mncs 0.19;
 
 // Join bounded native-result projection to Test execution adjudication.
 // The adapter transports the compiler's returned ABI value and process facts;
@@ -136,9 +136,7 @@ fn empty_process_result() -> (result: process.ProcessTransportResultV1) {
         failure_class: [],
         terminal: false,
         execution_outcome_present: false,
-        execution_outcome: execution.ExecutionOutcomeV1 {
-            decision: [], status: [], verdict: [], failure_class: [], expected_failure: false
-        }
+        execution_outcome: execution.empty_outcome()
     };
 }
 
@@ -217,7 +215,7 @@ fn execution_result_adjudication_app_v1(context: ApplicationContext) -> (result:
     if !context_is_bounded(context) || context.argv_count < 2 {
         return failure([97,114,103,118,32,114,101,113,117,105,114,101,115,32,50,32,101,120,101,99,117,116,105,111,110,32,114,101,115,117,108,116,32,97,100,106,117,100,105,99,97,116,105,111,110,32,112,97,116,104,115], 2);
     }
-    let request: ExecutionResultAdjudicationRequestV1 = structured_read(context.argv[0], request_schema());
+    let request: ExecutionResultAdjudicationRequestV1 = structured_project(context.argv[0], request_schema(), [123,34,105,116,101,109,115,46,42,46,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,125]);
     if !valid_request(request) {
         return failure([105,110,118,97,108,105,100,32,84,101,115,116,32,101,120,101,99,117,116,105,111,110,32,114,101,115,117,108,116,32,97,100,106,117,100,105,99,97,116,105,111,110,32,114,101,113,117,101,115,116], 4);
     }

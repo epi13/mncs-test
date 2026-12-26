@@ -43,7 +43,8 @@ fn observation(status: [byte; up_to 64], expected: [byte; up_to 64], suite_case:
 }
 
 fn check(value: ExecutionCaseV1, decision: [byte; up_to 64], status: [byte; up_to 64],
-         verdict: [byte; up_to 64], failure: [byte; up_to 64], expected: bool, code: u64) -> (result: TestResult) {
+         verdict: [byte; up_to 64], failure: [byte; up_to 64], expected: bool, code: u64,
+         parts: [[byte; up_to 64]; up_to 3], fields: [[byte; up_to 32]; up_to 4]) -> (result: TestResult) {
     let request: ExecutionAdjudicationRequestV1 = ExecutionAdjudicationRequestV1 {
         schema_version: policy.text_schema_request(), case_count: 1, cases: [value]
     };
@@ -51,7 +52,18 @@ fn check(value: ExecutionCaseV1, decision: [byte; up_to 64], status: [byte; up_t
     let items: [ExecutionOutcomeV1; up_to 256] = response.outcomes;
     if items.len != 1 { return from_assertion(equals_bool(true, false, code)); }
     let item: ExecutionOutcomeV1 = items[0];
-    let ok: bool = policy.valid_request(request) && response.outcome_count == 1
+    let message: [[byte; up_to 64]; up_to 3] = item.diagnostic.message_parts;
+    let keys: [[byte; up_to 32]; up_to 4] = item.diagnostic.fields;
+    if message.len != parts.len || keys.len != fields.len {
+        return from_assertion(equals_bool(true, false, code));
+    }
+    iterate i over parts carrying message_ok: bool = true {
+        next message_ok = message_ok && policy.same_bytes(message[i], parts[i]);
+    }
+    iterate j over fields carrying keys_ok: bool = true {
+        next keys_ok = keys_ok && policy.same_bytes(keys[j], fields[j]);
+    }
+    let ok: bool = message_ok && keys_ok && policy.valid_request(request) && response.outcome_count == 1
         && policy.same_bytes(response.schema_version, policy.text_schema_result())
         && policy.same_bytes(item.decision, decision) && policy.same_bytes(item.status, status)
         && policy.same_bytes(item.verdict, verdict) && policy.same_bytes(item.failure_class, failure)
@@ -72,100 +84,141 @@ test empty_batch() -> (result: TestResult) {
 
 test returned_pass_success() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), [], false, true, label_upper_pass(), label_none());
-    return check(input, label_success(), label_passed(), label_upper_pass(), [], false, 11001);
+    return check(input, label_success(), label_passed(), label_upper_pass(), [], false, 11001,
+        [], []);
 }
 
 test returned_skip_skip() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), [], false, true, label_upper_skip(), label_none());
-    return check(input, label_skip(), label_skipped(), label_upper_pass(), [], false, 11002);
+    return check(input, label_skip(), label_skipped(), label_upper_pass(), [], false, 11002,
+        [], []);
 }
 
 test returned_unsupported_unsupported_returned() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), [], false, true, label_upper_unsupported(), label_unsupported());
-    return check(input, label_unsupported_returned(), label_unsupported(), label_upper_unknown(), label_unsupported(), false, 11003);
+    return check(input, label_unsupported_returned(), label_unsupported(), label_upper_unknown(), label_unsupported(), false, 11003,
+        [[110,97,116,105,118,101,32,116,101,115,116,32,114,101,112,111,114,116,101,100,32,97,110,32,117,110,115,117,112,112,111,114,116,101,100,32,99,97,112,97,98,105,108,105,116,121]], [[99,111,100,101]]);
 }
 
 test returned_fail_assertion_failure() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), [], false, true, label_upper_fail(), label_assertion());
-    return check(input, label_assertion_failure(), label_failed(), label_upper_fail(), label_assertion(), false, 11004);
+    return check(input, label_assertion_failure(), label_failed(), label_upper_fail(), label_assertion(), false, 11004,
+        [[110,97,116,105,118,101,32,97,115,115,101,114,116,105,111,110,32,102,97,105,108,101,100]], [[101,120,112,101,99,116,101,100],[97,99,116,117,97,108],[97,115,115,101,114,116,105,111,110,95,99,111,100,101],[110,97,116,105,118,101,95,114,101,115,117,108,116]]);
 }
 
 test returned_pass_expect_runtime_failure_expectation_mismatch() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), label_runtime_failure(), false, true, label_upper_pass(), label_none());
-    return check(input, label_expectation_mismatch(), label_failed(), label_upper_fail(), label_expectation_mismatch(), false, 11005);
+    return check(input, label_expectation_mismatch(), label_failed(), label_upper_fail(), label_expectation_mismatch(), false, 11005,
+        [[101,120,112,101,99,116,101,100,32,101,120,101,99,117,116,105,111,110,32,115,116,97,116,117,115,32],[114,117,110,116,105,109,101,95,102,97,105,108,117,114,101],[44,32,103,111,116,32,114,101,116,117,114,110,101,100]], [[101,120,112,101,99,116,101,100,95,115,116,97,116,117,115],[111,98,115,101,114,118,101,100,95,115,116,97,116,117,115]]);
 }
 
 test runtime_failure_expect_runtime_failure_expected_failure() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_runtime_failure(), label_runtime_failure(), false, false, [], []);
-    return check(input, label_expected_failure(), label_expected_failure(), label_upper_pass(), label_runtime_failure(), true, 11006);
+    return check(input, label_expected_failure(), label_expected_failure(), label_upper_pass(), label_runtime_failure(), true, 11006,
+        [[101,120,112,101,99,116,101,100,32,77,78,67,83,32,101,120,101,99,117,116,105,111,110,32,115,116,97,116,117,115,32],[114,117,110,116,105,109,101,95,102,97,105,108,117,114,101]], [[101,120,112,101,99,116,101,100]]);
 }
 
 test runtime_failure_runtime_failure() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_runtime_failure(), [], false, false, [], []);
-    return check(input, label_runtime_failure(), label_failed(), label_upper_fail(), label_runtime_failure(), false, 11007);
+    return check(input, label_runtime_failure(), label_failed(), label_upper_fail(), label_runtime_failure(), false, 11007,
+        [[77,78,67,83,32,116,101,115,116,32,101,110,116,114,121,112,111,105,110,116,32,116,101,114,109,105,110,97,116,101,100,32,119,105,116,104,32,97,32,114,117,110,116,105,109,101,32,102,97,105,108,117,114,101]], [[101,120,101,99,117,116,105,111,110,95,102,97,105,108,117,114,101]]);
 }
 
 test unsupported_expect_runtime_failure_unsupported_execution() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_unsupported(), label_runtime_failure(), false, false, [], []);
-    return check(input, label_unsupported_execution(), label_unsupported(), label_upper_unknown(), label_unsupported(), false, 11008);
+    return check(input, label_unsupported_execution(), label_unsupported(), label_upper_unknown(), label_unsupported(), false, 11008,
+        [[77,78,67,83,32,114,101,112,111,114,116,101,100,32,97,110,32,117,110,115,117,112,112,111,114,116,101,100,32,99,97,112,97,98,105,108,105,116,121]], []);
 }
 
 test budget_exhausted_timeout() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_budget_exhausted(), [], false, false, [], []);
-    return check(input, label_timeout(), label_failed(), label_upper_fail(), label_timeout(), false, 11009);
+    return check(input, label_timeout(), label_failed(), label_upper_fail(), label_timeout(), false, 11009,
+        [[77,78,67,83,32,101,120,104,97,117,115,116,101,100,32,116,104,101,32,100,101,99,108,97,114,101,100,32,115,116,101,112,32,98,117,100,103,101,116]], [[115,116,101,112,95,98,117,100,103,101,116]]);
 }
 
 test invalid_request_expect_invalid_request_expected_failure() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_invalid_request(), label_invalid_request(), false, false, [], []);
-    return check(input, label_expected_failure(), label_expected_failure(), label_upper_pass(), label_invalid_request(), true, 11010);
+    return check(input, label_expected_failure(), label_expected_failure(), label_upper_pass(), label_invalid_request(), true, 11010,
+        [[101,120,112,101,99,116,101,100,32,77,78,67,83,32,101,120,101,99,117,116,105,111,110,32,115,116,97,116,117,115,32],[105,110,118,97,108,105,100,95,114,101,113,117,101,115,116]], [[101,120,112,101,99,116,101,100]]);
 }
 
 test invalid_request_invalid_request() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_invalid_request(), [], false, false, [], []);
-    return check(input, label_invalid_request(), label_failed(), label_upper_fail(), label_malformed_test_declaration(), false, 11011);
+    return check(input, label_invalid_request(), label_failed(), label_upper_fail(), label_malformed_test_declaration(), false, 11011,
+        [[77,78,67,83,32,114,101,106,101,99,116,101,100,32,116,104,101,32,101,120,101,99,117,116,105,111,110,32,114,101,113,117,101,115,116]], [[101,120,101,99,117,116,105,111,110,95,102,97,105,108,117,114,101]]);
 }
 
 test new_runtime_state_unknown_status() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_new_runtime_state(), [], false, false, [], []);
-    return check(input, label_unknown_status(), label_failed(), label_upper_fail(), label_infrastructure_failure(), false, 11012);
+    return check(input, label_unknown_status(), label_failed(), label_upper_fail(), label_infrastructure_failure(), false, 11012,
+        [[77,78,67,83,32,101,109,105,116,116,101,100,32,97,110,32,117,110,107,110,111,119,110,32,101,120,101,99,117,116,105,111,110,32,115,116,97,116,117,115]], [[111,98,115,101,114,118,101,100,95,115,116,97,116,117,115]]);
 }
 
 test returned_malformed_result() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), [], false, false, [], []);
-    return check(input, label_malformed_result(), label_failed(), label_upper_fail(), label_malformed_test_result(), false, 11013);
+    return check(input, label_malformed_result(), label_failed(), label_upper_fail(), label_malformed_test_result(), false, 11013,
+        [[114,101,116,117,114,110,101,100,32,118,97,108,117,101,32,105,115,32,110,111,116,32,116,104,101,32,100,101,99,108,97,114,101,100,32,110,97,116,105,118,101,32,116,101,115,116,32,114,101,115,117,108,116,32,115,104,97,112,101]], []);
 }
 
 test returned_suite_pass_suite_result() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), [], true, true, label_upper_pass(), []);
-    return check(input, label_suite_result(), label_passed(), label_upper_pass(), [], false, 11014);
+    return check(input, label_suite_result(), label_passed(), label_upper_pass(), [], false, 11014,
+        [], []);
 }
 
 test returned_suite_fail_suite_result() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), [], true, true, label_upper_fail(), []);
-    return check(input, label_suite_result(), label_returned(), label_upper_fail(), [], false, 11015);
+    return check(input, label_suite_result(), label_returned(), label_upper_fail(), [], false, 11015,
+        [], []);
 }
 
 test returned_suite_unsupported_suite_result() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), [], true, true, label_upper_unsupported(), []);
-    return check(input, label_suite_result(), label_returned(), label_upper_unknown(), [], false, 11016);
+    return check(input, label_suite_result(), label_returned(), label_upper_unknown(), [], false, 11016,
+        [], []);
 }
 
 test returned_pass_expect_returned_success() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), label_returned(), false, true, label_upper_pass(), label_none());
-    return check(input, label_success(), label_passed(), label_upper_pass(), [], false, 11017);
+    return check(input, label_success(), label_passed(), label_upper_pass(), [], false, 11017,
+        [], []);
 }
 
 test returned_fail_expect_runtime_failure_assertion_failure() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), label_runtime_failure(), false, true, label_upper_fail(), label_assertion());
-    return check(input, label_assertion_failure(), label_failed(), label_upper_fail(), label_assertion(), false, 11018);
+    return check(input, label_assertion_failure(), label_failed(), label_upper_fail(), label_assertion(), false, 11018,
+        [[110,97,116,105,118,101,32,97,115,115,101,114,116,105,111,110,32,102,97,105,108,101,100]], [[101,120,112,101,99,116,101,100],[97,99,116,117,97,108],[97,115,115,101,114,116,105,111,110,95,99,111,100,101],[110,97,116,105,118,101,95,114,101,115,117,108,116]]);
 }
 
 test returned_skip_expect_runtime_failure_expectation_mismatch() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), label_runtime_failure(), false, true, label_upper_skip(), label_none());
-    return check(input, label_expectation_mismatch(), label_failed(), label_upper_fail(), label_expectation_mismatch(), false, 11019);
+    return check(input, label_expectation_mismatch(), label_failed(), label_upper_fail(), label_expectation_mismatch(), false, 11019,
+        [[101,120,112,101,99,116,101,100,32,101,120,101,99,117,116,105,111,110,32,115,116,97,116,117,115,32],[114,117,110,116,105,109,101,95,102,97,105,108,117,114,101],[44,32,103,111,116,32,114,101,116,117,114,110,101,100]], [[101,120,112,101,99,116,101,100,95,115,116,97,116,117,115],[111,98,115,101,114,118,101,100,95,115,116,97,116,117,115]]);
 }
 
 test returned_unsupported_expect_runtime_failure_expectation_mismatch() -> (result: TestResult) {
     let input: ExecutionCaseV1 = observation(label_returned(), label_runtime_failure(), false, true, label_upper_unsupported(), label_unsupported());
-    return check(input, label_expectation_mismatch(), label_failed(), label_upper_fail(), label_expectation_mismatch(), false, 11020);
+    return check(input, label_expectation_mismatch(), label_failed(), label_upper_fail(), label_expectation_mismatch(), false, 11020,
+        [[101,120,112,101,99,116,101,100,32,101,120,101,99,117,116,105,111,110,32,115,116,97,116,117,115,32],[114,117,110,116,105,109,101,95,102,97,105,108,117,114,101],[44,32,103,111,116,32,114,101,116,117,114,110,101,100]], [[101,120,112,101,99,116,101,100,95,115,116,97,116,117,115],[111,98,115,101,114,118,101,100,95,115,116,97,116,117,115]]);
+}
+
+test reject_unknown_expectation() -> (result: TestResult) {
+    let value: ExecutionCaseV1 = observation(label_runtime_failure(), label_new_runtime_state(), false, false, [], []);
+    return from_assertion(equals_bool(false, policy.valid_case(value), 11021));
+}
+
+test reject_inconsistent_native_observations() -> (result: TestResult) {
+    let absent: ExecutionCaseV1 = observation(label_returned(), [], false, false, label_upper_pass(), []);
+    let leaked: ExecutionCaseV1 = observation(label_returned(), [], false, false, [], label_assertion());
+    let wrong_status: ExecutionCaseV1 = observation(label_runtime_failure(), [], false, true, label_upper_fail(), label_assertion());
+    let missing_class: ExecutionCaseV1 = observation(label_returned(), [], false, true, label_upper_pass(), []);
+    let accepted: bool = policy.valid_case(absent) || policy.valid_case(leaked)
+        || policy.valid_case(wrong_status) || policy.valid_case(missing_class);
+    return from_assertion(equals_bool(false, accepted, 11022));
+}
+
+test reject_invalid_suite_verdict_and_class() -> (result: TestResult) {
+    let skipped: ExecutionCaseV1 = observation(label_returned(), [], true, true, label_upper_skip(), []);
+    let classified: ExecutionCaseV1 = observation(label_returned(), [], true, true, label_upper_fail(), label_assertion());
+    return from_assertion(equals_bool(false, policy.valid_case(skipped) || policy.valid_case(classified), 11023));
 }

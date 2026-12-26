@@ -227,6 +227,10 @@ def test_repository_manifest_grant_is_exactly_selected_and_transported(
                 "verdict": "UNKNOWN",
                 "failure_class": "unsupported",
                 "expected_failure": False,
+                "diagnostic": {
+                    "message_parts": ["MNCS reported an unsupported capability"],
+                    "fields": [],
+                },
             }
             for _case in cases
         ],

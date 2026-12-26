@@ -4,8 +4,8 @@
   "source": "../native/mncs/test/execution_batch_envelope_adjudication_v1.mncs",
   "module": "mncs.test.execution_batch_envelope_adjudication_v1",
   "entry_function": "execution_batch_envelope_adjudication_app_v1",
-  "profile": "0.18",
-  "interface_identity": "9886cb06450d6b2209f66deb692fd79d114e26d3a2b7a03529f3d8fc554799d7",
+  "profile": "0.19",
+  "interface_identity": "c1ff113a72463fb74d30b4e91da176a044d2ff392f24d17b3cda5f9e453f87b9",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

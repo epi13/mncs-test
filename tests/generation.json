@@ -33,7 +33,7 @@
         "tests/compile_contracts.mncs"
       ],
       "plans": 4,
-      "passed": 27,
+      "passed": 30,
       "skipped": 0
     },
     {

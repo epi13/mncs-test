@@ -282,10 +282,19 @@ bounded observations (start failure, timeout, structured-result presence,
 exit status, and diagnostic presence) to
 `mncs.test.process_transport_adjudication_v1`. That application classifies
 the process outcome and, for structured results, delegates to
-`execution_adjudication_v1` in the same native call. The Python adapter keeps
-process creation, typed-value projection, detailed diagnostics, and the public
-result envelope; it renders the native decision while retaining raw
-diagnostics and process artifacts. If the native classifier itself cannot
+`execution_adjudication_v1` in the same native call. Each execution outcome
+includes ordered diagnostic message parts and a list of public evidence keys.
+The adapter joins those parts and supplies the selected values from the
+original observation. Process creation, process-level errors and artifact
+storage still use the host adapter.
+
+The internal result projection and execution envelope applications accept
+a UTF-8 string in each document field. Gen 10 structured projection splits
+the string into measured chunks of at most 1,024 bytes. Native token readers
+consume those chunks directly. A retained batch must fit 64 whole-character
+chunks as well as the 65,536-byte limit.
+
+If the native classifier itself cannot
 launch after the host observed a process-start failure or timeout, the adapter
 preserves that direct platform outcome so the unavailable classifier does not
 erase the original failure. Native application calls, including the

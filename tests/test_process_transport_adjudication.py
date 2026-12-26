@@ -141,55 +141,21 @@ def test_native_transport_adapter_rejects_invalid_execution_case(tmp_path: Path)
 def test_native_batch_envelope_projects_results_and_preserves_returned_json(
     tmp_path: Path,
 ) -> None:
-    returned = _returned_pass_result()
-    returned["record"]["fields"].append(["detail", {"text": "λ" * 5000}])
-    call_output = {
-        "schema_version": "mncs.execution/1",
-        "target": "canonical-vm",
-        "program_identity": "program:batch-case",
-        "program_fingerprint": "fingerprint:batch-case",
-        "function_identity": "function:exercise",
-        "artifact_identity": "artifact:batch-case",
-        "artifact_sha256": "a" * 64,
-        "backend": {"identity": "backend:canonical-vm"},
-        "failure": None,
-        "failure_reason": "",
-        "invoked_callable": {"callable_identity": "function:exercise"},
-        "reused_session": True,
-        "steps": 17,
-        "effects": [],
-        "vm_record": {"identity": "vm-record:batch-case"},
-        "execution_provenance": {"identity": "provenance:batch-case"},
-        "status": "returned",
-        "returned": [returned],
-    }
-    document = json.dumps([call_output], ensure_ascii=False, separators=(",", ":")).encode()
-
+    # The native integration checks both payload digests and adjudication.
+    fixture = ROOT / "tests/fixtures/projection/batch.json"
+    request = json.loads(fixture.read_text(encoding="utf-8"))
     rows = run_execution_batch_envelope_adjudication(
-        document,
-        [{"expected_status": "", "suite": False, "kind": 1}],
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
+        request["document"].encode(), request["items"],
+        mncs=str(MNCS), cwd=tmp_path, environment=_environment(),
     )
-
     assert rows is not None and len(rows) == 1
-    row = rows[0]
-    assert row["status"] == "returned"
-    assert row["native_result"]["verdict"] == "PASS"
-    assert row["projection_attempted"] is True
-    assert row["process"]["decision"] == "continue"
-    assert row["execution"] == {
-        key: value for key, value in call_output.items()
-        if key in {
-            "schema_version", "target", "program_identity", "program_fingerprint",
-            "function_identity", "artifact_identity", "artifact_sha256", "backend",
-            "failure", "failure_reason", "invoked_callable", "reused_session", "steps",
-            "effects", "vm_record", "execution_provenance",
-        }
-    }
-    assert json.loads(row["returned_json"]) == [returned]
-    assert len(row["returned_json"]) > 10_000
+    original, = json.loads(request["document"])
+    assert json.loads(rows[0]["returned_json"]) == original.pop("returned")
+    assert rows[0]["status"] == original.pop("status")
+    assert rows[0]["execution"] == original
+    assert rows[0]["native_result"]["verdict"] == "PASS"
+    assert rows[0]["process"]["decision"] == "continue"
+    assert rows[0]["projection_attempted"] is True
 
 
 def test_raw_result_json_fragment_splice_preserves_nested_value() -> None:
@@ -521,8 +487,7 @@ def test_execute_entry_projects_and_adjudicates_returned_result_in_mncs(
         "test-execution-envelope-adjudication.json"
     ]
     native_document = observed[0][1]["items"][0]["document"]
-    transported_stdout = "".join(chunk["bytes"] for chunk in native_document["chunks"])
-    assert transported_stdout.encode("utf-8") == process["stdout"]
+    assert native_document.encode("utf-8") == process["stdout"]
 
 
 @pytest.mark.parametrize(

@@ -119,13 +119,7 @@ fn build_result(request: ProcessTransportRequestV1) -> (result: ProcessTransport
             failure_class: outcome.failure_class,
             terminal: true,
             execution_outcome_present: false,
-            execution_outcome: execution.ExecutionOutcomeV1 {
-                decision: [],
-                status: [],
-                verdict: [],
-                failure_class: [],
-                expected_failure: false
-            }
+            execution_outcome: execution.empty_outcome()
         };
     }
     return ProcessTransportResultV1 {

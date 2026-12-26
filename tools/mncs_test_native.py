@@ -443,36 +443,13 @@ def _normalize_execution_case(
         )
     normalized["suite"] = suite
     normalized["native_result_present"] = native_result_present
-    expected_status = normalized["expected_status"]
-    if expected_status and expected_status not in EXECUTION_STATUS_VALUES:
-        raise NativeTransportError(
-            f"{context} case {index} has an unknown expected status"
-        )
-    native_verdict = normalized["native_verdict"]
-    native_failure_class = normalized["native_failure_class"]
-    execution_status = normalized["execution_status"]
-    if native_result_present:
-        allowed_verdicts = {"PASS", "FAIL", "UNSUPPORTED"}
-        if not suite:
-            allowed_verdicts.add("SKIP")
-        if (execution_status != "returned"
-                or native_verdict not in allowed_verdicts
-                or (suite and native_failure_class)
-                or (not suite and not native_failure_class)):
-            raise NativeTransportError(
-                f"{context} case {index} has an invalid native result"
-            )
-    elif native_verdict or native_failure_class:
-        raise NativeTransportError(
-            f"{context} case {index} supplied fields without a native result"
-        )
     return normalized
 
 
 def _validate_execution_outcome(value: object, index: int) -> dict[str, object]:
     context = f"native execution adjudication outcome {index}"
     expected_fields = {
-        "decision", "status", "verdict", "failure_class", "expected_failure",
+        "decision", "status", "verdict", "failure_class", "expected_failure", "diagnostic",
     }
     if not isinstance(value, dict) or set(value) != expected_fields:
         raise NativeTransportError(f"{context} is malformed")
@@ -497,34 +474,21 @@ def _validate_execution_outcome(value: object, index: int) -> dict[str, object]:
     if failure_size > 64:
         raise NativeTransportError(f"{context} exceeds the failure-class bound")
 
-    if decision == "assertion_failure":
-        valid_failure = bool(failure_class) and not expected_failure
-    elif decision == "suite_result":
-        valid_failure = not failure_class and not expected_failure
-    elif decision == "expected_failure":
-        valid_failure = (
-            failure_class in EXECUTION_STATUS_VALUES and expected_failure
-        )
-    else:
-        expected_class = {
-            "unknown_status": "infrastructure_failure",
-            "malformed_result": "malformed_test_result",
-            "success": "",
-            "skip": "",
-            "unsupported_returned": "unsupported",
-            "expectation_mismatch": "expectation_mismatch",
-            "unsupported_execution": "unsupported",
-            "timeout": "timeout",
-            "runtime_failure": "runtime_failure",
-            "invalid_request": "malformed_test_declaration",
-        }.get(decision)
-        valid_failure = (
-            failure_class == expected_class and not expected_failure
-        )
-    if not valid_failure:
-        raise NativeTransportError(
-            f"{context} violates its decision contract"
-        )
+    diagnostic = value["diagnostic"]
+    if not isinstance(diagnostic, dict) or set(diagnostic) != {"message_parts", "fields"}:
+        raise NativeTransportError(f"{context} has a malformed diagnostic")
+    parts, fields = diagnostic["message_parts"], diagnostic["fields"]
+    if (not isinstance(parts, list) or len(parts) > 3
+            or not all(isinstance(part, str) and part for part in parts)
+            or bool(parts) != bool(failure_class)
+            or not isinstance(fields, list) or len(fields) > 4
+            or not all(isinstance(key, str) and key in {
+                "observed_status", "expected_status", "step_budget", "execution_failure",
+                "code", "expected", "actual", "assertion_code", "native_result",
+            } for key in fields)
+            or len(fields) != len(set(fields)) or (fields and not parts)
+            or (expected_failure and not failure_class)):
+        raise NativeTransportError(f"{context} has invalid diagnostic fields")
     return value
 
 
@@ -760,6 +724,7 @@ def _process_transport_result(result: object) -> dict[str, object]:
         if present is not False or outcome != {
             "decision": "", "status": "", "verdict": "",
             "failure_class": "", "expected_failure": False,
+            "diagnostic": {"message_parts": [], "fields": []},
         }:
             raise NativeTransportError(
                 "native process transport adjudication returned an inconsistent terminal result"
@@ -896,7 +861,7 @@ def run_execution_result_adjudication(
             raise NativeTransportError(
                 f"execution result adjudication case {index} has an unknown expected status"
             )
-        if not isinstance(case["document"], dict):
+        if not isinstance(case["document"], str):
             raise NativeTransportError(
                 f"execution result adjudication case {index} has an invalid document"
             )
@@ -906,15 +871,7 @@ def run_execution_result_adjudication(
         "item_count": len(normalized),
         "items": normalized,
     }
-    step_budget = (
-        8_000_000
-        if any(
-            isinstance(case["document"].get("byte_length"), int)
-            and case["document"]["byte_length"] > 0
-            for case in normalized
-        )
-        else 1_048_576
-    )
+    step_budget = 8_000_000 if any(case["document"] for case in normalized) else 1_048_576
     result = run_native_app(
         "test-execution-result-adjudication.json",
         request,
@@ -1013,37 +970,10 @@ def run_execution_envelope_adjudication(
                 f"execution envelope adjudication case {index} has invalid result kind"
             )
         document = case["document"]
-        if (not isinstance(document, dict)
-                or set(document) != {"chunks", "byte_length"}
-                or type(document["byte_length"]) is not int
-                or not 0 < document["byte_length"] <= EXECUTION_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES
-                or not isinstance(document["chunks"], list)
-                or not 1 <= len(document["chunks"]) <= 32):
+        if (not isinstance(document, str)
+                or not 0 < len(document.encode("utf-8")) <= EXECUTION_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES):
             raise NativeTransportError(
                 f"execution envelope adjudication case {index} has an invalid document"
-            )
-        total = 0
-        for chunk in document["chunks"]:
-            if (not isinstance(chunk, dict) or set(chunk) != {"bytes", "length"}
-                    or not isinstance(chunk["bytes"], str)
-                    or type(chunk["length"]) is not int):
-                raise NativeTransportError(
-                    f"execution envelope adjudication case {index} has a malformed text chunk"
-                )
-            try:
-                length = len(chunk["bytes"].encode("utf-8"))
-            except UnicodeEncodeError as error:
-                raise NativeTransportError(
-                    f"execution envelope adjudication case {index} has invalid UTF-8"
-                ) from error
-            if not 0 < length <= 1024 or chunk["length"] != length:
-                raise NativeTransportError(
-                    f"execution envelope adjudication case {index} has an invalid text chunk length"
-                )
-            total += length
-        if total != document["byte_length"]:
-            raise NativeTransportError(
-                f"execution envelope adjudication case {index} has an inconsistent document length"
             )
         normalized.append(case)
 
@@ -1126,22 +1056,9 @@ def run_execution_batch_envelope_adjudication(
             or not isinstance(cases, list)
             or not 1 <= len(cases) <= EXECUTION_BATCH_ENVELOPE_ADJUDICATION_MAX_ITEMS):
         return None
-    chunks: list[dict[str, object]] = []
-    start = 0
-    while start < len(document):
-        end = min(start + 1024, len(document))
-        while end < len(document) and document[end] & 0xC0 == 0x80:
-            end -= 1
-        if end <= start:
-            return None
-        chunk = document[start:end]
-        try:
-            text = chunk.decode("utf-8")
-        except UnicodeDecodeError:
-            return None
-        chunks.append({"bytes": text, "length": len(chunk)})
-        start = end
-    if not 1 <= len(chunks) <= 64:
+    try:
+        text = document.decode("utf-8")
+    except UnicodeDecodeError:
         return None
 
     normalized: list[dict[str, object]] = []
@@ -1174,20 +1091,27 @@ def run_execution_batch_envelope_adjudication(
     request = {
         "schema_version": EXECUTION_BATCH_ENVELOPE_ADJUDICATION_REQUEST_SCHEMA,
         "item_count": len(normalized),
-        "document": {"chunks": chunks, "byte_length": len(document)},
+        "document": text,
         "items": normalized,
     }
-    result = run_native_app(
-        "test-execution-batch-envelope-adjudication.json",
-        request,
-        request_schema=EXECUTION_BATCH_ENVELOPE_ADJUDICATION_REQUEST_SCHEMA,
-        result_schema=EXECUTION_BATCH_ENVELOPE_ADJUDICATION_RESULT_SCHEMA,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-        step_budget=8_000_000,
-        timeout_seconds=timeout_seconds,
-    )
+    try:
+        result = run_native_app(
+            "test-execution-batch-envelope-adjudication.json",
+            request,
+            request_schema=EXECUTION_BATCH_ENVELOPE_ADJUDICATION_REQUEST_SCHEMA,
+            result_schema=EXECUTION_BATCH_ENVELOPE_ADJUDICATION_RESULT_SCHEMA,
+            mncs=mncs,
+            cwd=cwd,
+            environment=environment,
+            step_budget=8_000_000,
+            timeout_seconds=timeout_seconds,
+        )
+    except NativeTransportError as error:
+        # A scalar spanning a page boundary can require one extra chunk.
+        # Only this exact document overflow declines the batch projection.
+        if str(error).endswith("invalid_request: typed sequence length 65 exceeds up_to 64"):
+            return None
+        raise
     rows = result.get("rows")
     if (result.get("schema_version") != EXECUTION_BATCH_ENVELOPE_ADJUDICATION_RESULT_SCHEMA
             or type(result.get("item_count")) is not int

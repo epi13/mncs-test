@@ -1787,17 +1787,7 @@ def native_result_projection_batch(
             continue
         if not encoded or len(encoded) > NATIVE_RESULT_PROJECTION_MAX_DOCUMENT_BYTES:
             continue
-        chunks = _public_result_input_chunks(encoded)
-        candidates.append((index, {
-            "kind": kind,
-            "document": {
-                "chunks": [
-                    {"bytes": chunk.decode("utf-8"), "length": len(chunk)}
-                    for chunk in chunks
-                ],
-                "byte_length": len(encoded),
-            },
-        }))
+        candidates.append((index, {"kind": kind, "document": encoded.decode("utf-8")}))
     stats["candidates"] = len(candidates)
 
     for offset in range(0, len(candidates), NATIVE_RESULT_PROJECTION_MAX_ITEMS):
@@ -1851,27 +1841,19 @@ def _native_execution_status(decoded: Any) -> str:
     return status if size <= 64 else "<invalid-status>"
 
 
-def _native_execution_result_document(decoded: Any) -> tuple[dict[str, Any], bool]:
-    empty = {"chunks": [], "byte_length": 0}
+def _native_execution_result_document(decoded: Any) -> str | None:
     if _native_execution_status(decoded) != "returned" or not isinstance(decoded, dict):
-        return empty, False
+        return None
     returned = decoded.get("returned")
     if not isinstance(returned, list) or len(returned) != 1:
-        return empty, False
+        return None
     try:
-        encoded = compact_json(returned[0], sort_keys=False).encode("utf-8")
+        document = compact_json(returned[0], sort_keys=False)
+        if 0 < len(document.encode("utf-8")) <= NATIVE_EXECUTION_RESULT_ADJUDICATION_MAX_DOCUMENT_BYTES:
+            return document
     except (RecursionError, TypeError, ValueError, UnicodeEncodeError):
-        return empty, False
-    if not encoded or len(encoded) > NATIVE_EXECUTION_RESULT_ADJUDICATION_MAX_DOCUMENT_BYTES:
-        return empty, False
-    chunks = _public_result_input_chunks(encoded)
-    return {
-        "chunks": [
-            {"bytes": chunk.decode("utf-8"), "length": len(chunk)}
-            for chunk in chunks
-        ],
-        "byte_length": len(encoded),
-    }, True
+        pass
+    return None
 
 
 def native_execution_result_adjudication_batch(
@@ -1919,7 +1901,8 @@ def native_execution_result_adjudication_batch(
             "nonzero_exit", "diagnostics_present",
         } or any(type(value) is not bool for value in observation.values()):
             raise AdapterError("execution process observation has an invalid shape")
-        document, has_candidate = _native_execution_result_document(decoded)
+        document = _native_execution_result_document(decoded)
+        has_candidate = document is not None
         stats["projection_candidates"] += int(has_candidate)
         if not has_candidate:
             continue
@@ -1988,15 +1971,8 @@ def native_execution_envelope_adjudication(
             or b'"returned"' not in stdout):
         return None
     try:
-        chunks = _public_result_input_chunks(stdout)
-        document = {
-            "chunks": [
-                {"bytes": chunk.decode("utf-8"), "length": len(chunk)}
-                for chunk in chunks
-            ],
-            "byte_length": len(stdout),
-        }
-    except (AdapterError, UnicodeDecodeError):
+        document = stdout.decode("utf-8")
+    except UnicodeDecodeError:
         return None
     kind = 2 if suite else 1
     rows = run_execution_envelope_adjudication(
@@ -3763,96 +3739,35 @@ def apply_execution_adjudication(
     failure_reason_fallback: bool,
 ) -> dict[str, Any]:
     """Materialize the native policy decision in the public result envelope."""
-    classification = decision["decision"]
-    status = decoded.get("status")
     test_result["status"] = decision["status"]
     test_result["verdict"] = decision["verdict"]
     if native is not None:
         test_result["native_result"] = native
-
-    if classification in {"suite_result", "success", "skip"}:
-        return test_result
-    if classification == "expected_failure":
+    if decision["expected_failure"]:
         test_result["expected_failure"] = True
-        test_result["failure"] = {
-            "class": decision["failure_class"],
-            "message": f"expected MNCS execution status {status}",
-            "expected": True,
-        }
-        return test_result
-    if classification == "unknown_status":
-        return result_failure(
-            test_result,
-            failure_class=decision["failure_class"],
-            message="MNCS emitted an unknown execution status",
-            observed_status=status,
-        )
-    if classification == "malformed_result":
-        return result_failure(
-            test_result,
-            failure_class=decision["failure_class"],
-            message="returned value is not the declared native test result shape",
-        )
-    if classification == "unsupported_returned":
-        test_result["failure"] = {
-            "class": decision["failure_class"],
-            "message": "native test reported an unsupported capability",
-            "code": (native or {}).get("failure_code"),
-        }
-        return test_result
-    if classification == "unsupported_execution":
-        test_result["failure"] = {
-            "class": decision["failure_class"],
-            "message": "MNCS reported an unsupported capability",
-        }
-        return test_result
-    if classification == "assertion_failure":
+    if decision["failure_class"]:
         observed = native or {}
-        return result_failure(
-            test_result,
-            failure_class=decision["failure_class"],
-            message="native assertion failed",
-            expected=observed.get("expected"),
-            actual=observed.get("actual"),
-            assertion_code=observed.get("assertion_code"),
-            native_result=observed,
-        )
-    if classification == "expectation_mismatch":
-        return result_failure(
-            test_result,
-            failure_class=decision["failure_class"],
-            message=f"expected execution status {expected_status}, got {status}",
-            expected_status=expected_status,
-            observed_status=status,
-        )
-    if classification == "timeout":
-        return result_failure(
-            test_result,
-            failure_class=decision["failure_class"],
-            message="MNCS exhausted the declared step budget",
-            step_budget=step_budget,
-        )
-    if classification == "runtime_failure":
         failure = decoded.get("failure")
         if failure_reason_fallback and not failure:
             failure = decoded.get("failure_reason")
-        return result_failure(
-            test_result,
-            failure_class=decision["failure_class"],
-            message="MNCS test entrypoint terminated with a runtime failure",
-            execution_failure=failure,
-        )
-    if classification == "invalid_request":
-        failure = decoded.get("failure")
-        if failure_reason_fallback and not failure:
-            failure = decoded.get("failure_reason")
-        return result_failure(
-            test_result,
-            failure_class=decision["failure_class"],
-            message="MNCS rejected the execution request",
-            execution_failure=failure,
-        )
-    raise AdapterError("MNCS execution adjudication returned an unknown decision")
+        facts = {
+            "observed_status": decoded.get("status"),
+            "expected_status": expected_status,
+            "step_budget": step_budget,
+            "execution_failure": failure,
+            "code": observed.get("failure_code"),
+            "expected": decision["expected_failure"] or observed.get("expected"),
+            "actual": observed.get("actual"),
+            "assertion_code": observed.get("assertion_code"),
+            "native_result": observed,
+        }
+        diagnostic = decision["diagnostic"]
+        test_result["failure"] = {
+            "class": decision["failure_class"],
+            "message": "".join(diagnostic["message_parts"]),
+            **{key: facts[key] for key in diagnostic["fields"]},
+        }
+    return test_result
 
 
 def execution_result_from_decoded(

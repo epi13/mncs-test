@@ -4,14 +4,12 @@ use mncs.std.application.v1 as app;
 use mncs.std.process.v1 as proc;
 use mncs.core.sequences.v1 as seq;
 
-record Chunk { bytes: [byte; up_to 1024], length: u64 }
-record Document { chunks: [Chunk; up_to 64], byte_length: u64 }
-record Source { kind: byte, document: Document }
+record Source { kind: byte, document: [byte; up_to 4096] }
 record Sources { items: [Source; up_to 16] }
 record Observation {
     process_start_failed: bool, timed_out: bool, structured_result_present: bool,
     nonzero_exit: bool, diagnostics_present: bool, execution_status: [byte; up_to 64],
-    expected_status: [byte; up_to 64], suite: bool, kind: byte, document: Document
+    expected_status: [byte; up_to 64], suite: bool, kind: byte, document: [byte; up_to 4096]
 }
 record Request { schema_version: [byte; up_to 64], item_count: u64, items: [Observation; up_to 16] }
 record Projection {
@@ -78,9 +76,61 @@ fn suite(p: Projection) -> (result: bool) {
         && seq.equals_byte_view(p.verdict[0..p.verdict_length], [70,65,73,76]);
 }
 
+// Pin the complete multichunk return and metadata independently. The source
+// fixture includes 5,000 two-byte scalars in an opaque nested field.
+record Page { bytes: [byte; up_to 1024] }
+record Payload { chunks: [Page; up_to 64], byte_length: u64, valid: bool }
+record Transport { decision: [byte; up_to 64], execution_outcome: Outcome }
+record RetainedRow {
+    supported: bool, status: [byte; up_to 64], projection_attempted: bool,
+    process_result: Transport, native_result: Projection,
+    execution_json: Payload, returned_json: Payload
+}
+record Retained { item_count: u64, rows: [RetainedRow; 16] }
+
+fn payload_matches(value: Payload, size: u64, digest: [byte; 32]) -> (result: bool)
+    capability results
+    effect sha256_digest authorized_by results
+{
+    if !value.valid || value.byte_length != size { return false; }
+    let blank: [byte; up_to 4096] = [];
+    iterate i over value.chunks carrying pages: [[byte; up_to 4096]; 64] = [blank; 64] {
+        let page: [byte; up_to 4096] = value.chunks[i].bytes;
+        next pages = replace(pages, i, page);
+    }
+    let actual: [byte; 32] = sha256_pages(pages[0..value.chunks.len]);
+    iterate j over actual carrying equal: bool = true {
+        next equal = equal && actual[j] == digest[j];
+    }
+    return equal;
+}
+
+fn retained_result(context: ApplicationContext) -> (result: bool)
+    capability compiler
+    capability results
+    effect sha256_digest authorized_by results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    let path: [byte; up_to 1024] = [46,109,110,99,115,47,114,101,116,117,114,110,101,100,45,98,97,116,99,104,46,106,115,111,110];
+    let call: ProcessCapture = process_run(invoke(context, [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,101,120,101,99,117,116,105,111,110,45,98,97,116,99,104,45,101,110,118,101,108,111,112,101,45,97,100,106,117,100,105,99,97,116,105,111,110,46,106,115,111,110],
+        [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,112,114,111,106,101,99,116,105,111,110,47,98,97,116,99,104,46,106,115,111,110], path));
+    if !completed(call) { return false; }
+    let batch: Retained = structured_read(path, [109,110,99,115,46,116,101,115,116,46,101,120,101,99,117,116,105,111,110,45,98,97,116,99,104,45,101,110,118,101,108,111,112,101,45,97,100,106,117,100,105,99,97,116,105,111,110,47,49]);
+    let row: RetainedRow = batch.rows[0];
+    return batch.item_count == 1 && row.supported && row.projection_attempted
+        && seq.equals_byte_view(row.status, [114,101,116,117,114,110,101,100])
+        && seq.equals_byte_view(row.process_result.decision, [99,111,110,116,105,110,117,101])
+        && seq.equals_byte_view(row.process_result.execution_outcome.decision, [115,117,99,99,101,115,115])
+        && seq.equals_byte_view(row.native_result.verdict[0..row.native_result.verdict_length], [80,65,83,83])
+        && payload_matches(row.returned_json, 11011, [170,246,39,163,188,222,215,178,86,41,33,200,96,147,162,171,156,107,248,80,96,109,117,69,223,171,28,210,169,42,169,240])
+        && payload_matches(row.execution_json, 611, [200,7,117,115,197,203,123,25,203,69,86,147,150,35,10,29,47,66,241,251,35,9,135,75,156,180,3,46,70,213,189,230]);
+}
+
 fn run(context: ApplicationContext) -> (result: ApplicationExit)
     capability compiler
     capability results
+    effect sha256_digest authorized_by results
     effect process_run authorized_by compiler
     effect structured_read authorized_by results
     effect structured_write authorized_by results
@@ -115,5 +165,6 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
         || !seq.equals_byte_view(b.process_result.execution_outcome.decision, [97,115,115,101,114,116,105,111,110,95,102,97,105,108,117,114,101]) {
         return app.failure([117,110,101,120,112,101,99,116,101,100,32,97,100,106,117,100,105,99,97,116,105,111,110], 1);
     }
+    if !retained_result(context) { return app.failure([114,101,116,97,105,110,101,100,32,112,114,111,106,101,99,116,105,111,110], 1); }
     return app.success([110,97,116,105,118,101,32,114,101,115,117,108,116,32,112,114,111,106,101,99,116,105,111,110,115,32,112,97,115,115,101,100]);
 }

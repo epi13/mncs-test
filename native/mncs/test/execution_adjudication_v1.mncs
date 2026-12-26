@@ -29,7 +29,8 @@ record ExecutionOutcomeV1 {
     status: [byte; up_to 64],
     verdict: [byte; up_to 64],
     failure_class: [byte; up_to 64],
-    expected_failure: bool
+    expected_failure: bool,
+    diagnostic: ExecutionDiagnosticV1
 }
 
 record ExecutionAdjudicationResultV1 {
@@ -249,7 +250,8 @@ fn outcome(
         status: status,
         verdict: verdict,
         failure_class: failure_class,
-        expected_failure: expected_failure
+        expected_failure: expected_failure,
+        diagnostic: diagnostic([], [])
     };
 }
 
@@ -278,7 +280,56 @@ fn unsupported_outcome(decision: [byte; up_to 64]) -> (result: ExecutionOutcomeV
     );
 }
 
+record ExecutionDiagnosticV1 {
+    message_parts: [[byte; up_to 64]; up_to 3],
+    fields: [[byte; up_to 32]; up_to 4]
+}
+
+fn diagnostic(parts: [[byte; up_to 64]; up_to 3], fields: [[byte; up_to 32]; up_to 4]) -> (result: ExecutionDiagnosticV1) {
+    return ExecutionDiagnosticV1 { message_parts: parts, fields: fields };
+}
+
+// Specify public evidence keys here. The transport only owns their raw values.
+fn execution_diagnostic(value: ExecutionCaseV1, decision: [byte; up_to 64]) -> (result: ExecutionDiagnosticV1) {
+    if same_bytes(decision, text_expected_failure_decision()) {
+        return diagnostic([[101,120,112,101,99,116,101,100,32,77,78,67,83,32,101,120,101,99,117,116,105,111,110,32,115,116,97,116,117,115,32], value.execution_status], [[101,120,112,101,99,116,101,100]]);
+    }
+    if same_bytes(decision, text_unknown_status()) {
+        return diagnostic([[77,78,67,83,32,101,109,105,116,116,101,100,32,97,110,32,117,110,107,110,111,119,110,32,101,120,101,99,117,116,105,111,110,32,115,116,97,116,117,115]], [[111,98,115,101,114,118,101,100,95,115,116,97,116,117,115]]);
+    }
+    if same_bytes(decision, text_malformed_result()) {
+        return diagnostic([[114,101,116,117,114,110,101,100,32,118,97,108,117,101,32,105,115,32,110,111,116,32,116,104,101,32,100,101,99,108,97,114,101,100,32,110,97,116,105,118,101,32,116,101,115,116,32,114,101,115,117,108,116,32,115,104,97,112,101]], []);
+    }
+    if same_bytes(decision, text_unsupported_returned()) {
+        return diagnostic([[110,97,116,105,118,101,32,116,101,115,116,32,114,101,112,111,114,116,101,100,32,97,110,32,117,110,115,117,112,112,111,114,116,101,100,32,99,97,112,97,98,105,108,105,116,121]], [[99,111,100,101]]);
+    }
+    if same_bytes(decision, text_unsupported_execution()) {
+        return diagnostic([[77,78,67,83,32,114,101,112,111,114,116,101,100,32,97,110,32,117,110,115,117,112,112,111,114,116,101,100,32,99,97,112,97,98,105,108,105,116,121]], []);
+    }
+    if same_bytes(decision, text_assertion_failure()) {
+        return diagnostic([[110,97,116,105,118,101,32,97,115,115,101,114,116,105,111,110,32,102,97,105,108,101,100]], [[101,120,112,101,99,116,101,100], [97,99,116,117,97,108], [97,115,115,101,114,116,105,111,110,95,99,111,100,101], [110,97,116,105,118,101,95,114,101,115,117,108,116]]);
+    }
+    if same_bytes(decision, text_expectation_mismatch()) {
+        return diagnostic([[101,120,112,101,99,116,101,100,32,101,120,101,99,117,116,105,111,110,32,115,116,97,116,117,115,32], value.expected_status, [44,32,103,111,116,32,114,101,116,117,114,110,101,100]], [[101,120,112,101,99,116,101,100,95,115,116,97,116,117,115], [111,98,115,101,114,118,101,100,95,115,116,97,116,117,115]]);
+    }
+    if same_bytes(decision, text_timeout_decision()) {
+        return diagnostic([[77,78,67,83,32,101,120,104,97,117,115,116,101,100,32,116,104,101,32,100,101,99,108,97,114,101,100,32,115,116,101,112,32,98,117,100,103,101,116]], [[115,116,101,112,95,98,117,100,103,101,116]]);
+    }
+    if same_bytes(decision, text_runtime_failure_decision()) {
+        return diagnostic([[77,78,67,83,32,116,101,115,116,32,101,110,116,114,121,112,111,105,110,116,32,116,101,114,109,105,110,97,116,101,100,32,119,105,116,104,32,97,32,114,117,110,116,105,109,101,32,102,97,105,108,117,114,101]], [[101,120,101,99,117,116,105,111,110,95,102,97,105,108,117,114,101]]);
+    }
+    if same_bytes(decision, text_invalid_request_decision()) {
+        return diagnostic([[77,78,67,83,32,114,101,106,101,99,116,101,100,32,116,104,101,32,101,120,101,99,117,116,105,111,110,32,114,101,113,117,101,115,116]], [[101,120,101,99,117,116,105,111,110,95,102,97,105,108,117,114,101]]);
+    }
+    return diagnostic([], []);
+}
+
 fn adjudicate_case(value: ExecutionCaseV1) -> (result: ExecutionOutcomeV1) {
+    let choice: ExecutionOutcomeV1 = classify_execution(value);
+    return ExecutionOutcomeV1 { ..choice, diagnostic: execution_diagnostic(value, choice.decision) };
+}
+
+fn classify_execution(value: ExecutionCaseV1) -> (result: ExecutionOutcomeV1) {
     if !known_execution_status(value.execution_status) {
         return outcome(
             text_unknown_status(),
@@ -379,7 +430,8 @@ fn empty_outcome() -> (result: ExecutionOutcomeV1) {
         status: [0; 0],
         verdict: [0; 0],
         failure_class: [0; 0],
-        expected_failure: false
+        expected_failure: false,
+        diagnostic: diagnostic([], [])
     };
 }
 

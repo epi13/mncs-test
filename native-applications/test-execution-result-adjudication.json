@@ -4,8 +4,8 @@
   "source": "../native/mncs/test/execution_result_adjudication_v1.mncs",
   "module": "mncs.test.execution_result_adjudication_v1",
   "entry_function": "execution_result_adjudication_app_v1",
-  "profile": "0.18",
-  "interface_identity": "0afb4a517af47d63243ac06ded6ca504fe731ed047abd54ad6d0d37a4d2b19cd",
+  "profile": "0.19",
+  "interface_identity": "0f137940a6608b53d4135ff3ebdcf837869a488f664a6ac21efe364b1bc654cc",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

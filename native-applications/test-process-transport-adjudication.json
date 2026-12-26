@@ -5,7 +5,7 @@
   "module": "mncs.test.process_transport_adjudication_v1",
   "entry_function": "process_transport_adjudication_app_v1",
   "profile": "0.18",
-  "interface_identity": "bf91956552959ce20e493441083fd41cdedc128bbb42d4cc38a4a0ebafa1a268",
+  "interface_identity": "f166f3fa83e2e2e4e92170b864cd48cd108e036d817d8aa320b3f367b69863f3",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"
