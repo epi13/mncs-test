@@ -1,0 +1,20 @@
+{
+  "schema_version": "mncs-test.pressure/1",
+  "id": "MNCS-TEST-P-018",
+  "title": "Gen 9 cannot emit nested bounded identity views in a record",
+  "commons_pressure_id": "MNCS-COMPILER-F124E232DEB3",
+  "commons_coordination": "Related nested sequence record lowering pressure. Doctor observed a different backend. A shared cause has not been established.",
+  "target_layer": "mncs-compiler Gen 9 vm_emit",
+  "verified_language_profile": "0.18",
+  "observed_need": "Preserve ordered, variable-length test identities in ProviderRequest and SelectionRequest.",
+  "current_language_behavior": "Language passes. Gen 9 exits 3 with error_code=4 fn=0 blk=0 inst=2 before producing a test verdict.",
+  "why_insufficient": "A fixed-width spelling without lengths would change the public identity transport and its equality rules.",
+  "minimal_reproducer": "bin/mncs-test gen9 pressures/nested_identity_views.mncs",
+  "desired_direction": "Emit nested bounded sequences with both lengths intact and identify the source field in refusal diagnostics.",
+  "severity": "major",
+  "status": "open",
+  "disposition": "documented_with_reproducer",
+  "workaround": "Keep both suites mandatory on the Language release toolchain. Report Gen 9 as incomplete.",
+  "relevant_files": ["native/mncs/test/provider_protocol/v1.mncs", "native/mncs/test/obligation_selection.mncs"],
+  "relevant_tests": ["pressures/nested_identity_views.mncs", "tests/provider_receipts.mncs", "tests/selection_contracts.mncs"]
+}

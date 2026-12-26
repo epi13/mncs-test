@@ -23,7 +23,7 @@ class TestGen9(unittest.TestCase):
             self.assertFalse(result.stdout)
             return
         document = json.loads(result.stdout)
-        for item in [*document["cases"], *document["folds"], document]:
+        for item in [*document["plans"], *document["cases"], *document["folds"], document]:
             self.assertEqual(item["build"]["artifact_id"], item["execution"]["record"]["artifact_id"])
         fields = dict(document["execution"]["record"]["returned"][0]["Record"]["fields"])
         self.assertEqual(fields["verdict_code"]["Integer"]["value"], expected)
@@ -39,9 +39,13 @@ class TestGen9(unittest.TestCase):
             path = Path(directory)/"late.mncs"
             header = "mncs 0.18; module examples.late; use mncs.test.assertions;\n"
             body = "test late_INDEX() -> (r: TestResult) {return from_assertion(equals_i64(1, 1, 7));}\n"
-            path.write_text(header+"".join(body.replace("INDEX", str(i)) for i in range(17)))
+            # An entire helper-only page must not hide the tests that follow.
+            helpers = "".join(f"fn h{i}() -> (r: u64) {{return 0;}}\n" for i in range(256))
+            path.write_text(header+helpers+"".join(body.replace("INDEX", str(i)) for i in range(17)))
             doc = self.invoke(0, path)
-            self.assertEqual(len(doc["cases"]), 17)
+            self.assertEqual([p["offset"] for p in doc["plans"]], [0, 256])
+            self.assertEqual([c["declaration"]["name"] for c in doc["cases"]],
+                             [f"late_{i}" for i in range(17)])
             self.assertEqual(len(doc["folds"]), 1)
             path.write_text(header+body.replace("1, 1", "1, 0"))
             self.invoke(1, path)

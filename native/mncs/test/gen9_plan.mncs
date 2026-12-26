@@ -1,0 +1,38 @@
+mncs 0.18;
+
+// Plan one ordered page of the Compiler discovery inventory. Offset values
+// point into the original page, never into a regenerated declaration list.
+module mncs.test.gen9_plan.v1;
+
+record Selection {
+    slots: [u64; 256],
+    count: u64
+}
+
+record RunPlan {
+    indices: [u64; up_to 256],
+    step_budget: u64,
+    fold_width: u64
+}
+
+fn select_kind(state: Selection, index: u64, kind: u64) -> (result: Selection) {
+    if kind != 100 { return state; }
+    return Selection {
+        slots: replace(state.slots, state.count, index),
+        count: state.count +% 1
+    };
+}
+
+// A zero budget in the response refuses execution. The caller distinguishes
+// omitted budgets from an explicit zero, which must never widen to default.
+fn plan(kinds: [u64; up_to 256], specified: u64, requested: u64) -> (result: RunPlan) {
+    let budget: u64 = select(specified == 0, 200000, requested);
+    if budget == 0 || budget > 1000000 || specified > 1 {
+        return RunPlan { indices: [], step_budget: 0, fold_width: 0 };
+    }
+    iterate i over kinds carrying chosen: Selection = Selection { slots: [0; 256], count: 0 } {
+        next chosen = select_kind(chosen, i, kinds[i]);
+    }
+    let slots: [u64; 256] = chosen.slots;
+    return RunPlan { indices: slots[0..chosen.count], step_budget: budget, fold_width: 16 };
+}

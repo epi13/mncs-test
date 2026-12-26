@@ -15,8 +15,7 @@ STD = Path(os.environ.get("MNCS_STDLIB_ROOT", ROOT.parent / "mncs-stdlib")) / "l
 sys.path.insert(0, str(COMPILER / "tools"))
 import gen9_discovery as frontend
 
-DEFAULT_STEP_BUDGET = 200_000
-MAX_STEP_BUDGET = 1_000_000
+PLAN = "mncs:0.2:function:mncs.test.gen9_plan.v1::plan"
 
 
 class BudgetExhausted(Exception):
@@ -31,8 +30,8 @@ def step_budget_argument(value):
         budget = int(value)
     except ValueError as error:
         raise argparse.ArgumentTypeError("step budget must be an integer") from error
-    if not 1 <= budget <= MAX_STEP_BUDGET:
-        raise argparse.ArgumentTypeError(f"step budget must be between 1 and {MAX_STEP_BUDGET}")
+    if not 0 <= budget < 2**64:
+        raise argparse.ArgumentTypeError("step budget must be an unsigned 64-bit integer")
     return budget
 
 
@@ -72,7 +71,7 @@ def call_test(artifact, build, step_budget):
     return reply["result"]
 
 
-def execute(folder, sources, target, args=(), declaration=None, step_budget=DEFAULT_STEP_BUDGET):
+def execute(folder, sources, target, args=(), declaration=None, step_budget=None):
     artifact = folder / "program.json"
     build = frontend.gen9.build(sources, target, frontend.SEED, VM, artifact,
                                test_declaration=declaration)
@@ -105,14 +104,37 @@ def execute(folder, sources, target, args=(), declaration=None, step_budget=DEFA
     return dict(build=build, execution=record), record["record"]["returned"][0]
 
 
-def run(paths, extra, step_budget=DEFAULT_STEP_BUDGET):
+def integer(value):
+    return {"integer": {"value": value, "type": {"bits": 64, "signed": False}}}
+
+
+def plan_page(folder, planner, page, requested):
+    kinds = [integer(item["kind"]) for item in page]
+    args = [{"sequence": {"values": kinds}}, integer(int(requested is not None)),
+            integer(requested or 0)]
+    product, result = execute(folder, planner, PLAN, args)
+    fields = dict(result["Record"]["fields"])
+    budget = fields["step_budget"]["Integer"]["value"]
+    if not budget:
+        raise argparse.ArgumentTypeError("step budget must be between 1 and 1000000")
+    width = fields["fold_width"]["Integer"]["value"]
+    indices = [item["Integer"]["value"] for item in fields["indices"]["Sequence"]["elements"]]
+    if not width or indices != sorted(set(indices)) or any(i < 0 or i >= len(page) for i in indices):
+        raise ValueError("invalid native declaration plan")
+    return product, [page[i] for i in indices], budget, width
+
+
+def run(paths, extra, step_budget=None):
     library = ROOT / "native/mncs/test"
     deps = [STD / "application.mncs", STD / "task.mncs"]
     deps += [library / (name + ".mncs") for name in
              ("assertions", "suite", "generative", "snapshot", "runner")]
     scanner = frontend.materialize(VM, STD)
     inputs, closure = frontend.snapshot(deps + extra, scanner)
-    cases, values, folds = [], [], []
+    # Keep the plan out of each test closure so transport changes cannot
+    # alter a previously sealed declaration or consume a dependency slot.
+    _, planner = frontend.snapshot([library / "gen9_plan.mncs"], scanner)
+    cases, values, folds, plans = [], [], [], []
     seen = {row["module"] for row in inputs}
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -122,18 +144,25 @@ def run(paths, extra, step_budget=DEFAULT_STEP_BUDGET):
             if root["module"] in seen:
                 raise ValueError("duplicate module " + root["module"])
             seen.add(root["module"])
-            selected = [item for item in root["declarations"] if item["kind"] == 100]
+            selected = []
+            declarations = root["declarations"]
+            for start in range(0, max(1, len(declarations)), 256):
+                plan, items, budget, width = plan_page(
+                    folder, planner, declarations[start:start+256], step_budget)
+                plans.append(dict(module=root["module"], source_sha256=root["source_sha256"],
+                                  offset=start, **plan))
+                selected.extend(items)
             if not selected:
                 raise ValueError("no test declarations in " + str(path))
             for item in selected:
                 product, value = execute(folder, closure + source, item["callable"],
-                                         declaration=item, step_budget=step_budget)
+                                         declaration=item, step_budget=budget)
                 cases.append(dict(module=root["module"], source_sha256=root["source_sha256"],
                                   declaration=item, **product))
                 values.append(argument(value))
         summary = None
-        for offset in range(0, len(values), 16):
-            args = [{"sequence": {"values": values[offset:offset+16]}}]
+        for offset in range(0, len(values), width):
+            args = [{"sequence": {"values": values[offset:offset+width]}}]
             target = "mncs:0.2:function:mncs.test.suite::"
             if summary is None:
                 target += "fold_many"
@@ -146,7 +175,7 @@ def run(paths, extra, step_budget=DEFAULT_STEP_BUDGET):
         code = fields["verdict_code"]["Integer"]["value"]
         if fields["total"]["Integer"]["value"] != len(cases) or code not in (0, 1, 3):
             raise ValueError("invalid suite response")
-        print(json.dumps(dict(cases=cases, folds=folds[:-1], **folds[-1])))
+        print(json.dumps(dict(plans=plans, cases=cases, folds=folds[:-1], **folds[-1])))
         return code
 
 
@@ -154,11 +183,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", type=Path, nargs="*", default=[ROOT / "tests/self_suite.mncs"])
     parser.add_argument("--dependency", type=Path, action="append", default=[])
-    parser.add_argument("--step-budget", type=step_budget_argument, default=DEFAULT_STEP_BUDGET,
-                        help=f"VM steps per test (1..{MAX_STEP_BUDGET}; default {DEFAULT_STEP_BUDGET})")
+    parser.add_argument("--step-budget", type=step_budget_argument, default=None,
+                        help="VM steps per test (1..1000000; default 200000)")
     options = parser.parse_args()
     try:
         sys.exit(run(options.sources, options.dependency, options.step_budget))
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
     except BudgetExhausted as error:
         print(json.dumps(error.diagnostic, sort_keys=True), file=sys.stderr)
         sys.exit(3)

@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.verification-obligation-inventory/v1",
   "repository": "mncs-test",
-  "revision": 6,
+  "revision": 7,
   "obligations": [
     {
       "identity": "mncs-test.identity-bound-provider-execution",
@@ -116,15 +116,23 @@
       ],
       "invalidation_dependencies": [
         "native/mncs/test/",
-        "ravel.verification-obligation-plan"
+        "ravel.verification-obligation-plan",
+        "tests/provider_receipts.mncs"
       ],
       "executor": {
         "provider": "mncs-test",
         "kind": "native_first_class_test",
         "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/provider_receipts.mncs"
+        ],
+        "library_paths": [
+          "../mncs-stdlib/library"
+        ],
         "declaration_identities": [
           "*"
-        ]
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
       },
       "evidence_identity": {
         "subject_fields": [
@@ -156,12 +164,24 @@
         "native/mncs/test/obligation_selection.mncs",
         "native-applications/obligation-selection.json",
         "tools/mncs_test.py",
-        "tools/family_contract.py"
+        "tools/family_contract.py",
+        "tests/selection_contracts.mncs"
       ],
       "executor": {
         "provider": "mncs-test",
-        "kind": "compile_experiment",
-        "entrypoint": "tests/test_obligation_selection.py"
+        "kind": "native_first_class_test",
+        "entrypoint": "mncs-test run",
+        "source_paths": [
+          "tests/selection_contracts.mncs"
+        ],
+        "library_paths": [
+          "../mncs-stdlib/library",
+          "../MNCS-Commons/src/mncs_commons/mesh/mncs"
+        ],
+        "declaration_identities": [
+          "*"
+        ],
+        "verifier_identity": "mncs-test-runner/0.2.1"
       },
       "evidence_identity": {
         "subject_fields": [

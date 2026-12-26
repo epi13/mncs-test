@@ -1,0 +1,59 @@
+mncs 0.18;
+module tests.selection_contracts;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.commons.family.obligations.v1 as contracts;
+use mncs.test.obligation_selection as selection;
+
+fn obligation(id: byte, status: contracts.ObligationStatus, cases: [[byte; up_to 1024]; up_to 16]) -> (result: SelectionObligation) {
+    return SelectionObligation { identity: [id], status: status, requires_native_test: true, test_case_identities: cases };
+}
+
+fn evaluate(rows: [SelectionObligation; up_to 16]) -> (result: SelectionResult) {
+    let a: [byte; up_to 1024] = [97];
+    let b: [byte; up_to 1024] = [98];
+    let request: SelectionRequest = SelectionRequest {
+        schema_version: selection.request_schema(), plan_identity: [112],
+        obligations: rows, available_test_identities: [a, b]
+    };
+    return selection.build_result(request);
+}
+
+test current_evidence_avoids_execution() -> (result: TestResult) {
+    let a: [byte; up_to 1024] = [97];
+    let b: [byte; up_to 1024] = [98];
+    let current: SelectionObligation = obligation(1, contracts.ObligationStatus.current, [a]);
+    let fresh: SelectionObligation = obligation(2, contracts.ObligationStatus.new_execution_required, [b]);
+    let result: SelectionResult = evaluate([current, fresh]);
+    let selected: [[byte; up_to 1024]; up_to 16] = result.selected_test_identities;
+    let reused: [[byte; up_to 1024]; up_to 16] = result.reused_obligation_identities;
+    let run: [[byte; up_to 1024]; up_to 16] = result.new_execution_obligation_identities;
+    let ok: bool = selected.len == 1 && selection.same_identity(selected[0], b)
+        && reused.len == 1 && selection.same_identity(reused[0], [1])
+        && run.len == 1 && selection.same_identity(run[0], [2]);
+    return from_assertion(equals_bool(true, ok, 9401));
+}
+
+test stale_and_contradictory_follow_inventory_order() -> (result: TestResult) {
+    let a: [byte; up_to 1024] = [97];
+    let b: [byte; up_to 1024] = [98];
+    let stale: SelectionObligation = obligation(3, contracts.ObligationStatus.stale, [b]);
+    let conflict: SelectionObligation = obligation(4, contracts.ObligationStatus.contradictory, [b, a]);
+    let result: SelectionResult = evaluate([stale, conflict]);
+    let selected: [[byte; up_to 1024]; up_to 16] = result.selected_test_identities;
+    let ok: bool = selected.len == 2 && selection.same_identity(selected[0], a) && selection.same_identity(selected[1], b);
+    return from_assertion(equals_bool(true, ok, 9402));
+}
+
+test missing_and_unresolved_stay_distinct() -> (result: TestResult) {
+    let x: [byte; up_to 1024] = [120];
+    let missing: SelectionObligation = obligation(5, contracts.ObligationStatus.required, [x]);
+    let unknown: SelectionObligation = obligation(6, contracts.ObligationStatus.selection_unresolved, []);
+    let result: SelectionResult = evaluate([missing, unknown]);
+    let absent: [[byte; up_to 1024]; up_to 16] = result.missing_test_identities;
+    let unresolved: [[byte; up_to 1024]; up_to 16] = result.selection_unresolved;
+    let ok: bool = absent.len == 1 && selection.same_identity(absent[0], x)
+        && unresolved.len == 1 && selection.same_identity(unresolved[0], [6]);
+    return from_assertion(equals_bool(true, ok, 9403));
+}

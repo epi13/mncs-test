@@ -1,0 +1,138 @@
+mncs 0.18;
+module tests.runner_policy;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.test.runner as runner;
+
+// The expected spellings are independent of the implementation's name helpers.
+fn check_policy(failure: [byte; up_to 128], override_name: [byte; up_to 128], expected: [byte; up_to 128], code: u64, allow: bool, witness: u64) -> (result: TestResult) {
+    let request: RunnerPolicyRequest = RunnerPolicyRequest {
+        schema_version: runner.runner_policy_request_schema(),
+        failure_class: failure, classification: override_name,
+        classification_override: override_name.len != 0, allow_unsupported: allow
+    };
+    let response: RunnerPolicyResult = runner.runner_policy(request);
+    let name_ok: bool = runner.runner_bytes_equal_128(response.classification, expected);
+    return from_assertion(equals_bool(true, name_ok && response.exit_code == code, witness));
+}
+
+// assertion -> test_failure, exit 1
+test failure_assertion() -> (result: TestResult) {
+    return check_policy([97, 115, 115, 101, 114, 116, 105, 111, 110], [], [116, 101, 115, 116, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9201);
+}
+
+// expectation_mismatch -> test_failure, exit 1
+test failure_expectation_mismatch() -> (result: TestResult) {
+    return check_policy([101, 120, 112, 101, 99, 116, 97, 116, 105, 111, 110, 95, 109, 105, 115, 109, 97, 116, 99, 104], [], [116, 101, 115, 116, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9202);
+}
+
+// diagnostic_mismatch -> test_failure, exit 1
+test failure_diagnostic_mismatch() -> (result: TestResult) {
+    return check_policy([100, 105, 97, 103, 110, 111, 115, 116, 105, 99, 95, 109, 105, 115, 109, 97, 116, 99, 104], [], [116, 101, 115, 116, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9203);
+}
+
+// compile_expectation_mismatch -> test_failure, exit 1
+test failure_compile_expectation_mismatch() -> (result: TestResult) {
+    return check_policy([99, 111, 109, 112, 105, 108, 101, 95, 101, 120, 112, 101, 99, 116, 97, 116, 105, 111, 110, 95, 109, 105, 115, 109, 97, 116, 99, 104], [], [116, 101, 115, 116, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9204);
+}
+
+// runtime_failure -> runtime_failure, exit 1
+test failure_runtime_failure() -> (result: TestResult) {
+    return check_policy([114, 117, 110, 116, 105, 109, 101, 95, 102, 97, 105, 108, 117, 114, 101], [], [114, 117, 110, 116, 105, 109, 101, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9205);
+}
+
+// setup -> setup_failure, exit 1
+test failure_setup() -> (result: TestResult) {
+    return check_policy([115, 101, 116, 117, 112], [], [115, 101, 116, 117, 112, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9206);
+}
+
+// compile_failure -> compile_failure, exit 4
+test failure_compile_failure() -> (result: TestResult) {
+    return check_policy([99, 111, 109, 112, 105, 108, 101, 95, 102, 97, 105, 108, 117, 114, 101], [], [99, 111, 109, 112, 105, 108, 101, 95, 102, 97, 105, 108, 117, 114, 101], 4, false, 9207);
+}
+
+// timeout -> timeout, exit 5
+test failure_timeout() -> (result: TestResult) {
+    return check_policy([116, 105, 109, 101, 111, 117, 116], [], [116, 105, 109, 101, 111, 117, 116], 5, false, 9208);
+}
+
+// unsupported -> unsupported, exit 6
+test failure_unsupported() -> (result: TestResult) {
+    return check_policy([117, 110, 115, 117, 112, 112, 111, 114, 116, 101, 100], [], [117, 110, 115, 117, 112, 112, 111, 114, 116, 101, 100], 6, false, 9209);
+}
+
+// malformed_test_declaration -> infrastructure_failure, exit 3
+test failure_malformed_test_declaration() -> (result: TestResult) {
+    return check_policy([109, 97, 108, 102, 111, 114, 109, 101, 100, 95, 116, 101, 115, 116, 95, 100, 101, 99, 108, 97, 114, 97, 116, 105, 111, 110], [], [105, 110, 102, 114, 97, 115, 116, 114, 117, 99, 116, 117, 114, 101, 95, 102, 97, 105, 108, 117, 114, 101], 3, false, 9210);
+}
+
+// malformed_test_result -> infrastructure_failure, exit 3
+test failure_malformed_test_result() -> (result: TestResult) {
+    return check_policy([109, 97, 108, 102, 111, 114, 109, 101, 100, 95, 116, 101, 115, 116, 95, 114, 101, 115, 117, 108, 116], [], [105, 110, 102, 114, 97, 115, 116, 114, 117, 99, 116, 117, 114, 101, 95, 102, 97, 105, 108, 117, 114, 101], 3, false, 9211);
+}
+
+// infrastructure_failure -> infrastructure_failure, exit 3
+test failure_infrastructure_failure() -> (result: TestResult) {
+    return check_policy([105, 110, 102, 114, 97, 115, 116, 114, 117, 99, 116, 117, 114, 101, 95, 102, 97, 105, 108, 117, 114, 101], [], [105, 110, 102, 114, 97, 115, 116, 114, 117, 99, 116, 117, 114, 101, 95, 102, 97, 105, 108, 117, 114, 101], 3, false, 9212);
+}
+
+// unlisted_failure_class -> test_failure, exit 1
+test failure_unlisted_failure_class() -> (result: TestResult) {
+    return check_policy([117, 110, 108, 105, 115, 116, 101, 100, 95, 102, 97, 105, 108, 117, 114, 101, 95, 99, 108, 97, 115, 115], [], [116, 101, 115, 116, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9213);
+}
+
+// success -> success, exit 0
+test exit_success() -> (result: TestResult) {
+    return check_policy([], [115, 117, 99, 99, 101, 115, 115], [115, 117, 99, 99, 101, 115, 115], 0, false, 9214);
+}
+
+// test_failure -> test_failure, exit 1
+test exit_test_failure() -> (result: TestResult) {
+    return check_policy([], [116, 101, 115, 116, 95, 102, 97, 105, 108, 117, 114, 101], [116, 101, 115, 116, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9215);
+}
+
+// runtime_failure -> runtime_failure, exit 1
+test exit_runtime_failure() -> (result: TestResult) {
+    return check_policy([], [114, 117, 110, 116, 105, 109, 101, 95, 102, 97, 105, 108, 117, 114, 101], [114, 117, 110, 116, 105, 109, 101, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9216);
+}
+
+// setup_failure -> setup_failure, exit 1
+test exit_setup_failure() -> (result: TestResult) {
+    return check_policy([], [115, 101, 116, 117, 112, 95, 102, 97, 105, 108, 117, 114, 101], [115, 101, 116, 117, 112, 95, 102, 97, 105, 108, 117, 114, 101], 1, false, 9217);
+}
+
+// invalid_invocation -> invalid_invocation, exit 2
+test exit_invalid_invocation() -> (result: TestResult) {
+    return check_policy([], [105, 110, 118, 97, 108, 105, 100, 95, 105, 110, 118, 111, 99, 97, 116, 105, 111, 110], [105, 110, 118, 97, 108, 105, 100, 95, 105, 110, 118, 111, 99, 97, 116, 105, 111, 110], 2, false, 9218);
+}
+
+// infrastructure_failure -> infrastructure_failure, exit 3
+test exit_infrastructure_failure() -> (result: TestResult) {
+    return check_policy([], [105, 110, 102, 114, 97, 115, 116, 114, 117, 99, 116, 117, 114, 101, 95, 102, 97, 105, 108, 117, 114, 101], [105, 110, 102, 114, 97, 115, 116, 114, 117, 99, 116, 117, 114, 101, 95, 102, 97, 105, 108, 117, 114, 101], 3, false, 9219);
+}
+
+// compile_failure -> compile_failure, exit 4
+test exit_compile_failure() -> (result: TestResult) {
+    return check_policy([], [99, 111, 109, 112, 105, 108, 101, 95, 102, 97, 105, 108, 117, 114, 101], [99, 111, 109, 112, 105, 108, 101, 95, 102, 97, 105, 108, 117, 114, 101], 4, false, 9220);
+}
+
+// timeout -> timeout, exit 5
+test exit_timeout() -> (result: TestResult) {
+    return check_policy([], [116, 105, 109, 101, 111, 117, 116], [116, 105, 109, 101, 111, 117, 116], 5, false, 9221);
+}
+
+// unsupported -> unsupported, exit 6
+test exit_unsupported() -> (result: TestResult) {
+    return check_policy([], [117, 110, 115, 117, 112, 112, 111, 114, 116, 101, 100], [117, 110, 115, 117, 112, 112, 111, 114, 116, 101, 100], 6, false, 9222);
+}
+
+// unlisted_classification -> unlisted_classification, exit 3
+test exit_unlisted_classification() -> (result: TestResult) {
+    return check_policy([], [117, 110, 108, 105, 115, 116, 101, 100, 95, 99, 108, 97, 115, 115, 105, 102, 105, 99, 97, 116, 105, 111, 110], [117, 110, 108, 105, 115, 116, 101, 100, 95, 99, 108, 97, 115, 115, 105, 102, 105, 99, 97, 116, 105, 111, 110], 3, false, 9223);
+}
+
+// unsupported -> unsupported, exit 0
+test allow_unsupported() -> (result: TestResult) {
+    return check_policy([], [117, 110, 115, 117, 112, 112, 111, 114, 116, 101, 100], [117, 110, 115, 117, 112, 112, 111, 114, 116, 101, 100], 0, true, 9224);
+}

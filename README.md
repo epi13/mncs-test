@@ -10,6 +10,25 @@ cache. The Language cache owner enforces its byte, entry, and idle-age limits;
 see `mncs-language/docs/native-application-cache.md`. Cache contents are not
 durable test evidence and may be regenerated.
 
+## Native verification
+
+Run all six commands under Project entry from the repository root.
+They exercise 45 declarations, including the self-suite's intentional
+skip. Each command retains its own native result in `.mncs/`.
+The project manifest also retains the Python integration checks for
+launchers, the compatibility API and cross-process evidence.
+
+For the four suites supported by the current Gen 9 VM, run
+
+```bash
+bin/mncs-test gen9 --dependency native/mncs/test/gen9_plan.mncs \
+  tests/self_suite.mncs tests/provider_cross_module.mncs \
+  tests/runner_policy.mncs tests/gen9_contracts.mncs
+```
+
+The [Gen 10 handoff](pressures/gen10.md) lists the other two suites,
+their compiler reproducer and the remaining host dependencies.
+
 ## Gen 9 declaration runner
 
 Run `bin/mncs-test gen9` for the self-suite, or supply one or more test
@@ -22,7 +41,12 @@ Bootstrap Gen 9 in the sibling compiler checkout first. Set
 `MNCS_COMPILER_CHECKOUT`, `MNCS_STDLIB_ROOT` or `MNCS_VM` for a different
 layout. The first run builds the discovery executable with GCC. Python
 transports snapshots, build records and VM values. MNCS selects test
-declarations and folds the results in batches of 16. Each case retains
+declarations, admits step budgets and sets the fold width. The
+`plans` array records the planner build and VM execution for each
+256-declaration page, including pages with no tests. Indices are
+relative to the recorded offset in the original source inventory.
+The planner is compiled separately so adding it consumes no dependency
+slot in a test closure. The native suite folds up to 16 results at a time. Each case retains
 its original source and declaration digests, byte offsets, callable,
 build and execution record. Exit 0 means success, 1 a failed check and 3
 an unsupported or incomplete run. A source without tests is an error.
@@ -45,7 +69,27 @@ The Gen 9 declaration digests are local to this evidence format.
 Native testing, verification, and conformance framework for MNCS and the broader project family: language-owned test declarations executed through the compiler-owned mncs test entrypoint, with native mncs.test.* modules owning assertion, suite, runner-policy, property, and snapshot semantics.
 
 ```bash
-python3 -m unittest discover -s tests -p test_*.py
+../mncs-language/target/release/mncs test tests/self_suite.mncs --library native --library ../mncs-stdlib/library --result .mncs/self_suite.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/provider_cross_module.mncs --library native --library ../mncs-stdlib/library --result .mncs/provider_cross_module.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/runner_policy.mncs --library native --library ../mncs-stdlib/library --result .mncs/runner_policy.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/gen9_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/gen9_contracts.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/provider_receipts.mncs --library native --library ../mncs-stdlib/library --result .mncs/provider_receipts.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/selection_contracts.mncs --library native --library ../mncs-stdlib/library --library ../MNCS-Commons/src/mncs_commons/mesh/mncs --result .mncs/selection_contracts.json --format json
 ```
 
 Declared capabilities (declarations do not establish execution health):

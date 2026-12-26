@@ -1,0 +1,13 @@
+mncs 0.18;
+module tests.pressure.identity_views;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+record Identities { values: [[byte; up_to 1024]; up_to 8] }
+
+test selected_identity() -> (result: TestResult) {
+    let id: [byte; up_to 1024] = [116];
+    let selected: Identities = Identities { values: [id] };
+    let first: [byte; up_to 1024] = selected.values[0];
+    return from_assertion(equals_bool(true, first.len == 1 && first[0] == 116, 9399));
+}

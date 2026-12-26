@@ -1,0 +1,65 @@
+mncs 0.18;
+module tests.provider_receipts;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.test.provider_protocol.v1 as protocol;
+use mncs.test.provider as provider;
+
+// Keep all five identities distinct so swaps cannot accidentally match.
+fn observed() -> (result: ProviderTestExecution) {
+    return ProviderTestExecution {
+        artifact_identity: [97], test_case_identity: [116], declaration_identity: [100],
+        callable_identity: [99], signature_identity: [115],
+        execution_status: CallableExecutionStatus.RETURNED, native_result: pass()
+    };
+}
+
+fn request(row: ProviderTestExecution) -> (result: ProviderRequest) {
+    let binding: TestCallableEntry = TestCallableEntry {
+        artifact_identity: [97], test_case_identity: [116], declaration_identity: [100],
+        callable_identity: [99], signature_identity: [115]
+    };
+    let id: [byte; up_to 1024] = [116];
+    return ProviderRequest {
+        compiler_callable_bindings: [binding], selected_test_identities: [id],
+        selected_test_executions: [row], selection_count: 1,
+        interface_identity: provider.interface_identity(),
+        provider_revision_identity: provider.revision_identity()
+    };
+}
+
+test exact_binding() -> (result: TestResult) {
+    let value: ProviderRequest = request(observed());
+    let ok: bool = provider.callable_execution_matches(value) && provider.inventory_matches(value) && !provider.duplicate_selection(value);
+    return from_assertion(equals_bool(true, ok, 9301));
+}
+
+test mismatched_receipt_fields() -> (result: TestResult) {
+    let row: ProviderTestExecution = observed();
+    let a: bool = provider.callable_execution_matches(request(ProviderTestExecution { ..row, artifact_identity: [120] }));
+    let b: bool = provider.callable_execution_matches(request(ProviderTestExecution { ..row, test_case_identity: [120] }));
+    let c: bool = provider.callable_execution_matches(request(ProviderTestExecution { ..row, declaration_identity: [120] }));
+    let d: bool = provider.callable_execution_matches(request(ProviderTestExecution { ..row, callable_identity: [120] }));
+    let e: bool = provider.callable_execution_matches(request(ProviderTestExecution { ..row, signature_identity: [120] }));
+    return from_assertion(equals_bool(false, a || b || c || d || e, 9302));
+}
+
+test duplicate_and_missing_observations() -> (result: TestResult) {
+    let row: ProviderTestExecution = observed();
+    let base: ProviderRequest = request(row);
+    let id: [byte; up_to 1024] = [116];
+    let twice: ProviderRequest = ProviderRequest { ..base, selected_test_identities: [id, id], selection_count: 2 };
+    let ok: bool = provider.duplicate_selection(twice) && !provider.callable_execution_matches(twice);
+    return from_assertion(equals_bool(true, ok, 9303));
+}
+
+test execution_status_overrides_payload() -> (result: TestResult) {
+    let row: ProviderTestExecution = observed();
+    let timeout: ProviderTestExecution = ProviderTestExecution { ..row, execution_status: CallableExecutionStatus.BUDGET_EXHAUSTED };
+    let unavailable: ProviderTestExecution = ProviderTestExecution { ..row, execution_status: CallableExecutionStatus.UNSUPPORTED };
+    let failed: TestResult = provider.observed_test_result(timeout);
+    let unknown: TestResult = provider.observed_test_result(unavailable);
+    let ok: bool = failed.verdict_code == 1 && failed.failure_code == 9004 && unknown.verdict_code == 3 && unknown.failure_code == 9003;
+    return from_assertion(equals_bool(true, ok, 9304));
+}

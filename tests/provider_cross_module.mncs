@@ -4,6 +4,7 @@ mncs 0.18;
 module tests.provider_cross_module;
 
 use mncs.test.assertions;
+use mncs.test.suite;
 
 test separate_module_identity() -> (result: TestResult) {
     return from_assertion(equals_i64(84, 42 +% 42, 3001));

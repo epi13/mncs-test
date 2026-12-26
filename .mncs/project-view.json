@@ -4,7 +4,10 @@
       "contract": "test-provider",
       "fingerprint_sources": [
         "native/mncs/test/",
-        "schemas/"
+        "schemas/",
+        "bin/mncs-test-provider",
+        "bin/structured-app.bash",
+        "native-applications/test-provider.json"
       ],
       "invocation": {
         "kind": "executable",
@@ -59,6 +62,10 @@
             "path": "target/release/mncs",
             "repository": "mncs-language"
           },
+          "MNCS_STDLIB_ROOT": {
+            "path": ".",
+            "repository": "mncs-stdlib"
+          },
           "MNCS_TEST_STATE_DIR": {
             "path": ".mncs",
             "repository": "mncs-test"
@@ -70,10 +77,6 @@
           "MNCS_VM_CHECKOUT": {
             "path": ".",
             "repository": "mncs-vm"
-          },
-          "MNCS_STDLIB_ROOT": {
-            "path": ".",
-            "repository": "mncs-stdlib"
           }
         }
       },
@@ -141,11 +144,16 @@
     }
   ],
   "entry": [
-    "python3 -m unittest discover -s tests -p test_*.py"
+    "../mncs-language/target/release/mncs test tests/self_suite.mncs --library native --library ../mncs-stdlib/library --result .mncs/self_suite.json --format json",
+    "../mncs-language/target/release/mncs test tests/provider_cross_module.mncs --library native --library ../mncs-stdlib/library --result .mncs/provider_cross_module.json --format json",
+    "../mncs-language/target/release/mncs test tests/runner_policy.mncs --library native --library ../mncs-stdlib/library --result .mncs/runner_policy.json --format json",
+    "../mncs-language/target/release/mncs test tests/gen9_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/gen9_contracts.json --format json",
+    "../mncs-language/target/release/mncs test tests/provider_receipts.mncs --library native --library ../mncs-stdlib/library --result .mncs/provider_receipts.json --format json",
+    "../mncs-language/target/release/mncs test tests/selection_contracts.mncs --library native --library ../mncs-stdlib/library --library ../MNCS-Commons/src/mncs_commons/mesh/mncs --result .mncs/selection_contracts.json --format json"
   ],
   "purpose": "Native testing, verification, and conformance framework for MNCS and the broader project family: language-owned test declarations executed through the compiler-owned mncs test entrypoint, with native mncs.test.* modules owning assertion, suite, runner-policy, property, and snapshot semantics.",
   "repository": "mncs-test",
   "schema_version": "mncs.project-view/1",
-  "source_identity": "sha256:8c5b71ccb30380c48326ae901ba2c343645339a2bd5209fd85f25b72fa08b5cb",
+  "source_identity": "sha256:2ea13085821a595e3c50ee45e8f5ea821045f88cc8a559ded6942fed039eee6a",
   "structure": {}
 }

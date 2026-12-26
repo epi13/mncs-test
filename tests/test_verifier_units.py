@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
@@ -51,7 +52,9 @@ def test_cache_scope_is_stable_per_toolchain_and_distinct_across(tmp_path: Path)
     first = toolchain_cache_dir(str(debug))
     assert toolchain_cache_dir(str(debug)) == first
     assert toolchain_cache_dir(str(release)) != first
-    assert first.parent.parent.name == ".mncs"
+    # Placement is exercised for writable, restricted and exported trees
+    # in test_native_cache.py. Here check the stable namespace itself.
+    assert first.name == hashlib.sha256(str(debug.resolve()).encode()).hexdigest()[:16]
 
 
 def test_obligation_libraries_resolve_sibling_repo_from_linked_worktree(
@@ -102,26 +105,22 @@ def test_obligation_libraries_keep_primary_checkout_relative_resolution(
 
 
 def test_bash_and_python_scopes_agree(tmp_path: Path) -> None:
+    # Exercise the real launcher, including its Git common-directory lookup.
     binary = tmp_path / "mncs"
-    binary.write_bytes(b"x")
-    # These three lines mirror the bin/mncs-test-* adapters exactly.
-    completed = subprocess.run(
-        [
-            "bash",
-            "-c",
-            '_R="$(command -v "$1" 2>/dev/null || printf \'%s\' "$1")";'
-            ' _C="$(realpath -m "$_R" 2>/dev/null || printf \'%s\' "$_R")";'
-            ' printf \'%s\' "$_C" | sha256sum | cut -c1-16',
-            "scope",
-            str(binary),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
-    assert completed.returncode == 0
-    assert toolchain_cache_dir(str(binary)).name == completed.stdout.strip()
+    binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    binary.chmod(0o700)
+    environment = dict(os.environ, MNCS=str(binary))
+    environment.pop("MNCS_NATIVE_APPLICATION_CACHE_DIR", None)
+    for name in ("digest", "coherence", "coherence-v2", "provider"):
+        paths = ["request.json", "result.json"]
+        if name == "provider":
+            paths.append("check.json")
+        actual = subprocess.check_output(
+            [ROOT / "bin" / ("mncs-test-" + name), *paths],
+            cwd=tmp_path, env=environment, text=True, timeout=30,
+        ).splitlines()
+        assert Path(actual[actual.index("--cache-dir") + 1]).resolve() == toolchain_cache_dir(str(binary))
+        assert actual[actual.index("--") + 1:] == paths
 
 
 def test_transport_scopes_cache_unless_overridden(tmp_path: Path) -> None:
@@ -130,7 +129,11 @@ def test_transport_scopes_cache_unless_overridden(tmp_path: Path) -> None:
     request = {"schema_version": "mncs.test-digest-request/1"}
     seen: dict = {}
 
+    real_run = subprocess.run
+
     def fake_run(command, **kwargs):
+        if command[0] == "git":
+            return real_run(command, **kwargs)
         seen["argv"] = command
         completed = mock.Mock()
         completed.returncode = 2
