@@ -312,7 +312,7 @@ compatibility and verification routes still invoke Python adapters.
 
 Run the Project entry commands from the repository root. Twenty-four suites
 exercise 168 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Nineteen MNCS applications
+skip. Each suite retains its own native result in `.mncs/`. Twenty MNCS applications
 check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
 result projection, JSON rendering and key ordering, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires PATH, XDG_RUNTIME_DIR for nested process supervision, the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
@@ -694,6 +694,12 @@ selected count against the folded test results before authorizing a receipt.
 Truncated inventory produces UNKNOWN and no receipt. The adapter admits
 authorized evidence to Store and atomically writes its local projection.
 
+The history application checks exact test selection and closure trust in
+one call for up to three scans of 64 candidates each. Each candidate carries
+its own bound and test identities. Split requests preserve the original
+offset. Position 64 means no candidate qualified. Combined runs count
+once under selection. The recall counter covers standalone calls only.
+
 The report application accumulates inventory pages of up to 32 rows. Pass
 the preceding response's `totals` as the only element of `prior` for a
 continuation. Concatenate the last heading, all bodies in order and the
@@ -707,6 +713,7 @@ bin/mncs-test-verification-outcome tests/fixtures/verification-report/regression
 bin/mncs-test-verification-report tests/fixtures/verification-report/mixed.json .mncs/report.json
 ../mncs-language/target/release/mncs run-app native-applications/test-verification-report-integration.json --grant-structured test_artifact --step-budget 128000000
 ../mncs-language/target/release/mncs run-app native-applications/test-measured-coherence-integration.json --grant-structured test_artifact --step-budget 8000000
+../mncs-language/target/release/mncs run-app native-applications/test-history-selection-integration.json --grant-structured test_artifact --step-budget 128000000
 ```
 
 From an entered MNCS session the same operation is one command:

@@ -1,0 +1,355 @@
+{
+  "schema_version": "mncs.test.history-selection/1",
+  "scans": [
+    {
+      "patterns": [
+        "*"
+      ],
+      "inventory": [
+        "t1",
+        "t2"
+      ],
+      "complete": true,
+      "with_head": true,
+      "head": [
+        "t2",
+        "t1"
+      ],
+      "current": {
+        "definition_identity": "d",
+        "subject_identity": "s",
+        "subject_fingerprint": "f",
+        "executor_identity": "e",
+        "invalidation_identity": "i",
+        "toolchain_identity": "t",
+        "inventory_identity": "v",
+        "repository_revision": "r",
+        "repository_fingerprint": "p",
+        "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "closure_trusted": true,
+        "closure_fileset": "mncs+manifests/1"
+      },
+      "offset": 59,
+      "candidates": [
+        {
+          "identities": [
+            "t1"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t1",
+            "t2"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "different",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t2",
+            "t1"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": "true",
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t2",
+            "t1"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t1",
+            "t2"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        }
+      ]
+    },
+    {
+      "patterns": [
+        "*"
+      ],
+      "inventory": [
+        "t1",
+        "t2"
+      ],
+      "complete": false,
+      "with_head": true,
+      "head": [
+        "t2",
+        "t1"
+      ],
+      "current": {
+        "definition_identity": "d",
+        "subject_identity": "s",
+        "subject_fingerprint": "f",
+        "executor_identity": "e",
+        "invalidation_identity": "i",
+        "toolchain_identity": "t",
+        "inventory_identity": "v",
+        "repository_revision": "r",
+        "repository_fingerprint": "p",
+        "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "closure_trusted": true,
+        "closure_fileset": "mncs+manifests/1"
+      },
+      "offset": 0,
+      "candidates": [
+        {
+          "identities": [
+            "t1"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t1",
+            "t2"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "different",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t2",
+            "t1"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": "true",
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t2",
+            "t1"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t1",
+            "t2"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        }
+      ]
+    },
+    {
+      "patterns": [
+        "*"
+      ],
+      "inventory": [
+        "t1",
+        "t2"
+      ],
+      "complete": true,
+      "with_head": false,
+      "head": [],
+      "current": {
+        "definition_identity": "d",
+        "subject_identity": "s",
+        "subject_fingerprint": "f",
+        "executor_identity": "e",
+        "invalidation_identity": "i",
+        "toolchain_identity": "t",
+        "inventory_identity": "v",
+        "repository_revision": "r",
+        "repository_fingerprint": "p",
+        "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "closure_trusted": true,
+        "closure_fileset": "mncs+manifests/1"
+      },
+      "offset": 0,
+      "candidates": [
+        {
+          "identities": [
+            "t1"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t1",
+            "t2"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "different",
+            "closure_trusted": true,
+            "closure_fileset": "mncs+manifests/1"
+          }
+        },
+        {
+          "identities": [
+            "t2",
+            "t1"
+          ],
+          "bound": {
+            "definition_identity": "d",
+            "subject_identity": "s",
+            "subject_fingerprint": "f",
+            "executor_identity": "e",
+            "invalidation_identity": "i",
+            "toolchain_identity": "t",
+            "inventory_identity": "v",
+            "repository_revision": "r",
+            "repository_fingerprint": "p",
+            "closure_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "closure_trusted": "true",
+            "closure_fileset": "mncs+manifests/1"
+          }
+        }
+      ]
+    }
+  ]
+}

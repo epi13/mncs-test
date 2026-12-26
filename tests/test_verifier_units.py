@@ -21,7 +21,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from mncs_test_native import run_native_app  # noqa: E402
 from mncs_test_verify import (  # noqa: E402
-    VERIFY_VERSION,
     RunStores,
     evidence_envelope,
     evidence_id_for,
@@ -394,41 +393,22 @@ def test_obligation_scope_is_stable_and_prefixed() -> None:
     assert first.endswith(b":")
 
 
-def _history_evidence(evidence_id: str, bound: dict, previous: str | None) -> dict:
-    return {
-        "evidence_id": evidence_id,
-        "verdict": "PASS",
-        "bound": bound,
-        "producer": VERIFY_VERSION,
-        "selected_test_identities": ["t1"],
-        "previous_evidence_id": previous,
-    }
-
-
 def test_native_selection_batches_with_open_stdin(tmp_path: Path) -> None:
     import mncs_test_verify as verify_module
 
     mncs = os.environ.get("MNCS_BINARY", str(WORKSPACE_ROOT / "mncs-language/target/release/mncs"))
-    worlds = []
-    for world_index in range(5):
-        history = []
-        previous = None
-        for candidate_index in reversed(range(64)):
-            evidence = _history_evidence(
-                f"candidate-{world_index}-{candidate_index}", _bound(), previous
-            )
-            history.insert(0, evidence)
-            previous = evidence["evidence_id"]
-        head = _history_evidence(f"head-{world_index}", _bound(closure_identity="stale"), previous)
-        worlds.append({
-            "obligation": {"executor": {"declaration_identities": ["*"]}},
-            "bound": _bound(),
-            "inventory_identities": ["t1"],
-            "inventory_truncated": False,
-            "receipt": head,
-            "presented": head,
-            "authority": {"candidates": history},
-        })
+    scan = json.loads((ROOT / "tests/fixtures/history-selection.json").read_text())["scans"][0]
+    head = {"selected_test_identities": scan["head"]}
+    candidate = scan["candidates"][3]
+    worlds = [{
+        "obligation": {"executor": {"declaration_identities": scan["patterns"]}},
+        "bound": scan["current"], "inventory_identities": scan["inventory"],
+        "inventory_truncated": False, "presented": head,
+        "authority": {"candidates": [
+            {"bound": candidate["bound"], "selected_test_identities": candidate["identities"],
+             "evidence_id": f"{i}-{j}"} for j in range(64)
+        ]},
+    } for i in range(5)]
 
     stats = {"subprocesses": 0, "selection_runs": 0}
     # Leave the writer open. An inherited read end would block the compiler.
@@ -449,18 +429,12 @@ def test_native_selection_batches_with_open_stdin(tmp_path: Path) -> None:
         os.dup2(saved, 0)
         for fd in (reader, writer, saved):
             os.close(fd)
-    assert [len(item["candidate_matches"]) for item in decisions] == [64] * 5
-    assert all(item["head_matches"] and all(item["candidate_matches"]) for item in decisions)
+    assert all(item["head_matches"] and item["required_test_identities"] == scan["inventory"]
+               for item in decisions)
+    assert [item["recalled"] for item in decisions] == [
+        world["authority"]["candidates"][0] for world in worlds
+    ]
     assert stats == {"subprocesses": 2, "selection_runs": 2}
-
-    for world, decision in zip(worlds, decisions, strict=True):
-        world["selection_admission"] = decision
-    stats["recall_runs"] = 0
-    recalled = verify_module.find_recall_candidates(
-        worlds, mncs=mncs, cwd=tmp_path, environment=dict(os.environ), stats=stats,
-    )
-    assert recalled == [world["authority"]["candidates"][0] for world in worlds]
-    assert stats["recall_runs"] == 2
 
 
 class _FakeStore:

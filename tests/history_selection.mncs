@@ -1,0 +1,47 @@
+mncs 0.19;
+module tests.history_selection;
+use mncs.std.application.v1 as app;
+use mncs.test.history_selection as history;
+use mncs.test.receipt_selection as selection;
+
+fn full_scan(base: history.Scan) -> (result: bool) {
+    let match_all: history.Candidate = base.candidates[3];
+    let different: history.Candidate = base.candidates[1];
+    let matching: [history.Candidate; 64] = [match_all; 64];
+    let stale: [history.Candidate; 64] = [different; 64];
+    let all: history.Scan = history.Scan { ..base, offset: 0, candidates: matching };
+    let last: history.Scan = history.Scan { ..all, candidates: replace(stale, 63, match_all) };
+    let selected: selection.Decision = history.coverage(all);
+    if !selected.provable || !selected.head_matches || selected.candidate_matches.len != 64 { return false; }
+    iterate i over selected.candidate_matches carrying complete: bool = true {
+        next complete = complete && selected.candidate_matches[i];
+    }
+    let first: history.Decision = history.evaluate(all);
+    let tail: history.Decision = history.evaluate(last);
+    return complete && first.newest == 0 && tail.newest == 63 && history.bounded(last)
+        && !history.bounded(history.Scan { ..last, offset: 1 });
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let request: history.Request = history.read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,104,105,115,116,111,114,121,45,115,101,108,101,99,116,105,111,110,46,106,115,111,110]);
+    if request.scans.len != 3 || request.scans[0].candidates.len != 5 { return app.failure([105,110,118,97,108,105,100,32,104,105,115,116,111,114,121,32,102,105,120,116,117,114,101], 1); }
+    let page: history.Scan = request.scans[0];
+    let result: history.Decision = history.evaluate(page);
+    // Skip a strict subset, a changed closure and a string masquerading as trust.
+    // Preserve the first eligible position in the original lineage.
+    if !result.provable || !result.head_matches || result.newest != 62 || result.count != 5
+        || result.required.len != 2 || result.required[0] != [116,49] || result.required[1] != [116,50] {
+        return app.failure([119,114,111,110,103,32,115,101,108,101,99,116,105,111,110,32,111,114,32,108,105,110,101,97,103,101,32,112,111,115,105,116,105,111,110], 1);
+    }
+    let incomplete: history.Decision = history.evaluate(request.scans[1]);
+    let absent: history.Decision = history.evaluate(request.scans[2]);
+    if incomplete.provable || incomplete.head_matches || incomplete.newest != 64 || incomplete.required.len != 0
+        || !absent.provable || absent.head_matches || absent.newest != 64 {
+        return app.failure([117,110,112,114,111,118,101,110,32,104,105,115,116,111,114,121,32,97,100,109,105,116,116,101,100], 1);
+    }
+    if !full_scan(page) { return app.failure([102,117,108,108,32,104,105,115,116,111,114,121,32,115,101,108,101,99,116,105,111,110], 1); }
+    return app.success([104,105,115,116,111,114,121,32,115,101,108,101,99,116,105,111,110,32,112,97,115,115,101,100]);
+}

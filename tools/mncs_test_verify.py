@@ -64,18 +64,14 @@ COHERENCE_REQUEST_SCHEMA = "mncs.test-verification-coherence-request/1"
 COHERENCE_RESULT_SCHEMA = "mncs.test-verification-coherence/1"
 MEASURED_DESCRIPTOR = "test-measured-coherence.json"
 MEASURED_SCHEMA = "mncs.test-measured-coherence/1"
-RECALL_DESCRIPTOR = "test-evidence-recall.json"
-RECALL_REQUEST_SCHEMA = "mncs.test.evidence-recall/1"
-RECALL_RESULT_SCHEMA = "mncs.test.recall-indices/1"
-SELECTION_DESCRIPTOR = "test-receipt-selection.json"
-SELECTION_REQUEST_SCHEMA = "mncs.test.receipt-selection/1"
-SELECTION_RESULT_SCHEMA = "mncs.test.receipt-decisions/1"
+SELECTION_DESCRIPTOR = "test-history-selection.json"
+SELECTION_REQUEST_SCHEMA = "mncs.test.history-selection/1"
+SELECTION_RESULT_SCHEMA = "mncs.test.history-decisions/1"
 RECEIPT_SCHEMA = "mncs.test-receipt/1"
 REPORT_SCHEMA = "mncs.test-verify-report/1"
 STORE_RECEIPT_SCHEMA = b"mncs.test-receipt/1"
 EVIDENCE_ENVELOPE_SCHEMA = "mncs.test-evidence/1"
 MAX_HISTORY_SCAN = 64
-MAX_RECALL_BATCH_SCANS = 4
 MAX_SELECTION_BATCH_SCANS = 3
 
 MAX_OBLIGATIONS = 32
@@ -262,6 +258,7 @@ def verifier_key() -> str:
         "native/mncs/test/evidence_recall.mncs",
         "native/mncs/test/verification_selection_v1.mncs",
         "native/mncs/test/receipt_selection.mncs",
+        "native/mncs/test/history_selection.mncs",
         "native/mncs/test/evidence_lineage.mncs",
         "native-applications/test-digest.json",
         "native-applications/test-verification-coherence.json",
@@ -269,6 +266,7 @@ def verifier_key() -> str:
         "native-applications/test-measured-coherence.json",
         "native-applications/test-evidence-recall.json",
         "native-applications/test-receipt-selection.json",
+        "native-applications/test-history-selection.json",
         "native-applications/test-evidence-lineage.json",
     ]
     digest = hashlib.sha256(VERIFY_VERSION.encode())
@@ -1320,20 +1318,12 @@ def evaluate_selection_admissions(
     ):
         raise VerifyError("native selection scan batch is outside its bound")
 
-    admissions = []
+    admissions = [None] * len(worlds)
     pending = []
     for index, world in enumerate(worlds):
         candidates = world["authority"].get("candidates", []) if include_candidates[index] else []
         if len(candidates) > MAX_HISTORY_SCAN:
             raise VerifyError("native selection history exceeds its bound")
-        admissions.append({
-            "provable": False,
-            "required_test_identities": None,
-            "head_matches": False,
-            "candidate_matches": [False] * len(candidates),
-            "candidate_records": candidates,
-            "_native_seen": False,
-        })
         if not include_heads[index] and not candidates:
             continue
         obligation = world.get("obligation")
@@ -1341,13 +1331,15 @@ def evaluate_selection_admissions(
         head = world.get("presented")
         if head is None:
             head = world.get("receipt")
-        pending.append((index, 0, {
+        pending.append((index, {
             "patterns": executor.get("declaration_identities", ["*"]) if isinstance(executor, dict) else ["*"],
             "inventory": world.get("inventory_identities"),
             "complete": world.get("inventory_truncated") is False,
             "with_head": include_heads[index],
             "head": _receipt_identities(head) if include_heads[index] else None,
-            "candidates": [{"identities": _receipt_identities(c)} for c in candidates],
+            "current": world["bound"], "offset": 0,
+            "candidates": [{"identities": _receipt_identities(c), "bound": c["bound"]}
+                           for c in candidates],
         }))
 
     def submit(batch):
@@ -1355,7 +1347,7 @@ def evaluate_selection_admissions(
         try:
             request = json.dumps({
                 "schema_version": SELECTION_REQUEST_SCHEMA,
-                "scans": [scan for _, _, scan in batch],
+                "scans": [scan for _, scan in batch],
             }, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         except ValueError:
             request = None
@@ -1381,94 +1373,51 @@ def evaluate_selection_admissions(
             submit(batch[:middle])
             submit(batch[middle:])
             return
-        index, offset, scan = batch[0]
+        index, scan = batch[0]
         rows = scan["candidates"]
         if rows:
             middle = len(rows) // 2
-            submit([(index, offset, dict(scan, candidates=rows[:middle]))])
+            submit([(index, dict(scan, candidates=rows[:middle]))])
             if middle:
-                submit([(index, offset + middle, dict(scan, candidates=rows[middle:]))])
+                submit([(index, dict(scan, offset=scan["offset"] + middle, candidates=rows[middle:]))])
 
     def accept(batch, responses):
         if not isinstance(responses, list) or len(responses) != len(batch):
             raise VerifyError("native selection admission returned a malformed scan list")
-        for (index, offset, scan), response in zip(batch, responses, strict=True):
+        for (index, scan), response in zip(batch, responses, strict=True):
             if not isinstance(response, dict):
                 raise VerifyError("malformed selection decision")
             provable = response.get("provable")
             required = response.get("required")
             head = response.get("head_matches")
-            matches = response.get("candidate_matches")
+            newest = response.get("newest")
+            count = response.get("count")
+            offset = scan["offset"]
             if (
                 type(provable) is not bool or type(head) is not bool
                 or not isinstance(required, list) or len(required) > MAX_IDENTITIES
                 or any(not isinstance(item, str) or len(item.encode()) > MAX_IDENTITY_BYTES for item in required)
-                or not isinstance(matches, list) or len(matches) != len(scan["candidates"])
-                or any(type(match) is not bool for match in matches)
+                or type(count) is not int or count != len(scan["candidates"])
+                or type(newest) is not int
+                or (newest != MAX_HISTORY_SCAN and not offset <= newest < offset + count)
                 or (head and not scan["with_head"])
-                or (not provable and (required or head or any(matches)))
+                or (not provable and (required or head or newest != MAX_HISTORY_SCAN))
             ):
                 raise VerifyError("malformed selection decision")
             admission = admissions[index]
             decision = dict(provable=provable, required_test_identities=required if provable else None,
                             head_matches=head)
-            if admission["_native_seen"] and any(admission[k] != v for k, v in decision.items()):
+            if admission is not None and any(admission[k] != v for k, v in decision.items()):
                 raise VerifyError("inconsistent selection decisions across transport batches")
-            admission.update(decision, _native_seen=True)
-            admission["candidate_matches"][offset:offset + len(matches)] = matches
+            # Pages arrive in lineage order. Keep the first native hit.
+            if admission is None:
+                admission = admissions[index] = dict(decision, recalled=None)
+            if newest != MAX_HISTORY_SCAN and admission["recalled"] is None:
+                admission["recalled"] = worlds[index]["authority"]["candidates"][newest]
 
     for start in range(0, len(pending), MAX_SELECTION_BATCH_SCANS):
         submit(pending[start:start + MAX_SELECTION_BATCH_SCANS])
-    for admission in admissions:
-        admission.pop("_native_seen", None)
-    return admissions
-
-
-def find_recall_candidates(
-    worlds: list[dict],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-    stats: dict | None = None,
-) -> list[dict | None]:
-    """Transport coverage and closure evidence without reordering the lineage."""
-    result = [None] * len(worlds)
-    pending = []
-    for index, world in enumerate(worlds):
-        admission = world.get("selection_admission", {})
-        candidates = admission.get("candidate_records", [])
-        if candidates:
-            pending.append((index, candidates, {
-                "bounds": [world["bound"], *(item["bound"] for item in candidates)],
-                "selected": admission["candidate_matches"],
-            }))
-
-    for start in range(0, len(pending), MAX_RECALL_BATCH_SCANS):
-        batch = pending[start:start + MAX_RECALL_BATCH_SCANS]
-        if stats is not None:
-            stats["subprocesses"] += 1
-            stats["recall_runs"] += 1
-        try:
-            reply = run_native_app(
-                RECALL_DESCRIPTOR,
-                {"schema_version": RECALL_REQUEST_SCHEMA, "scans": [scan for _, _, scan in batch]},
-                request_schema=RECALL_REQUEST_SCHEMA, result_schema=RECALL_RESULT_SCHEMA,
-                mncs=mncs, cwd=cwd, environment=environment, step_budget=128_000_000,
-            )
-        except NativeTransportError as error:
-            raise VerifyError(f"native semantic recall failed: {error}") from error
-        newest = reply.get("newest")
-        if not isinstance(newest, list) or len(newest) != len(batch):
-            raise VerifyError("malformed native recall batch")
-        for (index, candidates, scan), pos in zip(batch, newest, strict=True):
-            if type(pos) is not int or (pos != MAX_HISTORY_SCAN and not (
-                0 <= pos < len(candidates) and scan["selected"][pos]
-            )):
-                raise VerifyError("invalid native recall position")
-            if pos != MAX_HISTORY_SCAN:
-                result[index] = candidates[pos]
-    return result
+    return [item or {} for item in admissions]
 
 
 # ---------------------------------------------------------------------------
@@ -1789,16 +1738,10 @@ def _verify_repository_inner(
         identity for identity in row_order
         if verdicts.get(identity, {}).get("status") == "stale"
     ]
-    selected_candidates = find_recall_candidates(
-        [measured[identity] for identity in stale_identities],
-        mncs=mncs,
-        cwd=repo,
-        environment=base_environment,
-        stats=stats,
-    )
     recall_rows: list[dict] = []
     recall_candidates: dict[str, dict] = {}
-    for identity, candidate in zip(stale_identities, selected_candidates, strict=True):
+    for identity in stale_identities:
+        candidate = measured[identity]["selection_admission"].get("recalled")
         if candidate is None:
             continue
         recall_rows.append(measurement(measured[identity], candidate, provider_available))

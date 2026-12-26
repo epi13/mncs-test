@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.history-selection",
+  "source": "../native/mncs/test/history_selection.mncs",
+  "module": "mncs.test.history_selection",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "f59304c3f8f4cdd3ef96fc9dfe621a4ef373786840756b6770f26253af3dd1d1",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}
