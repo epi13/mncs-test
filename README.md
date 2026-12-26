@@ -2,7 +2,7 @@
 
 ## Structured commands
 
-The provider, selection, digest and both coherence executables are
+The provider, selection, digest, adjudication and both coherence executables are
 `mncs.structured-entry/1` data files. Each selects one MNCS application,
 its positional artifact paths, structured grants and step budget. Set
 `MNCS` to the rebuilt Language compiler for direct execution on GNU env.
@@ -25,8 +25,21 @@ Git common-directory cache for older compilers.
 
 Run the Project entry commands from the repository root. Seventeen suites
 exercise 113 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Four MNCS applications
-check status, launcher failures, compatibility and structured commands.
+skip. Each suite retains its own native result in `.mncs/`. Six MNCS applications
+check status, launcher failures, compatibility, structured commands,
+the Gen 10 runner and suite batch. The runner check requires the installed Gen 10 compiler,
+the pinned discovery scanner and the release VM. It exercises the real
+launcher with the Language fallback and bootstrap probe disabled. It checks
+build and execution identities, paging, folds, refusal paths and VM step
+limits using typed projections from captured output. The transport under
+test still uses the Python compiler bridge.
+
+The generation batch reads `tests/generation.json`. It checks each plan,
+case and fold against the installed stage-three compiler digest and the
+VM artifact identity. It also checks the expected pass and skip counts
+for every group. After qualifying a new compiler, update the pinned digest
+from the verified stage-three executable and rerun the batch.
+
 The project manifest also retains the Python integration checks for
 launchers, the compatibility API and cross-process evidence.
 
@@ -204,6 +217,14 @@ Native testing, verification, and conformance framework for MNCS and the broader
 
 ```bash
 ../mncs-language/target/release/mncs run-app native-applications/test-structured-entries.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 1048576 -- ../mncs-language/target/release/mncs
+```
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-generation-runner.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000
+```
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-generation-batch.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000
 ```
 
 Declared capabilities (declarations do not establish execution health):

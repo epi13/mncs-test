@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.generation-runner",
+  "source": "../tests/generation_runner.mncs",
+  "module": "tests.generation_runner",
+  "entry_function": "run",
+  "profile": "0.19",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "runner",
+    "receipts"
+  ],
+  "interface_identity": "61f59752f4061edfb8fd1551dbe69340bd6b46ceed063da15b6194d496212b18"
+}

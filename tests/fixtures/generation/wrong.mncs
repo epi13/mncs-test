@@ -1,0 +1,4 @@
+mncs 0.18;
+module examples.late;
+use mncs.test.assertions;
+test wrong() -> (r: u64) { return 1; }

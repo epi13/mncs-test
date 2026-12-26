@@ -1,0 +1,260 @@
+mncs 0.19;
+module tests.generation_runner;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+
+// These projections deliberately read independent build and execution fields.
+record Build { compiler_sha256: [byte; up_to 64], artifact_id: [byte; up_to 128] }
+record Receipt { artifact_id: [byte; up_to 128] }
+record Execution { record: Receipt }
+record Product { build: Build, execution: Execution }
+record Plan { offset: u64, build: Build, execution: Execution }
+record Declaration { name: [byte; up_to 128] }
+record Case { declaration: Declaration, build: Build, execution: Execution }
+record Report {
+    plans: [Plan; up_to 4], cases: [Case; up_to 64], folds: [Product; up_to 4],
+    build: Build, execution: Execution
+}
+
+fn bound(build: Build, execution: Execution) -> (result: bool) {
+    return build.artifact_id.len > 0 && seq.equals_byte_view(build.artifact_id, execution.record.artifact_id);
+}
+
+fn all_bound(report: Report) -> (result: bool) {
+    iterate i over report.plans carrying plans_ok: bool = true {
+        next plans_ok = plans_ok && bound(report.plans[i].build, report.plans[i].execution);
+    }
+    iterate j over report.cases carrying cases_ok: bool = true {
+        next cases_ok = cases_ok && bound(report.cases[j].build, report.cases[j].execution);
+    }
+    iterate k over report.folds carrying folds_ok: bool = true {
+        next folds_ok = folds_ok && bound(report.folds[k].build, report.folds[k].execution);
+    }
+    return plans_ok && cases_ok && folds_ok && bound(report.build, report.execution);
+}
+
+fn request(context: ApplicationContext, args: [[byte; up_to 1024]; up_to 256]) -> (result: ProcessRequest) {
+    let disabled: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83], value: [47,97,98,115,101,110,116] };
+    let probe: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,67,79,77,80,73,76,69,82,95,80,82,79,66,69], value: [47,97,98,115,101,110,116] };
+    let generation: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,67,79,77,80,73,76,69,82,95,71,69,78,69,82,65,84,73,79,78], value: [49,48] };
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: [98,105,110,47,109,110,99,115,45,116,101,115,116], argv: args, argv_count: args.len,
+        current_dir: context.current_dir, environment: [disabled, probe, generation], environment_count: 3,
+        resources: resources, stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4194304, stderr_limit: 4194304, deadline_ms: 240000
+    };
+}
+
+fn exited(obs: ProcessCapture, code: i64) -> (result: bool) {
+    return obs.has_exit_code && obs.exit_code == code && !obs.timed_out && !obs.stdout_truncated && !obs.stderr_truncated;
+}
+
+record Binding {
+    callable_identity: [byte; up_to 1024], declaration_identity: [byte; up_to 1024],
+    signature_identity: [byte; up_to 1024], test_case_identity: [byte; up_to 1024],
+    function: [byte; up_to 1024]
+}
+record Limit { dimension: [byte; up_to 128], limit: u64 }
+record Usage { steps: u64 }
+record Outcome { dimension: [byte; up_to 128], kind: [byte; up_to 128] }
+record Diagnostic {
+    schema_version: [byte; up_to 128], artifact_identity: [byte; up_to 128],
+    requested_step_budget: u64, usage: Usage, outcome: Outcome,
+    resource_limits: [Limit; up_to 16], test_binding: Binding
+}
+record Metrics { usage: Usage, resource_limits: [Limit; up_to 16] }
+
+fn has_steps(limits: [Limit; up_to 16], expected: u64) -> (result: bool) {
+    let steps: [byte; up_to 128] = [115,116,101,112,115];
+    iterate i over limits carrying found: bool = false {
+        next found = found || (limits[i].limit == expected && seq.equals_byte_view(limits[i].dimension, steps));
+    }
+    return found;
+}
+
+fn same_binding(a: Binding, b: Binding) -> (result: bool) {
+    return seq.equals_byte_view(a.callable_identity, b.callable_identity)
+        && seq.equals_byte_view(a.declaration_identity, b.declaration_identity)
+        && seq.equals_byte_view(a.test_case_identity, b.test_case_identity)
+        && seq.equals_byte_view(a.signature_identity, b.signature_identity)
+        && seq.equals_byte_view(a.function, b.function);
+}
+
+fn at(data: [byte; up_to 4096], offset: u64, term: [byte; up_to 64]) -> (result: bool) {
+    if offset + term.len > data.len || data[offset] != term[0] { return false; }
+    iterate j over term carrying same: bool = true {
+        next same = same && data[offset + j] == term[j];
+    }
+    return same;
+}
+
+fn contains(data: [byte; up_to 4096], term: [byte; up_to 64]) -> (result: bool) {
+    iterate i over data carrying found: bool = false {
+        next found = found || at(data, i, term);
+    }
+    return found;
+}
+
+fn rejected(obs: ProcessCapture) -> (result: bool) {
+    if !exited(obs, 2) || obs.stdout.len != 0 || obs.stderr.len != 1 { return false; }
+    return contains(obs.stderr[0], [115,116,101,112,32,98,117,100,103,101,116,32,109,117,115,116,32,98,101]);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability runner
+    capability receipts
+    effect process_run authorized_by runner
+    effect structured_read authorized_by receipts
+{
+    // The VM serializes sorted name/value pairs. Check the name before
+    // using the value so a future summary layout cannot silently pass.
+    let name_path: [byte; up_to 1024] = [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,48];
+    let code_path: [byte; up_to 1024] = [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,49,47,73,110,116,101,103,101,114,47,118,97,108,117,101];
+    let verb: [byte; up_to 1024] = [103,101,110,57];
+    let cross: ProcessCapture = process_run(request(context, [verb, [116,101,115,116,115,47,115,101,108,102,95,115,117,105,116,101,46,109,110,99,115], [116,101,115,116,115,47,112,114,111,118,105,100,101,114,95,99,114,111,115,115,95,109,111,100,117,108,101,46,109,110,99,115]]));
+    if !exited(cross, 0) { return app.failure([99,114,111,115,115,32,101,120,101,99,117,116,105,111,110], 1); }
+    let report: Report = structured_decode(cross.stdout, []);
+    let cross_key: [byte; up_to 128] = structured_decode(cross.stdout, name_path);
+    if !seq.equals_byte_view(cross_key, [118,101,114,100,105,99,116,95,99,111,100,101]) { return app.failure([115,117,109,109,97,114,121,32,108,97,121,111,117,116], 1); }
+    let code: u64 = structured_decode(cross.stdout, code_path);
+    if report.cases.len != 8 { return app.failure([99,97,115,101,32,99,111,117,110,116], 1); }
+    if !all_bound(report) || code != 0 || !seq.equals_byte_view(report.cases[7].declaration.name, [115,101,112,97,114,97,116,101,95,109,111,100,117,108,101,95,105,100,101,110,116,105,116,121]) {
+        return app.failure([99,114,111,115,115,32,114,101,99,101,105,112,116,115], 1);
+    }
+
+    // Page zero contains only helpers. All 17 names on page one must survive.
+    let late: ProcessCapture = process_run(request(context, [verb, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,103,101,110,101,114,97,116,105,111,110,47,108,97,116,101,46,109,110,99,115]]));
+    if !exited(late, 0) { return app.failure([108,97,116,101,32,101,120,101,99,117,116,105,111,110], 1); }
+    let pages: Report = structured_decode(late.stdout, []);
+    let late_key: [byte; up_to 128] = structured_decode(late.stdout, name_path);
+    if !seq.equals_byte_view(late_key, [118,101,114,100,105,99,116,95,99,111,100,101]) { return app.failure([115,117,109,109,97,114,121,32,108,97,121,111,117,116], 1); }
+    let late_code: u64 = structured_decode(late.stdout, code_path);
+    if pages.plans.len != 2 { return app.failure([112,108,97,110,32,99,111,117,110,116], 1); }
+    if !all_bound(pages) || late_code != 0 || pages.plans[0].offset != 0
+        || pages.plans[1].offset != 256 || pages.cases.len != 17 || pages.folds.len != 1 {
+        return app.failure([108,97,116,101,32,114,101,99,101,105,112,116,115], 1);
+    }
+    let names: [[byte; up_to 128]; up_to 17] = [[108,97,116,101,95,48], [108,97,116,101,95,49], [108,97,116,101,95,50], [108,97,116,101,95,51], [108,97,116,101,95,52], [108,97,116,101,95,53], [108,97,116,101,95,54], [108,97,116,101,95,55], [108,97,116,101,95,56], [108,97,116,101,95,57], [108,97,116,101,95,49,48], [108,97,116,101,95,49,49], [108,97,116,101,95,49,50], [108,97,116,101,95,49,51], [108,97,116,101,95,49,52], [108,97,116,101,95,49,53], [108,97,116,101,95,49,54]];
+    iterate n over names carrying ordered: bool = true {
+        next ordered = ordered && seq.equals_byte_view(names[n], pages.cases[n].declaration.name);
+    }
+    if !ordered { return app.failure([100,105,115,99,111,118,101,114,121,32,111,114,100,101,114], 1); }
+
+    let failed: ProcessCapture = process_run(request(context, [verb, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,103,101,110,101,114,97,116,105,111,110,47,102,97,105,108,117,114,101,46,109,110,99,115]]));
+    if !exited(failed, 1) { return app.failure([97,115,115,101,114,116,105,111,110,32,101,120,105,116], 1); }
+    let failure: Report = structured_decode(failed.stdout, []);
+    let failed_key: [byte; up_to 128] = structured_decode(failed.stdout, name_path);
+    if !seq.equals_byte_view(failed_key, [118,101,114,100,105,99,116,95,99,111,100,101]) { return app.failure([115,117,109,109,97,114,121,32,108,97,121,111,117,116], 1); }
+    let fail_code: u64 = structured_decode(failed.stdout, code_path);
+    if !all_bound(failure) || fail_code != 1 { return app.failure([97,115,115,101,114,116,105,111,110,32,114,101,99,101,105,112,116], 1); }
+    let empty: ProcessCapture = process_run(request(context, [verb, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,103,101,110,101,114,97,116,105,111,110,47,101,109,112,116,121,46,109,110,99,115]]));
+    let wrong: ProcessCapture = process_run(request(context, [verb, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,103,101,110,101,114,97,116,105,111,110,47,119,114,111,110,103,46,109,110,99,115]]));
+    if !exited(empty, 3) || empty.stdout.len != 0 || !exited(wrong, 3) || wrong.stdout.len != 0 {
+        return app.failure([105,110,118,97,108,105,100,32,100,105,115,99,111,118,101,114,121], 1);
+    }
+
+    let flag: [byte; up_to 1024] = [45,45,115,116,101,112,45,98,117,100,103,101,116];
+    let source: [byte; up_to 1024] = [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,103,101,110,101,114,97,116,105,111,110,47,98,111,117,110,100,101,100,46,109,110,99,115];
+    let exhausted: ProcessCapture = process_run(request(context, [verb, source]));
+    if !exited(exhausted, 3) || exhausted.stdout.len != 0 || exhausted.stderr.len != 1 { return app.failure([100,105,97,103,110,111,115,116,105,99,32,115,116,114,101,97,109], 1); }
+    if contains(exhausted.stderr[0], [34,118,101,114,100,105,99,116,34]) { return app.failure([98,117,100,103,101,116,32,101,120,105,116], 1); }
+    let diag: Diagnostic = structured_decode(exhausted.stderr, []);
+    let old_module: [byte; up_to 1024] = structured_decode(exhausted.stderr, [47,116,101,115,116,95,98,105,110,100,105,110,103,47,109,111,100,117,108,101]);
+    if !seq.equals_byte_view(diag.schema_version, [109,110,99,115,46,116,101,115,116,45,103,101,110,57,46,101,120,101,99,117,116,105,111,110,45,100,105,97,103,110,111,115,116,105,99,47,49])
+        || !seq.equals_byte_view(diag.outcome.kind, [98,117,100,103,101,116,95,101,120,104,97,117,115,116,101,100])
+        || !seq.equals_byte_view(diag.outcome.dimension, [115,116,101,112,115])
+        || diag.requested_step_budget != 200000 || diag.usage.steps != 200001
+        || !has_steps(diag.resource_limits, 200000) { return app.failure([98,117,100,103,101,116,32,100,105,97,103,110,111,115,116,105,99], 1); }
+    let retry: ProcessCapture = process_run(request(context, [verb, source, flag, [49,48,48,48,48,48,48]]));
+    if !exited(retry, 0) { return app.failure([98,117,100,103,101,116,32,114,101,116,114,121], 1); }
+    let completed: Report = structured_decode(retry.stdout, []);
+    let retry_key: [byte; up_to 128] = structured_decode(retry.stdout, name_path);
+    if !seq.equals_byte_view(retry_key, [118,101,114,100,105,99,116,95,99,111,100,101]) { return app.failure([115,117,109,109,97,114,121,32,108,97,121,111,117,116], 1); }
+    let retry_code: u64 = structured_decode(retry.stdout, code_path);
+    let binding: Binding = structured_decode(retry.stdout, [47,99,97,115,101,115,47,48,47,98,117,105,108,100,47,116,101,115,116,95,98,105,110,100,105,110,103]);
+    let new_module: [byte; up_to 1024] = structured_decode(retry.stdout, [47,99,97,115,101,115,47,48,47,98,117,105,108,100,47,116,101,115,116,95,98,105,110,100,105,110,103,47,109,111,100,117,108,101]);
+    let metrics: Metrics = structured_decode(retry.stdout, [47,99,97,115,101,115,47,48,47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100]);
+    if completed.cases.len != 1 { return app.failure([114,101,116,114,121,32,99,111,117,110,116], 1); }
+    if !all_bound(completed) || retry_code != 0
+        || !seq.equals_byte_view(completed.cases[0].build.artifact_id, diag.artifact_identity)
+        || !same_binding(binding, diag.test_binding) || !seq.equals_byte_view(old_module, new_module)
+        || metrics.usage.steps <= 200000 || !has_steps(metrics.resource_limits, 1000000) {
+        return app.failure([114,101,116,114,121,32,114,101,99,101,105,112,116], 1);
+    }
+    let invalid0: ProcessCapture = process_run(request(context, [verb, flag, [48]]));
+    if !rejected(invalid0) { return app.failure([105,110,118,97,108,105,100,32,98,117,100,103,101,116,32,48], 1); }
+    let invalid1: ProcessCapture = process_run(request(context, [verb, flag, [45,49]]));
+    if !rejected(invalid1) { return app.failure([105,110,118,97,108,105,100,32,98,117,100,103,101,116,32,45,49], 1); }
+    let invalid2: ProcessCapture = process_run(request(context, [verb, flag, [49,48,48,48,48,48,49]]));
+    if !rejected(invalid2) { return app.failure([105,110,118,97,108,105,100,32,98,117,100,103,101,116,32,49,48,48,48,48,48,49], 1); }
+    let invalid3: ProcessCapture = process_run(request(context, [verb, flag, [117,110,98,111,117,110,100,101,100]]));
+    if !rejected(invalid3) { return app.failure([105,110,118,97,108,105,100,32,98,117,100,103,101,116,32,117,110,98,111,117,110,100,101,100], 1); }
+    return app.success([114,117,110,110,101,114,32,112,97,115,115,101,100]);
+}
+
+// Exercise the checked-in Gen 10 suite groups, including intermediate
+// folds. Bind every compiler invocation, even when the VM result passed.
+record Group {
+    args: [[byte; up_to 1024]; up_to 256],
+    plans: u64, passed: u64, skipped: u64
+}
+record Batch {
+    compiler_sha256: [byte; up_to 64],
+    jobs: [Group; up_to 32]
+}
+
+fn compiler_matches(report: Report, expected: [byte; up_to 64]) -> (result: bool) {
+    iterate i over report.plans carrying plans_ok: bool = true {
+        next plans_ok = plans_ok && seq.equals_byte_view(report.plans[i].build.compiler_sha256, expected);
+    }
+    iterate j over report.cases carrying cases_ok: bool = true {
+        next cases_ok = cases_ok && seq.equals_byte_view(report.cases[j].build.compiler_sha256, expected);
+    }
+    iterate k over report.folds carrying folds_ok: bool = true {
+        next folds_ok = folds_ok && seq.equals_byte_view(report.folds[k].build.compiler_sha256, expected);
+    }
+    return plans_ok && cases_ok && folds_ok && seq.equals_byte_view(report.build.compiler_sha256, expected);
+}
+
+fn valid_group(group: Group) -> (result: bool) {
+    if group.args.len < 2 || group.plans == 0 || group.passed + group.skipped == 0 { return false; }
+    return seq.equals_byte_view(group.args[0], [103,101,110,57]);
+}
+
+fn batch(context: ApplicationContext) -> (result: ApplicationExit)
+    capability runner
+    capability receipts
+    effect process_run authorized_by runner
+    effect structured_read authorized_by receipts
+{
+    let spec: Batch = structured_read([116,101,115,116,115,47,103,101,110,101,114,97,116,105,111,110,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,45,103,101,110,101,114,97,116,105,111,110,45,98,97,116,99,104,47,49]);
+    iterate i over spec.jobs carrying valid: bool = spec.jobs.len > 0 {
+        next valid = valid && valid_group(spec.jobs[i]);
+    }
+    if !valid || spec.compiler_sha256.len != 64 { return app.failure([105,110,118,97,108,105,100,32,103,101,110,101,114,97,116,105,111,110,32,98,97,116,99,104], 2); }
+    iterate j over spec.jobs carrying passed: bool = true {
+        let job: Group = spec.jobs[j];
+        let obs: ProcessCapture = process_run(request(context, job.args));
+        let report: Report = structured_decode(obs.stdout, []);
+        // Field 6 is passed in the VM's ordered summary.
+        let pass_key: [byte; up_to 128] = structured_decode(obs.stdout, [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,54,47,48]);
+        let pass_value: u64 = structured_decode(obs.stdout, [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,54,47,49,47,73,110,116,101,103,101,114,47,118,97,108,117,101]);
+        // Field 9 is skipped in the VM's ordered summary.
+        let skip_key: [byte; up_to 128] = structured_decode(obs.stdout, [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,57,47,48]);
+        let skip_value: u64 = structured_decode(obs.stdout, [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,57,47,49,47,73,110,116,101,103,101,114,47,118,97,108,117,101]);
+        // Field 14 is verdict_code in the VM's ordered summary.
+        let verdict_key: [byte; up_to 128] = structured_decode(obs.stdout, [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,48]);
+        let verdict_value: u64 = structured_decode(obs.stdout, [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,49,47,73,110,116,101,103,101,114,47,118,97,108,117,101]);
+        next passed = passed && exited(obs, 0) && all_bound(report) && compiler_matches(report, spec.compiler_sha256)
+            && report.plans.len == job.plans && report.cases.len == job.passed + job.skipped
+            && seq.equals_byte_view(pass_key, [112,97,115,115,101,100]) && pass_value == job.passed
+            && seq.equals_byte_view(skip_key, [115,107,105,112,112,101,100]) && skip_value == job.skipped
+            && seq.equals_byte_view(verdict_key, [118,101,114,100,105,99,116,95,99,111,100,101]) && verdict_value == 0;
+    }
+    if !passed { return app.failure([103,101,110,101,114,97,116,105,111,110,32,114,101,99,101,105,112,116,32,109,105,115,109,97,116,99,104], 1); }
+    return app.success([103,101,110,101,114,97,116,105,111,110,32,115,117,105,116,101,115,32,112,97,115,115,101,100]);
+}

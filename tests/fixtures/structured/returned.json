@@ -1,0 +1,14 @@
+{
+  "schema_version": "mncs.test-execution-adjudication-request/1",
+  "case_count": 1,
+  "cases": [
+    {
+      "execution_status": "returned",
+      "expected_status": "",
+      "suite": false,
+      "native_result_present": true,
+      "native_verdict": "PASS",
+      "native_failure_class": "none"
+    }
+  ]
+}

@@ -22,7 +22,9 @@
     "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-status.json --step-budget 8000000 --grant-read-page status_file=native-userland-status.json",
     "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-launcher.json --step-budget 8000000 --grant-read-page launcher_source=bin/mncs-test --grant-process launcher_process=bin/mncs-test",
     "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-compat.json --step-budget 8000000 --grant-read-page compat_source=bin/mncs-test-compat",
-    "../mncs-language/target/release/mncs run-app native-applications/test-structured-entries.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 1048576 -- ../mncs-language/target/release/mncs"
+    "../mncs-language/target/release/mncs run-app native-applications/test-structured-entries.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 1048576 -- ../mncs-language/target/release/mncs",
+    "../mncs-language/target/release/mncs run-app native-applications/test-generation-runner.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000",
+    "../mncs-language/target/release/mncs run-app native-applications/test-generation-batch.json --grant-process runner=bin/mncs-test --grant-structured receipts --step-budget 8000000"
   ],
   "milestones": [
     {

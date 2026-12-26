@@ -36,6 +36,34 @@ fn returned(value: ProcessCapture, expected: i64) -> (result: bool) {
         && !value.stderr_truncated && !value.stdout_truncated;
 }
 
+fn at(data: [byte; up_to 4096], offset: u64, term: [byte; up_to 64]) -> (result: bool) {
+    if offset + term.len > data.len { return false; }
+    iterate i over term carrying same: bool = true {
+        next same = same && data[offset + i] == term[i];
+    }
+    return same;
+}
+
+fn match_at(data: [byte; up_to 4096], index: u64, term: [byte; up_to 64]) -> (result: bool) {
+    if data[index] != term[0] { return false; }
+    return at(data, index, term);
+}
+
+fn contains(data: [byte; up_to 4096], term: [byte; up_to 64]) -> (result: bool) {
+    iterate i over data carrying found: bool = false {
+        next found = found || match_at(data, i, term);
+    }
+    return found;
+}
+
+record Decision { decision: [byte; up_to 64] }
+record Decisions { outcome_count: u64, outcomes: [Decision; up_to 256] }
+
+fn link_refused(obs: ProcessCapture) -> (result: bool) {
+    if !returned(obs, 3) || obs.stderr.len != 1 { return false; }
+    return contains(obs.stderr[0], [115,121,109,98,111,108,105,99,32,108,105,110,107]);
+}
+
 fn run(context: ApplicationContext) -> (result: ApplicationExit)
     capability compiler
     capability results
@@ -50,6 +78,24 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     let escape: ProcessCapture = process_run(invoke(context, entry, source, [46,46,47,111,117,116,115,105,100,101,46,106,115,111,110], []));
     let conflict: ProcessCapture = process_run(invoke(context, entry, source, [46,47,116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,101,108,101,99,116,105,111,110,46,106,115,111,110], []));
     if !returned(extra, 2) || !returned(escape, 2) || !returned(conflict, 2) { return app.failure([97,100,109,105,115,115,105,111,110], 1); }
+    // Reject both directions of a link before running the application.
+    let link: [byte; up_to 1024] = [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,108,105,110,107,46,106,115,111,110];
+    let linked_input: ProcessCapture = process_run(invoke(context, entry, link, dest, []));
+    let linked_output: ProcessCapture = process_run(invoke(context, entry, source, link, []));
+    if !link_refused(linked_input) || !link_refused(linked_output) { return app.failure([115,121,109,108,105,110,107], 1); }
+    let judge: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,97,100,106,117,100,105,99,97,116,101];
+    let answer: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,97,100,106,117,100,105,99,97,116,105,111,110,46,106,115,111,110];
+    let no_cases: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,101,109,112,116,121,46,106,115,111,110];
+    let good: ProcessCapture = process_run(invoke(context, judge, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,114,101,116,117,114,110,101,100,46,106,115,111,110], answer, []));
+    let empty: ProcessCapture = process_run(invoke(context, judge, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,101,109,112,116,121,46,106,115,111,110], no_cases, []));
+    let bad: ProcessCapture = process_run(invoke(context, judge, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,109,105,115,109,97,116,99,104,46,106,115,111,110], no_cases, []));
+    if !returned(good, 0) || !returned(empty, 0) || !returned(bad, 4) { return app.failure([97,100,106,117,100,105,99,97,116,105,111,110], 1); }
+    let result: Decisions = structured_read(answer, [109,110,99,115,46,116,101,115,116,45,101,120,101,99,117,116,105,111,110,45,97,100,106,117,100,105,99,97,116,105,111,110,47,49]);
+    let zero: Decisions = structured_read(no_cases, [109,110,99,115,46,116,101,115,116,45,101,120,101,99,117,116,105,111,110,45,97,100,106,117,100,105,99,97,116,105,111,110,47,49]);
+    if result.outcome_count != 1 || result.outcomes.len != 1 || zero.outcome_count != 0 || zero.outcomes.len != 0 {
+        return app.failure([97,100,106,117,100,105,99,97,116,105,111,110,32,99,111,117,110,116,115], 1);
+    }
+    if !seq.equals_byte_view(result.outcomes[0].decision, [115,117,99,99,101,115,115]) { return app.failure([100,101,99,105,115,105,111,110], 1); }
     let selected: ProcessCapture = process_run(invoke(context, entry, source, dest, []));
     if !returned(selected, 0) { return app.failure([115,101,108,101,99,116,105,111,110], 1); }
     let s: Selection = structured_read(dest, [109,110,99,115,46,116,101,115,116,45,111,98,108,105,103,97,116,105,111,110,45,115,101,108,101,99,116,105,111,110,47,49]);

@@ -1,0 +1,141 @@
+{
+  "schema_version": "mncs.test-generation-batch/1",
+  "compiler_sha256": "cd06f22fd54148a6d950b3985ecd7258d76d73d3988b17b37ba4d56a186a98e4",
+  "jobs": [
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "native/mncs/test/gen9_plan.mncs",
+        "tests/self_suite.mncs",
+        "tests/provider_cross_module.mncs",
+        "tests/runner_policy.mncs",
+        "tests/gen9_contracts.mncs"
+      ],
+      "plans": 4,
+      "passed": 37,
+      "skipped": 1
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "native/mncs/test/execution_adjudication_v1.mncs",
+        "--dependency",
+        "native/mncs/test/process_transport_adjudication_v1.mncs",
+        "--dependency",
+        "native/mncs/test/result_summary_v1.mncs",
+        "--dependency",
+        "native/mncs/test/compile_verdict_v1.mncs",
+        "tests/execution_contracts.mncs",
+        "tests/process_contracts.mncs",
+        "tests/summary_contracts.mncs",
+        "tests/compile_contracts.mncs"
+      ],
+      "plans": 4,
+      "passed": 27,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "../mncs-stdlib/library/std/process.mncs",
+        "--dependency",
+        "native/mncs/test/process_capture.mncs",
+        "tests/capture_contracts.mncs"
+      ],
+      "plans": 1,
+      "passed": 3,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "../mncs-stdlib/library/std/budget.mncs",
+        "--dependency",
+        "native/mncs/test/verification_selection_v1.mncs",
+        "--dependency",
+        "native/mncs/test/selection_pages.mncs",
+        "tests/selection_work.mncs",
+        "tests/selection_admission.mncs",
+        "tests/selection_pages.mncs"
+      ],
+      "plans": 3,
+      "passed": 20,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "../mncs-stdlib/library/core/sequences.mncs",
+        "--dependency",
+        "../mncs-stdlib/library/std/process.mncs",
+        "--dependency",
+        "native/mncs/test/process_capture.mncs",
+        "--dependency",
+        "native/mncs/test/batch.mncs",
+        "tests/batch_contracts.mncs"
+      ],
+      "plans": 1,
+      "passed": 3,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "../mncs-stdlib/library/core/sequences.mncs",
+        "--dependency",
+        "native/mncs/test/digest.mncs",
+        "tests/digest_contracts.mncs"
+      ],
+      "plans": 1,
+      "passed": 3,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "../MNCS-Commons/src/mncs_commons/mesh/mncs/commons/family/obligations.mncs",
+        "--dependency",
+        "native/mncs/test/verification_coherence.mncs",
+        "tests/coherence_contracts.mncs"
+      ],
+      "plans": 1,
+      "passed": 12,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "../mncs-stdlib/library/core/sequences.mncs",
+        "--dependency",
+        "native/mncs/test/provider_protocol/v1.mncs",
+        "--dependency",
+        "native/mncs/test/provider.mncs",
+        "tests/provider_receipts.mncs"
+      ],
+      "plans": 1,
+      "passed": 4,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "../MNCS-Commons/src/mncs_commons/mesh/mncs/commons/family/obligations.mncs",
+        "--dependency",
+        "native/mncs/test/obligation_selection.mncs",
+        "tests/selection_contracts.mncs"
+      ],
+      "plans": 1,
+      "passed": 3,
+      "skipped": 0
+    }
+  ]
+}

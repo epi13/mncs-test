@@ -1,0 +1,4 @@
+mncs 0.18;
+module examples.late;
+use mncs.test.assertions;
+test late_INDEX() -> (r: TestResult) { return from_assertion(equals_i64(1, 0, 7)); }

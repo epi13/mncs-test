@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-test",
-  "revision": 18,
+  "revision": 20,
   "manifest_location": "in-repository",
   "authority": {
     "note": "mncs-test owns testing semantics and native provider results; Python and shell remain narrow transport and differential adapters."
@@ -716,6 +716,48 @@
             "1048576",
             "--",
             "../mncs-language/target/release/mncs"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-generation-runner",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "run-app",
+            "native-applications/test-generation-runner.json",
+            "--grant-process",
+            "runner=bin/mncs-test",
+            "--grant-structured",
+            "receipts",
+            "--step-budget",
+            "8000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-generation-batch",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "run-app",
+            "native-applications/test-generation-batch.json",
+            "--grant-process",
+            "runner=bin/mncs-test",
+            "--grant-structured",
+            "receipts",
+            "--step-budget",
+            "8000000"
           ],
           "timeout_seconds": 600
         }

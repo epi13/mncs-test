@@ -22,7 +22,6 @@ from mncs_test_native import (  # noqa: E402
     EXECUTION_ADJUDICATION_REQUEST_SCHEMA,
     EXECUTION_ADJUDICATION_RESULT_SCHEMA,
     NativeTransportError,
-    main as native_application_main,
     run_execution_adjudication,
     run_native_app,
 )
@@ -88,30 +87,3 @@ def test_adapter_bounds_batches_before_invoking_the_toolchain(tmp_path: Path) ->
             cwd=tmp_path,
             environment=_environment(),
         )
-
-
-@pytest.mark.parametrize("field", ["request", "result"])
-def test_native_application_cli_rejects_symbolic_link_paths(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    field: str,
-) -> None:
-    outside = tmp_path.parent / f"{field}-outside.json"
-    outside.write_text("{}\n", encoding="utf-8")
-    link = tmp_path / f"{field}.json"
-    link.symlink_to(outside)
-    request = tmp_path / "safe-request.json"
-    request.write_text("{}\n", encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-
-    result = native_application_main([
-        "--descriptor", "obligation-selection.json",
-        "--request", link.name if field == "request" else request.name,
-        "--result", link.name if field == "result" else "safe-result.json",
-        "--request-schema", "mncs.test-obligation-selection-request/1",
-        "--result-schema", "mncs.test-obligation-selection/1",
-    ])
-
-    assert result == 3
-    assert "symbolic link" in capsys.readouterr().err
