@@ -399,18 +399,9 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(output.getvalue().encode("utf-8"), mncs_test.json_bytes(replay))
             self.assertEqual(
                 [call.args[0] for call in native_app.call_args_list],
-                [
-                    "test-public-json.json",
-                    "test-replay-view.json",
-                    "test-public-json.json",
-                    "test-public-json.json",
-                ],
+                ["test-replay-json.json"],
             )
-            self.assertEqual(
-                [result.get("supported") for _, result in native_results],
-                [True, True, True, True],
-            )
-            self.assertTrue(native_results[1][1]["result_schema_valid"])
+            self.assertTrue(native_results[0][1]["supported"])
             self.assertEqual(source_tree_parses, [])
             self.assertFalse(marker.exists())
 
@@ -471,13 +462,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(exit_code, mncs_test.EXIT_INVALID_INVOCATION)
             self.assertEqual(output.getvalue(), "")
             self.assertIn("result is not mncs.test-result/1", errors.getvalue())
-            self.assertEqual(
-                native_apps,
-                [
-                    "test-public-json.json",
-                    "test-replay-view.json",
-                ],
-            )
+            self.assertEqual(native_apps, ["test-replay-json.json"])
 
     def test_replay_json_keeps_offline_formatter_when_compiler_is_unavailable(self):
         with tempfile.TemporaryDirectory(prefix="mncs-test-replay-offline-") as directory:
@@ -900,25 +885,24 @@ class RunnerTests(unittest.TestCase):
             native_applications: list[str] = []
             family_manifest_results: list[dict] = []
             native_json_requests: list[dict] = []
-            native_key_order_requests: list[dict] = []
+            selection_requests: list[dict] = []
             check_artifact_results: list[dict] = []
             family_metadata_results: list[dict] = []
             native_public_check_documents: list[bytes | None] = []
             native_check_document_support: list[bool] = []
-            native_formatter_requests: list[dict] = []
+            response_requests: list[dict] = []
             auxiliary_result_names: list[tuple[str, ...]] = []
             original_run_native_app = mncs_test.run_native_app
-            public_json_apps = {"test-public-json.json"}
 
             def observe_native_app(name, native_request, **kwargs):
                 response = original_run_native_app(name, native_request, **kwargs)
                 native_applications.append(name)
                 if name == "test-family-manifest.json":
                     family_manifest_results.append(response)
-                if name == "test-public-json.json" and native_request["operation"] == "order":
-                    native_key_order_requests.append(native_request)
-                if name == "test-public-json.json" and native_request["operation"] == "format":
-                    native_formatter_requests.append(native_request)
+                if name == "test-check-selection.json":
+                    selection_requests.append(native_request)
+                if name == "test-family-response.json":
+                    response_requests.append(native_request)
                 if name == "test-check-documents.json":
                     # Exercise native policy success when the optional public
                     # CheckResult document cannot be retained by the app.
@@ -1053,22 +1037,11 @@ class RunnerTests(unittest.TestCase):
             expected_test_result_document[selection_start:selection_end],
             "the serializer should receive the exact native source span",
         )
-        key_order_sources = [
-            request["document"].encode()
-            for request in native_key_order_requests
-        ]
-        self.assertTrue(
-            any(raw_selection_inputs[0] in source for source in key_order_sources),
-            "MNCS key ordering should receive the raw-selection CheckResult document",
-        )
-        formatter_sources = [
-            request["document"].encode()
-            for request in native_formatter_requests
-        ]
-        self.assertTrue(
-            any(raw_selection_inputs[0] in source for source in formatter_sources),
-            "MNCS public formatting should receive the retained selection bytes",
-        )
+        self.assertEqual([row["selection"].encode() for row in selection_requests], raw_selection_inputs)
+        self.assertEqual(len(response_requests), 1)
+        self.assertEqual(response_requests[0]["result_document"].encode(), expected_test_result_document)
+        self.assertEqual(response_requests[0]["check_result_document"].encode(),
+                         serialized_check_result_payloads[0][0])
         self.assertEqual(
             [request["document"].encode() for request in native_json_requests],
             [expected_test_result_document],
@@ -1091,12 +1064,8 @@ class RunnerTests(unittest.TestCase):
             response["execution"]["result_sha256"],
             hashlib.sha256(expected_test_result_document).hexdigest(),
         )
-        self.assertGreaterEqual(
-            sum(name in public_json_apps for name in native_applications),
-            2,
-            native_applications,
-        )
-        self.assertIn("test-public-json.json", native_applications)
+        self.assertIn("test-check-selection.json", native_applications)
+        self.assertIn("test-family-response.json", native_applications)
         self.assertEqual(
             len(raw_selection_inputs),
             1,

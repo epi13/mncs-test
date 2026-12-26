@@ -285,9 +285,8 @@ fn bound_token(
             key_counts: replace(state.key_counts, index, count)
         };
     }
-    if kind == 2 && after.string_length > 1024 {
-        return JsonTokenStateV1 { ..state, valid: false };
-    }
+    // Values stream across windows. Only keys require bounded storage.
+    // The document and output writers both enforce the 64 KiB limit.
     if kind >= 2 && kind <= 8 {
         return count_value_token(state, before, after);
     }

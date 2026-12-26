@@ -302,18 +302,26 @@ def _public_json(
     if not document or len(document) > PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
         return None
     try:
+        text = document.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return _render_public("public-json", {"operation": operation, "document": text},
+                          mncs=mncs, cwd=cwd, environment=environment)
+
+
+def _render_public(name: str, fields: dict, *, mncs: str, cwd: Path,
+                   environment: dict[str, str]) -> tuple[bytes, str] | None:
+    schema = f"mncs.test.{name}/1"
+    try:
         result = run_native_app(
-            "test-public-json.json",
-            {"schema_version": "mncs.test.public-json/1",
-             "operation": operation, "document": document.decode("utf-8")},
-            request_schema="mncs.test.public-json/1",
-            result_schema="mncs.test.public-json-output/1",
+            f"test-{name}.json", {"schema_version": schema, **fields},
+            request_schema=schema, result_schema="mncs.test.public-json-output/1",
             mncs=mncs, cwd=cwd, environment=environment, step_budget=128_000_000,
         )
     except (NativeBudgetExhaustedError, NativeInputBoundError, UnicodeDecodeError):
         return None
     except NativeTransportError as error:
-        raise AdapterError(f"native Test public JSON {operation} failed: {error}") from error
+        raise AdapterError(f"native Test public JSON {name} failed: {error}") from error
     if result.get("supported") is False:
         return None
     pages = result.get("pages")
@@ -335,13 +343,6 @@ def _public_json(
     if len(payload) != length or hashlib.sha256(payload).hexdigest() != digest:
         raise AdapterError("MNCS public JSON returned an inconsistent document")
     return bytes(payload), digest
-
-
-def _native_public_result_key_order(
-    document: bytes, *, mncs: str, cwd: Path, environment: dict[str, str],
-) -> bytes | None:
-    value = _public_json(document, "order", mncs=mncs, cwd=cwd, environment=environment)
-    return value[0] if value is not None else None
 
 
 def _native_public_result_ascii_escape(
@@ -370,49 +371,13 @@ def _native_public_result_document_payload(
     return _public_json(source, "format", mncs=mncs, cwd=cwd, environment=environment)
 
 
-def _native_replay_json_payload(
-    source: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> tuple[bytes, str] | None:
-    """Wrap a canonical result document using bounded native JSON processing."""
-    ordered = _native_public_result_key_order(
-        source,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if ordered is None:
+def _native_replay_json_payload(source: bytes, **transport) -> tuple[bytes, str] | None:
+    if not source or len(source) > PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
         return None
-    view = _native_replay_schema_result(
-        ordered,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if view is None or not view["result_schema_valid"]:
+    try:
+        return _render_public("replay-json", {"document": source.decode()}, **transport)
+    except UnicodeDecodeError:
         return None
-    canonical = _native_public_result_document_payload(
-        ordered,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if canonical is None or canonical[0] != source:
-        return None
-    replay_document = (
-        b'{"execute":false,"result":'
-        + ordered
-        + b',"schema_version":"mncs.test-replay/1"}'
-    )
-    return _native_public_result_document_payload(
-        replay_document,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
 
 
 def _native_replay_schema_result(
@@ -5837,61 +5802,25 @@ def _native_family_check_response_payload(
     cwd: Path,
     environment: dict[str, str],
 ) -> tuple[bytes, str] | None:
-    """Join bounded public JSON fragments and let MNCS emit the response.
-
-    TestResult and CheckResult are already independently serialized documents.
-    Carrying them as raw JSON fragments avoids rebuilding their nested Python
-    trees just to serialize the family-check envelope a second time.
-    """
-    result_fragment = result_document.rstrip()
-    check_fragment = check_result_document.rstrip()
-    if (
-        not result_fragment.startswith(b"{")
-        or not result_fragment.endswith(b"}")
-        or not check_fragment.startswith(b"{")
-        or not check_fragment.endswith(b"}")
-    ):
+    """Pass both rendered documents intact to the family response writer."""
+    if len(result_document) + len(check_result_document) > PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
         return None
-
-    def atom(value: Any) -> bytes:
-        return compact_json(value).encode("utf-8")
-
-    def object_source(fields: list[tuple[str, bytes]]) -> bytes:
-        return b"{" + b",".join(atom(key) + b":" + value for key, value in fields) + b"}"
-
-    execution = object_source([
-        ("check_definition_identity", atom(check_definition_identity)),
-        ("check_result_sha256", atom(check_result_sha256)),
-        ("inventory_identity", atom(inventory_identity)),
-        ("result_sha256", atom(result_sha256)),
-        ("run_identity", atom(run_identity)),
-        ("runner_version", atom(runner_version)),
-        ("test_case_identities", atom(test_case_identities)),
-    ])
-    family_binding = object_source([
-        ("edge_fingerprint", atom(request["edge_fingerprint"])),
-        ("family_graph_identity", atom(request["family_graph_identity"])),
-        ("source_change_sha256", atom(request["source_change_sha256"])),
-        ("verification_plan_id", atom(request["verification_plan_id"])),
-    ])
-    source = object_source([
-        ("check_identity", atom(request["check_identity"])),
-        ("check_result", check_fragment),
-        ("contract_identity", atom(request["contract_identity"])),
-        ("contract_revision", atom(request["contract_revision"])),
-        ("execution", execution),
-        ("family_binding", family_binding),
-        ("runner", atom("mncs-test")),
-        ("schema_version", atom(FAMILY_CHECK_RESPONSE_SCHEMA)),
-        ("test_result", result_fragment),
-        ("verdict", atom(verdict)),
-    ])
-    return _native_public_result_document_payload(
-        source,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
+    try:
+        return _render_public("family-response", {
+            "request": request,
+            "result_document": result_document.decode(),
+            "check_result_document": check_result_document.decode(),
+            "verdict": verdict,
+            "run_identity": run_identity,
+            "test_case_identities": test_case_identities,
+            "inventory_identity": inventory_identity,
+            "runner_version": runner_version,
+            "result_sha256": result_sha256,
+            "check_result_sha256": check_result_sha256,
+            "check_definition_identity": check_definition_identity,
+        }, mncs=mncs, cwd=cwd, environment=environment)
+    except UnicodeDecodeError:
+        return None
 
 
 def _native_family_check_manifest_projection(
@@ -6376,32 +6305,14 @@ def _public_result_json_payload_with_raw_fragments(
 ) -> tuple[bytes, str]:
     """Serialize native returned values as source fragments without host trees."""
     source = _compact_json_with_raw_fragments(value, fragments)
-    ordered = _native_public_result_key_order(
-        source,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-    if ordered is None:
-        # Keep the established canonical JSON contract when native ordering
-        # declines; this is the bounded compatibility edge for raw fragments.
-        try:
-            materialized = json.loads(source.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise AdapterError(f"native public-result JSON fragments are invalid: {error}") from error
-        payload = json_bytes(materialized)
-        return payload, sha256_bytes(payload)
-    native = _native_public_result_document_payload(
-        ordered,
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
+    native = _public_json(
+        source, "canonical", mncs=mncs, cwd=cwd, environment=environment,
     )
     if native is not None:
         return native
     # Only native declines enter the compatibility materialization path.
     try:
-        materialized = json.loads(ordered.decode("utf-8"))
+        materialized = json.loads(source.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise AdapterError(f"native public-result JSON fragments are invalid: {error}") from error
     payload = json_bytes(materialized)
@@ -6424,32 +6335,24 @@ def _public_result_json_payload_with_raw_selection(
     ):
         raise AdapterError("native family selection span is not an object or null")
 
-    if (
-        native_document is not None
-        and mncs is not None
-        and cwd is not None
-        and environment is not None
-    ):
-        document = native_document.rstrip()
-        if document.startswith(b"{") and document.endswith(b"}"):
-            body = document[:-1]
-            separator = bytes([44]) if body != b"{" else bytes()
-            source = body + separator + b'"selection":' + selection_json + b"}"
-            ordered = _native_public_result_key_order(
-                source,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-            )
-            if ordered is not None:
-                native = _native_public_result_document_payload(
-                    ordered,
-                    mncs=mncs,
-                    cwd=cwd,
-                    environment=environment,
-                )
-                if native is not None:
-                    return native
+    if mncs is not None and cwd is not None and environment is not None:
+        document = native_document
+        if document is None and isinstance(value, dict):
+            fields = dict(value)
+            fields.pop("selection", None)
+            try:
+                document = compact_json(fields, sort_keys=False).encode()
+            except (RecursionError, TypeError, ValueError, UnicodeEncodeError):
+                pass
+        if document and len(document) + len(selection_json) <= PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES:
+            try:
+                native = _render_public("check-selection", {
+                    "document": document.decode(), "selection": selection_json.decode(),
+                }, mncs=mncs, cwd=cwd, environment=environment)
+            except UnicodeDecodeError as error:
+                raise AdapterError("invalid UTF-8 in CheckResult or selection") from error
+            if native is not None:
+                return native
 
     if value is None:
         if native_document is None:
@@ -6462,48 +6365,13 @@ def _public_result_json_payload_with_raw_selection(
         raise AdapterError("CheckResult with a raw selection span must be an object")
 
     fields = dict(value)
-    fields.pop("selection", None)
-    try:
-        members = [
-            compact_json(key).encode("utf-8")
-            + b":"
-            + compact_json(field, sort_keys=False).encode("utf-8")
-            for key, field in fields.items()
-        ]
-        members.append(b'"selection":' + selection_json)
-    except (RecursionError, TypeError, ValueError, UnicodeEncodeError):
-        members = []
-    if members or not fields:
-        source = b"{" + b",".join(members) + b"}"
-        if (
-            native_document is None
-            and mncs is not None
-            and cwd is not None
-            and environment is not None
-        ):
-            ordered = _native_public_result_key_order(
-                source,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-            )
-            if ordered is not None:
-                native = _native_public_result_document_payload(
-                    ordered,
-                    mncs=mncs,
-                    cwd=cwd,
-                    environment=environment,
-                )
-                if native is not None:
-                    return native
-
     # Compatibility serialization is the only path that needs to materialize
     # the opaque value. Native-supported documents never build this tree.
     try:
         selection = json.loads(selection_json)
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
         raise AdapterError("native family selection span is invalid JSON") from error
-    if not isinstance(selection, dict):
+    if selection is not None and not isinstance(selection, dict):
         raise AdapterError("native family selection span is not an object")
     fields["selection"] = selection
     payload = json_bytes(fields)

@@ -140,7 +140,28 @@ large requests and merges results when request rows span multiple groups.
 
 ## Public JSON
 
-With Language a98684b or newer, run either structured command directly.
+Gen 10 can render these public documents directly. Set `MNCS` to the
+compiler executable and run from the repository root.
+
+```bash
+bin/mncs-test-family-response tests/fixtures/public-envelope/unicode.json .mncs/family.json
+bin/mncs-test-check-selection tests/fixtures/public-envelope/future.json .mncs/selected.json
+bin/mncs-test-replay-json tests/fixtures/public-envelope/replay.json .mncs/replayed.json
+```
+
+The requests use `mncs.test.family-response/1`, `mncs.test.check-selection/1`
+and `mncs.test.replay-json/1` respectively. Supply the rendered TestResult
+and CheckResult separately for a successful family response. For selection,
+supply a CheckResult without a selection field and a JSON object or null
+encoded as text. Replay takes a canonical stored TestResult and produces a
+display envelope with `execute` set to false. It cannot start a process.
+
+Each command returns `mncs.test.public-json-output/1`. Check `supported`
+before joining the UTF-8 pages in order and checking the byte length and
+SHA-256. The native integration suite checks the complete output against
+the fixture index, including invalid requests that must return no pages.
+
+The lower-level formatter and digest commands also accept structured inputs.
 
 ```bash
 bin/mncs-test-public-document INPUT.json RESULT.json

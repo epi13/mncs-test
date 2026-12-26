@@ -234,58 +234,32 @@ def test_native_run_check_result_payload_skips_python_result_tree(
     assert original_loads(payload[0])["selection"] == result["selection"]
 
 
-def test_raw_native_public_document_fallback_materializes_only_after_native_rejection(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("retained", [True, False])
+@pytest.mark.parametrize("span", [b'{"future":{"z":1,"a":2}}', b'null'])
+def test_selection_transport_materializes_only_after_native_decline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, retained: bool, span: bytes,
 ) -> None:
-    native_document = mncs_test.json_bytes(
-        {
-            "schema_version": "mncs.check-result/1",
-            "id": "family:raw-fallback",
-            "verdict": "PASS",
-            "summary": "pass: 1 passed, 0 failed, 0 skipped",
-            "unresolved": [],
-        }
-    )
-    selection_json = b'{"selected_test_identities":["mncs:test-case:one"]}'
-    native_order_sources: list[bytes] = []
-    native_payload_sources: list[bytes] = []
+    fields = {"schema_version": "mncs.check-result/1", "nested": {"z": 1, "a": 2}}
+    document = mncs_test.json_bytes(fields) if retained else None
+    attempts = []
 
-    def reject_native_order(source: bytes, **kwargs: object) -> None:
-        native_order_sources.append(source)
-        return None
+    def decline(name, request, **kwargs):
+        assert name == "test-check-selection.json"
+        assert request["selection"].encode() == span
+        if retained:
+            assert request["document"].encode() == document
+        else:
+            assert request["document"] == mncs_test.compact_json(fields, sort_keys=False)
+        attempts.append(name)
+        return {"supported": False}
 
-    def reject_native_payload(source: bytes, **kwargs: object) -> None:
-        native_payload_sources.append(source)
-        return None
-
-    monkeypatch.setattr(
-        mncs_test, "_native_public_result_key_order", reject_native_order
-    )
-    monkeypatch.setattr(
-        mncs_test, "_native_public_result_document_payload", reject_native_payload
-    )
+    monkeypatch.setattr(mncs_test, "run_native_app", decline)
     payload, digest = mncs_test._public_result_json_payload_with_raw_selection(
-        None,
-        selection_json,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        native_document=native_document,
+        None if retained else {**fields, "selection": {"ignored": True}}, span,
+        mncs=str(MNCS), cwd=tmp_path, environment=_environment(), native_document=document,
     )
-
-    assert len(native_order_sources) == 1
-    assert selection_json in native_order_sources[0]
-    assert native_payload_sources == []
-    assert payload == mncs_test.json_bytes(
-        {
-            "schema_version": "mncs.check-result/1",
-            "id": "family:raw-fallback",
-            "verdict": "PASS",
-            "summary": "pass: 1 passed, 0 failed, 0 skipped",
-            "unresolved": [],
-            "selection": {"selected_test_identities": ["mncs:test-case:one"]},
-        }
-    )
+    assert len(attempts) == 1
+    assert payload == mncs_test.json_bytes({**fields, "selection": mncs_test.json.loads(span)})
     assert digest == mncs_test.sha256_bytes(payload)
 
 
@@ -356,57 +330,6 @@ def test_native_raw_public_document_key_order_does_not_scan_field_text(
     assert original_loads(null_payload) == expected_null_selection
     assert null_payload == mncs_test.json_bytes(expected_null_selection)
     assert null_digest == mncs_test.sha256_bytes(null_payload)
-
-
-def test_raw_selection_mapping_falls_back_when_native_key_order_declines(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    value = {
-        "verdict": "PASS",
-        "schema_version": "mncs.check-result/1",
-        "id": "family:key-order-fallback",
-        "nested": {"z": 1, "a": 2},
-        "selection": {"ignored": True},
-    }
-    selection_json = b'{"future":{"z":1,"a":2}}'
-    order_sources: list[bytes] = []
-
-    def decline_key_order(document: bytes, **kwargs: object) -> None:
-        order_sources.append(document)
-        return None
-
-    def unexpected_formatter(*args: object, **kwargs: object) -> None:
-        raise AssertionError("formatter must not run after key-order decline")
-
-    monkeypatch.setattr(
-        mncs_test, "_native_public_result_key_order", decline_key_order
-    )
-    monkeypatch.setattr(
-        mncs_test,
-        "_native_public_result_document_payload",
-        unexpected_formatter,
-    )
-
-    payload, digest = mncs_test._public_result_json_payload_with_raw_selection(
-        value,
-        selection_json,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-    )
-
-    expected = {
-        **value,
-        "selection": mncs_test.json.loads(selection_json),
-    }
-    assert len(order_sources) == 1
-    assert order_sources[0].startswith(
-        b'{"verdict":"PASS","schema_version":"mncs.check-result/1"'
-    )
-    assert b'"nested":{"z":1,"a":2}' in order_sources[0]
-    assert order_sources[0].endswith(b',"selection":' + selection_json + b"}")
-    assert payload == mncs_test.json_bytes(expected)
-    assert digest == mncs_test.sha256_bytes(payload)
 
 
 def test_native_public_document_bound_keeps_full_multichunk_projection(
@@ -521,57 +444,6 @@ def test_native_public_document_bound_keeps_full_multichunk_projection(
     )
     assert overflow_native == overflow_compatibility
     assert overflow_native["unresolved"] == [overflow_message]
-
-
-def test_raw_selection_public_result_uses_compatible_host_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    selection_json = (
-        '{"future":{"label":"opaque value 🛰️","flags":[true,null]},'
-        '"selected_test_identities":["mncs:test-case:one"]}'
-    ).encode("utf-8")
-    check_result = {
-        "schema_version": "mncs.check-result/1",
-        "verdict": "PASS",
-        "selection": None,
-    }
-    expected = {
-        **check_result,
-        "selection": {
-            "future": {"label": "opaque value 🛰️", "flags": [True, None]},
-            "selected_test_identities": ["mncs:test-case:one"],
-        },
-    }
-    native_sources: list[bytes] = []
-    order_sources: list[bytes] = []
-    original_order = mncs_test._native_public_result_key_order
-
-    def observe_order(source: bytes, **kwargs: object) -> bytes | None:
-        order_sources.append(source)
-        return original_order(source, **kwargs)
-
-    def reject_native(source: bytes, **kwargs: object) -> None:
-        native_sources.append(source)
-        return None
-
-    monkeypatch.setattr(
-        mncs_test, "_native_public_result_document_payload", reject_native
-    )
-    monkeypatch.setattr(mncs_test, "_native_public_result_key_order", observe_order)
-    payload, digest = mncs_test._public_result_json_payload_with_raw_selection(
-        check_result,
-        selection_json,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-    )
-
-    assert len(native_sources) == 1
-    assert len(order_sources) == 1
-    assert selection_json in order_sources[0]
-    assert mncs_test.json.loads(native_sources[0])["selection"] == expected["selection"]
-    assert payload == mncs_test.json_bytes(expected)
-    assert digest == mncs_test.sha256_bytes(payload)
 
 
 def test_native_source_projection_decodes_escaped_values_and_utf8_failure_chunks(

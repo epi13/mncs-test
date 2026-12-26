@@ -1,0 +1,212 @@
+mncs 0.19;
+module mncs.test.public_envelope;
+use mncs.std.json.v1 as json;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.public_result_json_key_order_v1 as order;
+use mncs.test.public_json as renderer;
+use mncs.test.replay_schema_v1 as replay;
+use mncs.test.public_result_json_token_v1 as token;
+
+// Only structured metadata is encoded by the reader. Both result documents
+// stay in their original UTF-8 representation until the final formatting pass.
+record Family {
+    check_identity: [[byte; up_to 4096]; up_to 17],
+    contract_identity: [[byte; up_to 4096]; up_to 17],
+    contract_revision: [[byte; up_to 4096]; up_to 17],
+    edge_fingerprint: [[byte; up_to 4096]; up_to 17],
+    family_graph_identity: [[byte; up_to 4096]; up_to 17],
+    source_change_sha256: [[byte; up_to 4096]; up_to 17],
+    verification_plan_id: [[byte; up_to 4096]; up_to 17]
+}
+record Request {
+    request: Family, result_document: renderer.Source, check_result_document: renderer.Source,
+    check_definition_identity: [[byte; up_to 4096]; up_to 17],
+    check_result_sha256: [[byte; up_to 4096]; up_to 17],
+    inventory_identity: [[byte; up_to 4096]; up_to 17],
+    result_sha256: [[byte; up_to 4096]; up_to 17],
+    run_identity: [[byte; up_to 4096]; up_to 17],
+    runner_version: [[byte; up_to 4096]; up_to 17],
+    test_case_identities: [[byte; up_to 4096]; up_to 17],
+    verdict: [[byte; up_to 4096]; up_to 17]
+}
+record Selection { document: renderer.Source, selection: renderer.Source }
+record Stored { document: renderer.Source }
+
+fn bounded(source: renderer.Source) -> (result: bool) {
+    return source.byte_length > 0 && source.byte_length <= 65536 && source.chunks.len <= 64;
+}
+fn document(source: renderer.Source) -> (result: order.JsonTokenDocumentV1) {
+    return order.JsonTokenDocumentV1 {
+        byte_length: source.byte_length, chunks: source.chunks[0..source.chunks.len]
+    };
+}
+fn assembled(writer: order.JsonOrderWriterV1) -> (result: order.JsonTokenDocumentV1) {
+    let built: order.JsonOrderChunkBuilderV1 = order.output_chunks(writer);
+    let live: [order.JsonOrderChunkV1; up_to 64] = built.chunks[0..built.count];
+    let empty: order.JsonTokenInputChunkV1 = order.JsonTokenInputChunkV1 { bytes: [], length: 0 };
+    iterate i over live carrying chunks: [order.JsonTokenInputChunkV1; 64] = [empty; 64] {
+        let item: order.JsonOrderChunkV1 = live[i];
+        next chunks = replace(chunks, i, order.JsonTokenInputChunkV1 {
+            bytes: item.bytes[0..item.length], length: item.length
+        });
+    }
+    return order.JsonTokenDocumentV1 { chunks: chunks[0..built.count], byte_length: writer.length };
+}
+fn digest(doc: order.JsonTokenDocumentV1) -> (result: [byte; up_to 64])
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let blank: [byte; up_to 4096] = [];
+    iterate i over doc.chunks carrying pages: [[byte; up_to 4096]; 64] = [blank; 64] {
+        let part: [byte; up_to 4096] = doc.chunks[i].bytes;
+        next pages = replace(pages, i, part);
+    }
+    return token.hex_digest(sha256_pages(pages[0..doc.chunks.len]));
+}
+fn render(writer: order.JsonOrderWriterV1) -> (result: renderer.Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if !writer.ok { return renderer.refused(); }
+    let doc: order.JsonTokenDocumentV1 = assembled(writer);
+    return renderer.format(doc, digest(doc));
+}
+
+// Scan each input independently so that one fragment cannot close a member
+// of the outer object and inject additional fields.
+fn object(doc: order.JsonTokenDocumentV1) -> (result: bool) {
+    if doc.byte_length == 0 || order.located_byte(doc, 0) != 123 { return false; }
+    let scanned: json.ScanState = order.scan_document(doc);
+    return order.json_scan_is_valid(scanned);
+}
+fn member(writer: order.JsonOrderWriterV1, key: [byte; up_to 1024],
+    pages: [[byte; up_to 4096]; up_to 17]) -> (result: order.JsonOrderWriterV1) {
+    iterate i over pages carrying output: order.JsonOrderWriterV1 = order.writer_bytes(writer, key) {
+        let page: [byte; up_to 4096] = pages[i];
+        iterate j over page carrying part: order.JsonOrderWriterV1 = output {
+            next part = order.writer_byte(part, page[j]);
+        }
+        next output = part;
+    }
+    return output;
+}
+fn family(input: Request) -> (result: renderer.Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if !bounded(input.result_document) || !bounded(input.check_result_document) { return renderer.refused(); }
+    let test_doc: order.JsonTokenDocumentV1 = document(input.result_document);
+    let check_doc: order.JsonTokenDocumentV1 = document(input.check_result_document);
+    if !object(test_doc) || !object(check_doc) { return renderer.refused(); }
+    let part0: order.JsonOrderWriterV1 = member(order.writer_empty(), [123,34,99,104,101,99,107,95,105,100,101,110,116,105,116,121,34,58], input.request.check_identity);
+    let part1: order.JsonOrderWriterV1 = order.writer_source_range(order.writer_bytes(part0, [44,34,99,104,101,99,107,95,114,101,115,117,108,116,34,58]), check_doc, 0, check_doc.byte_length);
+    let part2: order.JsonOrderWriterV1 = member(part1, [44,34,99,111,110,116,114,97,99,116,95,105,100,101,110,116,105,116,121,34,58], input.request.contract_identity);
+    let part3: order.JsonOrderWriterV1 = member(part2, [44,34,99,111,110,116,114,97,99,116,95,114,101,118,105,115,105,111,110,34,58], input.request.contract_revision);
+    let part4: order.JsonOrderWriterV1 = member(part3, [44,34,101,120,101,99,117,116,105,111,110,34,58,123,34,99,104,101,99,107,95,100,101,102,105,110,105,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58], input.check_definition_identity);
+    let part5: order.JsonOrderWriterV1 = member(part4, [44,34,99,104,101,99,107,95,114,101,115,117,108,116,95,115,104,97,50,53,54,34,58], input.check_result_sha256);
+    let part6: order.JsonOrderWriterV1 = member(part5, [44,34,105,110,118,101,110,116,111,114,121,95,105,100,101,110,116,105,116,121,34,58], input.inventory_identity);
+    let part7: order.JsonOrderWriterV1 = member(part6, [44,34,114,101,115,117,108,116,95,115,104,97,50,53,54,34,58], input.result_sha256);
+    let part8: order.JsonOrderWriterV1 = member(part7, [44,34,114,117,110,95,105,100,101,110,116,105,116,121,34,58], input.run_identity);
+    let part9: order.JsonOrderWriterV1 = member(part8, [44,34,114,117,110,110,101,114,95,118,101,114,115,105,111,110,34,58], input.runner_version);
+    let part10: order.JsonOrderWriterV1 = member(part9, [44,34,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,105,101,115,34,58], input.test_case_identities);
+    let part11: order.JsonOrderWriterV1 = member(part10, [125,44,34,102,97,109,105,108,121,95,98,105,110,100,105,110,103,34,58,123,34,101,100,103,101,95,102,105,110,103,101,114,112,114,105,110,116,34,58], input.request.edge_fingerprint);
+    let part12: order.JsonOrderWriterV1 = member(part11, [44,34,102,97,109,105,108,121,95,103,114,97,112,104,95,105,100,101,110,116,105,116,121,34,58], input.request.family_graph_identity);
+    let part13: order.JsonOrderWriterV1 = member(part12, [44,34,115,111,117,114,99,101,95,99,104,97,110,103,101,95,115,104,97,50,53,54,34,58], input.request.source_change_sha256);
+    let part14: order.JsonOrderWriterV1 = member(part13, [44,34,118,101,114,105,102,105,99,97,116,105,111,110,95,112,108,97,110,95,105,100,34,58], input.request.verification_plan_id);
+    let part15: order.JsonOrderWriterV1 = order.writer_source_range(order.writer_bytes(part14, [125,44,34,114,117,110,110,101,114,34,58,34,109,110,99,115,45,116,101,115,116,34,44,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,102,97,109,105,108,121,45,99,104,101,99,107,45,114,101,115,112,111,110,115,101,47,49,34,44,34,116,101,115,116,95,114,101,115,117,108,116,34,58]), test_doc, 0, test_doc.byte_length);
+    let part16: order.JsonOrderWriterV1 = member(part15, [44,34,118,101,114,100,105,99,116,34,58], input.verdict);
+    return render(order.writer_byte(part16, 125));
+}
+fn separator(length: u64) -> (result: [byte; up_to 1024]) {
+    if length == 2 { return [34,115,101,108,101,99,116,105,111,110,34,58]; }
+    return [44,34,115,101,108,101,99,116,105,111,110,34,58];
+}
+fn attach(input: Selection) -> (result: renderer.Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if !bounded(input.document) || !bounded(input.selection) { return renderer.refused(); }
+    let doc: order.JsonTokenDocumentV1 = document(input.document);
+    let span: order.JsonTokenDocumentV1 = document(input.selection);
+    if !object(doc) { return renderer.refused(); }
+    let missing: bool = span.byte_length == 4 && seq.equals_byte_view(span.chunks[0].bytes, [110,117,108,108]);
+    if !missing && !object(span) { return renderer.refused(); }
+    let parsed: order.ParseStateV1 = order.parse_key_order_checked(doc, true);
+    if !parsed.valid { return renderer.refused(); }
+    let compact: order.JsonOrderWriterV1 = order.writer_for_parse(parsed, doc);
+    if !compact.ok || compact.length < 2 { return renderer.refused(); }
+    let body: order.JsonOrderWriterV1 = order.writer_source_range(order.writer_empty(),
+        assembled(compact), 0, compact.length - 1);
+    let prefix: [byte; up_to 1024] = separator(compact.length);
+    let joined: order.JsonOrderWriterV1 = order.writer_source_range(order.writer_bytes(body, prefix),
+        span, 0, span.byte_length);
+    let closed: order.JsonOrderWriterV1 = order.writer_byte(joined, 125);
+    if !closed.ok { return renderer.refused(); }
+    return renderer.ordered(assembled(closed), false);
+}
+
+// Replay is display only. Require the stored bytes to match their canonical
+// rendering before embedding them. No process capability is granted.
+fn replay_json(input: Stored) -> (result: renderer.Output)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if !bounded(input.document) { return renderer.refused(); }
+    let doc: order.JsonTokenDocumentV1 = document(input.document);
+    if !object(doc) { return renderer.refused(); }
+    let parsed: order.ParseStateV1 = order.parse_key_order_checked(doc, true);
+    if !parsed.valid || !replay.root_schema_matches(parsed.root, doc) { return renderer.refused(); }
+    let compact: order.JsonOrderWriterV1 = order.writer_for_parse(parsed, doc);
+    let canonical: renderer.Output = render(compact);
+    if !canonical.supported || canonical.byte_length != doc.byte_length
+        || !seq.equals_byte_view(canonical.sha256, digest(doc)) { return renderer.refused(); }
+    let opened: order.JsonOrderWriterV1 = order.writer_bytes(order.writer_empty(), [123,34,101,120,101,99,117,116,101,34,58,102,97,108,115,101,44,34,114,101,115,117,108,116,34,58]);
+    let nested: order.JsonOrderWriterV1 = order.writer_source_range(opened, assembled(compact), 0, compact.length);
+    return render(order.writer_bytes(nested, [44,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,116,101,115,116,45,114,101,112,108,97,121,47,49,34,125]));
+}
+
+fn family_response_app(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    // {"request.check_identity":{"json_pages":true},"request.contract_identity":{"json_pages":true},"request.contract_revision":{"json_pages":true},"request.edge_fingerprint":{"json_pages":true},"request.family_graph_identity":{"json_pages":true},"request.source_change_sha256":{"json_pages":true},"request.verification_plan_id":{"json_pages":true},"check_definition_identity":{"json_pages":true},"check_result_sha256":{"json_pages":true},"inventory_identity":{"json_pages":true},"result_sha256":{"json_pages":true},"run_identity":{"json_pages":true},"runner_version":{"json_pages":true},"test_case_identities":{"json_pages":true},"verdict":{"json_pages":true},"result_document":{"text_chunks":1024},"check_result_document":{"text_chunks":1024}}
+    let input: Request = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,102,97,109,105,108,121,45,114,101,115,112,111,110,115,101,47,49], [123,34,114,101,113,117,101,115,116,46,99,104,101,99,107,95,105,100,101,110,116,105,116,121,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,113,117,101,115,116,46,99,111,110,116,114,97,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,113,117,101,115,116,46,99,111,110,116,114,97,99,116,95,114,101,118,105,115,105,111,110,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,113,117,101,115,116,46,101,100,103,101,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,113,117,101,115,116,46,102,97,109,105,108,121,95,103,114,97,112,104,95,105,100,101,110,116,105,116,121,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,113,117,101,115,116,46,115,111,117,114,99,101,95,99,104,97,110,103,101,95,115,104,97,50,53,54,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,113,117,101,115,116,46,118,101,114,105,102,105,99,97,116,105,111,110,95,112,108,97,110,95,105,100,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,99,104,101,99,107,95,100,101,102,105,110,105,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,99,104,101,99,107,95,114,101,115,117,108,116,95,115,104,97,50,53,54,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,105,110,118,101,110,116,111,114,121,95,105,100,101,110,116,105,116,121,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,95,115,104,97,50,53,54,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,117,110,95,105,100,101,110,116,105,116,121,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,117,110,110,101,114,95,118,101,114,115,105,111,110,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,105,101,115,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,118,101,114,100,105,99,116,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,95,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,44,34,99,104,101,99,107,95,114,101,115,117,108,116,95,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,125]);
+    let output: renderer.Output = family(input);
+    let count: u64 = structured_write(context.argv[1], renderer.schema(), output);
+    if count == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,114,101,115,117,108,116], 3); }
+    return app.success([]);
+}
+
+fn check_selection_app(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    // {"document":{"text_chunks":1024},"selection":{"text_chunks":1024}}
+    let input: Selection = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,99,104,101,99,107,45,115,101,108,101,99,116,105,111,110,47,49], [123,34,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,44,34,115,101,108,101,99,116,105,111,110,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,125]);
+    let output: renderer.Output = attach(input);
+    let count: u64 = structured_write(context.argv[1], renderer.schema(), output);
+    if count == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,114,101,115,117,108,116], 3); }
+    return app.success([]);
+}
+
+fn replay_json_app(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    // {"document":{"text_chunks":1024}}
+    let input: Stored = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,114,101,112,108,97,121,45,106,115,111,110,47,49], [123,34,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,125]);
+    let output: renderer.Output = replay_json(input);
+    let count: u64 = structured_write(context.argv[1], renderer.schema(), output);
+    if count == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,114,101,115,117,108,116], 3); }
+    return app.success([]);
+}

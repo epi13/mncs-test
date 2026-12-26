@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.family-response",
+  "source": "../native/mncs/test/public_envelope.mncs",
+  "module": "mncs.test.public_envelope",
+  "entry_function": "family_response_app",
+  "profile": "0.19",
+  "interface_identity": "a3a8cbafc2efa61ba005376a4cc6834c8247a9452de72b257bb257ebd8a6abbd",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

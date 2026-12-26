@@ -1,0 +1,25 @@
+{
+  "schema_version": "mncs.test.family-response/1",
+  "request": {
+    "check_identity": "mncs-test:family-check",
+    "contract_identity": "mncs.test-contract/1",
+    "contract_revision": "0.18",
+    "verification_plan_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "family_graph_identity": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "edge_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "source_change_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "result_document": "[]",
+  "check_result_document": "{\n  \"id\": \"mncs-test:family-check\",\n  \"schema_version\": \"mncs.check-result/1\",\n  \"verdict\": \"PASS\"\n}\n",
+  "verdict": "PASS",
+  "run_identity": "run-1",
+  "test_case_identities": [
+    "case-a",
+    "case-b"
+  ],
+  "inventory_identity": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "runner_version": "0.2.18",
+  "result_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "check_result_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "check_definition_identity": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+}

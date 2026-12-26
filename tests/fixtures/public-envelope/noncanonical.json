@@ -1,0 +1,4 @@
+{
+  "schema_version": "mncs.test.replay-json/1",
+  "document": "{\"schema_version\": \"mncs.test-result/1\", \"reproduction\": {\"command\": \"echo never-run\"}, \"details\": {\"\\u03ba\\u03bb\\u03b5\\u03b9\\u03b4\\u03af\": \"L\\u00fana \\u6771\\u4eac\"}}"
+}

@@ -1,0 +1,4 @@
+{
+  "schema_version": "mncs.test.replay-json/1",
+  "document": "{\n  \"details\": {\n    \"κλειδί\": \"Lúna 東京\"\n  },\n  \"reproduction\": {\n    \"command\": \"echo never-run\"\n  },\n  \"schema_version\": \"mncs.test-result/1\"\n}\n"
+}

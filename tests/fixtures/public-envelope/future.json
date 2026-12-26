@@ -1,0 +1,5 @@
+{
+  "schema_version": "mncs.test.check-selection/1",
+  "document": "{\n  \"label\": \"α🌐\",\n  \"verdict\": \"PASS\"\n}\n",
+  "selection": "{\"z\": 42, \"future\": {\"z\": 1, \"a\": [false, null]}}"
+}

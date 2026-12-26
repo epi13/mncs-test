@@ -376,15 +376,15 @@ path. The digest matches the public JSON bytes, including ordering,
 indentation, and the final newline. Values outside the native bounds or runs
 that exhaust the native step budget retain the compatibility serializer.
 
-The successful `mncs.family-check-response/1` envelope now carries its already
-serialized TestResult and CheckResult documents as raw JSON fragments. Python
-uses the native token result for policy validation and carries the fragments
-into the outer response without decoding them for response assembly. MNCS
-validates, traverses, pretty-prints, and hashes the canonically ordered compact envelope;
-its UTF-8 bytes match the compatibility formatter. The family adapter selects
-4,096-byte native output windows to stay within each app call’s step ceiling;
-direct document serialization uses the same window size and incremental source
-digest state.
+The `mncs.test.public_envelope` module builds successful
+`mncs.family-check-response/1` documents. It scans the TestResult and
+CheckResult independently before inserting either in the response. The
+adapter transports the two sources and execution metadata in one request.
+The same module attaches an opaque selection to a CheckResult and wraps
+canonical replay records after checking their schema, length and digest.
+Replay has no process capability. The shared public JSON renderer returns
+pages and a digest. The transport verifies both length and digest.
+Raw returned values use the renderer’s canonical operation in one call.
 Over-bound inputs and exhausted native step budgets retain the host formatter. The
 infrastructure-failure envelope remains host-formatted so it can still be
 emitted when native setup or execution fails.

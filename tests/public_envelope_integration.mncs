@@ -1,0 +1,53 @@
+mncs 0.19;
+module tests.public_envelope_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+use tests.public_windows_integration as windows;
+
+record Case {
+    path: [byte; up_to 1024], binding: [byte; up_to 1024],
+    length: u64, digest: [byte; 32], hex: [byte; up_to 64]
+}
+record Index { cases: [Case; up_to 64] }
+record Reply {
+    supported: bool, byte_length: u64, sha256: [byte; up_to 64],
+    pages: [[byte; up_to 4096]; up_to 68]
+}
+
+fn check(context: ApplicationContext, item: Case) -> (result: bool)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect sha256_digest authorized_by results
+{
+    let path: [byte; up_to 1024] = [46,109,110,99,115,47,112,117,98,108,105,99,45,101,110,118,101,108,111,112,101,45,114,101,115,117,108,116,46,106,115,111,110];
+    let obs: ProcessCapture = process_run(windows.request(context, [
+        [114,117,110,45,97,112,112], item.binding, [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116],
+        [45,45,115,116,101,112,45,98,117,100,103,101,116], [49,50,56,48,48,48,48,48,48], [45,45], item.path, path
+    ]));
+    if !windows.complete(obs) || obs.exit_code != 0 { return false; }
+    let reply: Reply = structured_read(path, [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,106,115,111,110,45,111,117,116,112,117,116,47,49]);
+    if !seq.equals_byte_view(reply.sha256, item.hex) || reply.byte_length != item.length { return false; }
+    if item.length == 0 { return !reply.supported && reply.pages.len == 0; }
+    iterate i over reply.pages carrying bytes: u64 = 0 {
+        next bytes = bytes + reply.pages[i].len;
+    }
+    return reply.supported && bytes == item.length && sha256_pages(reply.pages) == item.digest;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect sha256_digest authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let index: Index = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,112,117,98,108,105,99,45,101,110,118,101,108,111,112,101,47,105,110,100,101,120,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,101,110,118,101,108,111,112,101,45,99,97,115,101,115,47,49]);
+    if index.cases.len != 19 { return app.failure([117,110,101,120,112,101,99,116,101,100,32,101,110,118,101,108,111,112,101,32,99,97,115,101,32,99,111,117,110,116], 1); }
+    iterate i over index.cases carrying passed: u64 = 0 {
+        if !check(context, index.cases[i]) { return app.failure(index.cases[i].path, 1); }
+        next passed = passed + 1;
+    }
+    return app.success([49,57,32,112,117,98,108,105,99,32,101,110,118,101,108,111,112,101,32,99,104,101,99,107,115,32,112,97,115,115,101,100]);
+}

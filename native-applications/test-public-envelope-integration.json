@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.public-envelope-integration",
+  "source": "../tests/public_envelope_integration.mncs",
+  "module": "tests.public_envelope_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "5b984eeac5e8877fb501360198e9e9c0b8ee8dddf08ed8824c8ecef739370f5e",
+  "libraries": ["../../mncs-stdlib/library", ".."],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}
