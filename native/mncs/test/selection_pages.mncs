@@ -1,0 +1,93 @@
+mncs 0.19;
+module mncs.test.selection_pages;
+use mncs.std.application.v1;
+use mncs.test.verification_selection_v1 as selection;
+
+// The transport supplies actual encoded byte counts. A page contains one
+// selection scan, optionally its head, and consecutive candidates. Zero
+// means that the candidate alone cannot fit, even without a head.
+record PageInput {
+    scan: WorkScanV1,
+    with_head: bool,
+    initial_bytes: u64,
+    empty_bytes: u64,
+    record_bytes: [u64; up_to 64]
+}
+
+record PagePlan {
+    bounded: bool,
+    page_count: u64,
+    candidate_count: u64,
+    page: [u64; 64],
+    work: [u64; 65]
+}
+
+record PageState {
+    plan: PagePlan,
+    bytes: u64,
+    count: u64,
+    fresh: bool
+}
+
+fn empty_plan() -> (result: PagePlan) {
+    return PagePlan { bounded: false, page_count: 0, candidate_count: 0, page: [0; 64], work: [0; 65] };
+}
+
+fn page_step(input: PageInput, cost: WorkResultV1, s: PageState, i: u64) -> (result: PageState) {
+    let p: PagePlan = s.plan;
+    let effort: u64 = cost.candidate_work[i];
+    let size: u64 = input.record_bytes[i];
+    if size > 1048576 || cost.base_work + effort > input.scan.limit || input.empty_bytes + size > 1048576 {
+        return PageState { ..s, fresh: true };
+    }
+    // JSON encodes a comma and space between records. The candidate
+    // count gains one digit when the tenth record joins the page.
+    let extra: u64 = size + select(s.count == 0, 0, 2) + select(s.count == 9, 1, 0);
+    let slot: u64 = select(p.page_count == 0, 0, p.page_count -% 1);
+    let split: bool = s.fresh || s.bytes + extra > 1048576 || p.work[slot] + effort > input.scan.limit;
+    let number: u64 = p.page_count + select(split, 1, 0);
+    let used: u64 = select(split, cost.base_work, p.work[slot]) + effort;
+    let plan: PagePlan = PagePlan {
+        ..p, page_count: number, page: replace(p.page, i, number),
+        work: replace(p.work, number -% 1, used)
+    };
+    return PageState { plan: plan, bytes: select(split, input.empty_bytes + size, s.bytes + extra),
+        count: select(split, 1, s.count + 1), fresh: false };
+}
+
+fn plan_pages(input: PageInput) -> (result: PagePlan) {
+    if input.scan.limit > 131072 || input.initial_bytes > 1048576 || input.empty_bytes > 1048576
+        || input.record_bytes.len != input.scan.candidates.len { return empty_plan(); }
+    let cost: WorkResultV1 = selection.work_estimate(input.scan);
+    let first: u64 = cost.base_work + select(input.with_head, cost.head_work, 0);
+    if !cost.bounded || first > input.scan.limit { return empty_plan(); }
+    let blank: [u64; 65] = [0; 65];
+    let initial: PagePlan = PagePlan { bounded: true, page_count: select(input.with_head, 1, 0),
+        candidate_count: cost.candidate_count, page: [0; 64], work: replace(blank, 0, first) };
+    let start: PageState = PageState { plan: initial, bytes: input.initial_bytes, count: 0, fresh: !input.with_head };
+    iterate i over input.record_bytes carrying state: PageState = start {
+        next state = page_step(input, cost, state, i);
+    }
+    return state.plan;
+}
+
+record PageRequest { schema_version: [byte; up_to 64], scans: [PageInput; up_to 8] }
+record PageResult { schema_version: [byte; up_to 64], scan_count: u64, scans: [PagePlan; 8] }
+
+fn page_app(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !context_is_bounded(context) || context.argv_count != 2 { return failure([97,114,103,118], 2); }
+    let request_schema_id: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,115,101,108,101,99,116,105,111,110,45,112,97,103,101,115,45,114,101,113,117,101,115,116,47,49];
+    let response_schema_id: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,115,101,108,101,99,116,105,111,110,45,112,97,103,101,115,47,49];
+    let request: PageRequest = structured_read(context.argv[0], request_schema_id);
+    let seed: PageResult = PageResult { schema_version: response_schema_id, scan_count: request.scans.len, scans: [empty_plan(); 8] };
+    iterate i over request.scans carrying result: PageResult = seed {
+        next result = PageResult { ..result, scans: replace(result.scans, i, plan_pages(request.scans[i])) };
+    }
+    let published: u64 = structured_write(context.argv[1], response_schema_id, result);
+    if published == 0 { return failure([112,117,98], 4); }
+    return success([]);
+}

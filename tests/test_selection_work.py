@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 import sys
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = next(path for path in ROOT.parents if (path / "mncs-language").is_dir())
@@ -21,28 +20,6 @@ def execution():
 
 def record(values=(), present=True, valid=True):
     return {"present": present, "valid": valid, "identities": list(values)}
-
-
-@pytest.mark.parametrize("patterns,inventory,expected,bounded", [
-    ([], [], 0, True),
-    (["*"], ["ab", "cd"], 2, True),
-    (["a"], ["a", "bb", "ccc"], 18, True),
-    (["a", "b"], ["a", "bb", "ccc"], 39, True),
-    (["a", "*", "ignored"], ["a", "bb", "ccc"], 18, True),
-    ([None, "ignored"], ["a", "bb", "ccc"], 6, True),
-    (["é"], ["é", "😀"], 16, True),
-    (["x"] * 64, ["x" * 1024] * 64, None, False),
-])
-def test_work_costs_execute_natively(patterns, inventory, expected, bounded):
-    scan = {"patterns": [{"is_text": value is not None, "identity": value or ""} for value in patterns],
-            "inventory": inventory, "head": record(inventory)}
-    result = verify._selection_work([(scan, [record(inventory), record(["a"], valid=False),
-                                           record(["a"], present=False)])], **execution())[0]
-    assert result["bounded"] is bounded
-    if expected is not None:
-        assert result["base_work"] == expected
-    assert result["head_work"] == sum(len(value.encode()) for value in inventory)
-    assert result["candidate_work"][:3] == [result["head_work"], 0, 0]
 
 
 def test_verification_consumer_uses_native_costs_and_preserves_exact_admission():
@@ -79,8 +56,14 @@ def test_maximum_preflight_batch_executes_with_the_existing_fuel_limit():
     scan = {"patterns": [{"is_text": True, "identity": "*"}],
             "inventory": inventory, "head": record(inventory)}
     candidates = [record(inventory) for _ in range(64)]
-    costs = verify._selection_work([(scan, candidates)] * 8, **execution())
-    assert len(costs) == 8
-    assert all(cost["bounded"] and cost["base_work"] == 63 * 1024
-               and cost["head_work"] == 65536
-               and cost["candidate_work"] == [65536] * 64 for cost in costs)
+    scan.update(pattern_count=1, inventory_sorted=inventory, inventory_count=64,
+                patterns_bounded=True, inventory_complete=True, candidate_count=0, candidates=[])
+    pages = verify._selection_pages([(i, scan, candidates) for i in range(8)], [True] * 8,
+                                    stats=None, **execution())
+    assert len(pages) == 8 * 65
+    for i in range(8):
+        group = pages[i * 65:(i + 1) * 65]
+        assert group[0]["head_included"] and not group[0]["candidate_indexes"]
+        assert [row["candidate_indexes"] for row in group[1:]] == [[j] for j in range(64)]
+        assert all(row["world_index"] == i and row["estimated_identity_work"] == 63 * 1024 + 65536
+                   for row in group)

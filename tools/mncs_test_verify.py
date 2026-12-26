@@ -261,11 +261,13 @@ def verifier_key() -> str:
         "native/mncs/test/verification_coherence_v2.mncs",
         "native/mncs/test/verification_recall_v1.mncs",
         "native/mncs/test/verification_selection_v1.mncs",
+        "native/mncs/test/selection_pages.mncs",
         "native-applications/test-digest.json",
         "native-applications/test-verification-coherence.json",
         "native-applications/test-verification-coherence-v2.json",
         "native-applications/test-verification-recall.json",
         "native-applications/test-verification-selection.json",
+        "native-applications/test-selection-pages.json",
     ]
     digest = hashlib.sha256(VERIFY_VERSION.encode())
     for member in members:
@@ -1564,35 +1566,36 @@ def _selection_request_size(scans: list[dict]) -> int:
     return len(json.dumps(request).encode("utf-8"))
 
 
-def _selection_work(
-    scans: list[tuple[dict, list[dict]]], *, mncs: str, cwd: Path,
-    environment: dict[str, str], stats: dict | None = None,
-) -> list[dict]:
-    """Measure wire byte lengths and ask MNCS for comparison-work costs."""
-    def measured_record(record: dict) -> dict:
+def _selection_pages(pending, include_heads, *, mncs, cwd, environment, stats):
+    """Measure JSON and UTF-8 lengths, then materialize the native page layout."""
+    def measured(record):
         return {
             "present": record["present"], "valid": record["valid"],
             "byte_count": sum(len(value.encode("utf-8")) for value in record["identities"]),
         }
 
-    request = {
-        "schema_version": "mncs.test-selection-work-request/1",
-        "scans": [{
+    empty = _recorded_selection(None, present=False)
+    scans = [{
+        "scan": {
             "limit": MAX_SELECTION_BATCH_IDENTITY_WORK,
             "patterns": scan["patterns"],
             "inventory_lengths": [len(value.encode("utf-8")) for value in scan["inventory"]],
-            "head": measured_record(scan["head"]),
-            "candidates": [measured_record(record) for record in candidates],
-        } for scan, candidates in scans],
-    }
+            "head": measured(scan["head"]),
+            "candidates": [measured(record) for record in records],
+        },
+        "with_head": include_heads[index],
+        "initial_bytes": _selection_request_size([scan]),
+        "empty_bytes": _selection_request_size([dict(scan, head=empty)]),
+        "record_bytes": [len(json.dumps(record).encode("utf-8")) for record in records],
+    } for index, scan, records in pending]
+    schema = "mncs.test-selection-pages-request/1"
     if stats is not None:
         stats["subprocesses"] += 1
         stats["selection_work_runs"] = stats.get("selection_work_runs", 0) + 1
     try:
         result = run_native_app(
-            "test-selection-work.json", request,
-            request_schema="mncs.test-selection-work-request/1",
-            result_schema="mncs.test-selection-work/1",
+            "test-selection-pages.json", {"schema_version": schema, "scans": scans},
+            request_schema=schema, result_schema="mncs.test-selection-pages/1",
             mncs=mncs, cwd=cwd, environment=environment,
         )
     except NativeTransportError as error:
@@ -1600,107 +1603,33 @@ def _selection_work(
     if (type(result.get("scan_count")) is not int or result["scan_count"] != len(scans)
             or not isinstance(result.get("scans"), list) or len(result["scans"]) != 8):
         raise VerifyError("native selection work preflight returned malformed scans")
-    costs = result["scans"][:len(scans)]
-    for cost, (_, candidates) in zip(costs, scans, strict=True):
-        if (
-            not isinstance(cost, dict)
-            or type(cost.get("bounded")) is not bool
-            or type(cost.get("candidate_count")) is not int
-            or cost["candidate_count"] != len(candidates)
-            or not isinstance(cost.get("candidate_work"), list)
-            or len(cost["candidate_work"]) != MAX_IDENTITIES
-            or any(type(value) is not int or not 0 <= value <= MAX_SELECTION_BATCH_IDENTITY_WORK
-                   for value in (cost.get("base_work"), cost.get("head_work"), *cost["candidate_work"]))
-        ):
-            raise VerifyError("native selection work preflight returned malformed costs")
-    return costs
-
-
-def _selection_scan_specs(
-    world_index: int,
-    base_scan: dict,
-    candidates: list[dict],
-    *,
-    include_head: bool,
-    work: dict,
-) -> tuple[list[dict], bool]:
-    """Bound one world's request bytes and identity-comparison work."""
-    empty_head = {"present": False, "valid": False, "count": 0, "identities": []}
-    scan = dict(base_scan)
-    scan["head"] = base_scan["head"] if include_head else empty_head
-    scan["candidate_count"] = 0
-    scan["candidates"] = []
-    if _selection_request_size([scan]) > MAX_SELECTION_REQUEST_BYTES:
-        return [], False
-
-    base_work = work["base_work"]
-    if not work["bounded"]:
-        return [], False
-    head_work = (
-        work["head_work"]
-        if include_head else 0
-    )
-    if base_work + head_work > MAX_SELECTION_BATCH_IDENTITY_WORK:
-        return [], False
-
-    specs: list[dict] = []
-    selected_records: list[dict] = []
-    selected_indexes: list[int] = []
-    head_pending = include_head
-    selected_work = base_work + head_work
-
-    def flush() -> None:
-        nonlocal selected_records, selected_indexes, head_pending, selected_work
-        if not selected_records and not head_pending:
-            return
-        current = dict(base_scan)
-        current["head"] = base_scan["head"] if head_pending else empty_head
-        current["candidate_count"] = len(selected_records)
-        current["candidates"] = list(selected_records)
-        specs.append({
-            "world_index": world_index,
-            "head_included": head_pending,
-            "candidate_indexes": list(selected_indexes),
-            "estimated_identity_work": selected_work,
-            "scan": current,
-        })
-        selected_records = []
-        selected_indexes = []
-        head_pending = False
-        selected_work = base_work
-
-    for candidate_index, candidate in enumerate(candidates):
-        candidate_work = work["candidate_work"][candidate_index]
-        trial_records = [*selected_records, candidate]
-        trial = dict(base_scan)
-        trial["head"] = base_scan["head"] if head_pending else empty_head
-        trial["candidate_count"] = len(trial_records)
-        trial["candidates"] = trial_records
-        if (
-            selected_work + candidate_work <= MAX_SELECTION_BATCH_IDENTITY_WORK
-            and len(trial_records) <= MAX_HISTORY_SCAN
-            and _selection_request_size([trial]) <= MAX_SELECTION_REQUEST_BYTES
-        ):
-            selected_records.append(candidate)
-            selected_indexes.append(candidate_index)
-            selected_work += candidate_work
+    specs = []
+    for plan, (index, base, records) in zip(result["scans"][:len(scans)], pending, strict=True):
+        if not isinstance(plan, dict) or type(plan.get("bounded")) is not bool:
+            raise VerifyError("invalid native page admission")
+        if not plan["bounded"]:
             continue
-
-        flush()
-        single = dict(base_scan)
-        single["head"] = empty_head
-        single["candidate_count"] = 1
-        single["candidates"] = [candidate]
-        if (
-            base_work + candidate_work <= MAX_SELECTION_BATCH_IDENTITY_WORK
-            and _selection_request_size([single]) <= MAX_SELECTION_REQUEST_BYTES
-        ):
-            selected_records = [candidate]
-            selected_indexes = [candidate_index]
-            selected_work = base_work + candidate_work
-
-    flush()
-    return specs, True
+        count = plan.get("page_count")
+        pages, work = plan.get("page"), plan.get("work")
+        if (type(count) is not int or not int(include_heads[index]) <= count <= len(records) + int(include_heads[index])
+                or type(plan.get("candidate_count")) is not int or plan["candidate_count"] != len(records)
+                or not isinstance(pages, list) or len(pages) != MAX_HISTORY_SCAN
+                or any(type(n) is not int or not 0 <= n <= count for n in pages)
+                or not isinstance(work, list) or len(work) != MAX_HISTORY_SCAN + 1
+                or any(type(n) is not int or not 0 <= n <= MAX_SELECTION_BATCH_IDENTITY_WORK for n in work)):
+            raise VerifyError("invalid native selection page layout")
+        for number in range(1, count + 1):
+            head = number == 1 and include_heads[index]
+            indexes = [i for i, page in enumerate(pages[:len(records)]) if page == number]
+            if not head and not indexes:
+                raise VerifyError("empty native selection page")
+            specs.append({
+                "world_index": index, "head_included": head, "candidate_indexes": indexes,
+                "estimated_identity_work": work[number - 1],
+                "scan": dict(base, head=base["head"] if head else empty,
+                             candidate_count=len(indexes), candidates=[records[i] for i in indexes]),
+            })
+    return specs
 
 
 def evaluate_selection_admissions(
@@ -1750,14 +1679,8 @@ def evaluate_selection_admissions(
 
     for offset in range(0, len(pending_scans), 8):
         pending = pending_scans[offset:offset + 8]
-        costs = _selection_work([(scan, records) for _, scan, records in pending],
-                                mncs=mncs, cwd=cwd, environment=environment, stats=stats)
-        for (index, base_scan, candidate_records), work in zip(pending, costs, strict=True):
-            world_specs, bounded = _selection_scan_specs(
-                index, base_scan, candidate_records, include_head=include_heads[index], work=work,
-            )
-            if bounded:
-                specs.extend(world_specs)
+        specs.extend(_selection_pages(pending, include_heads, mncs=mncs, cwd=cwd,
+                                      environment=environment, stats=stats))
 
     batches: list[list[dict]] = []
     batch: list[dict] = []

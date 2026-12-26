@@ -1,0 +1,122 @@
+mncs 0.19;
+module tests.entrypoint;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.json_cursor.v1 as json;
+
+// Small literal comparisons are gated by the token span or first byte.
+fn at(data: [byte; up_to 4096], offset: u64, term: [byte; up_to 64]) -> (result: bool) {
+    if offset + term.len > data.len { return false; }
+    iterate i over term carrying same: bool = true {
+        next same = same && data[offset + i] == term[i];
+    }
+    return same;
+}
+
+fn match_at(data: [byte; up_to 4096], index: u64, term: [byte; up_to 64]) -> (result: bool) {
+    if data[index] != term[0] { return false; }
+    return at(data, index, term);
+}
+
+fn contains(data: [byte; up_to 4096], term: [byte; up_to 64]) -> (result: bool) {
+    iterate i over data carrying found: bool = false {
+        next found = found || match_at(data, i, term);
+    }
+    return found;
+}
+
+record Status {
+    reader: StrictCursor,
+    section: u64,
+    field: u64,
+    canonical: bool,
+    command: bool,
+    closed: bool,
+    independent: bool
+}
+
+fn token(data: [byte; up_to 4096], c: Cursor, expected: [byte; up_to 64]) -> (result: bool) {
+    return c.token_end == c.token_start + expected.len && at(data, c.token_start, expected);
+}
+
+fn step(data: [byte; up_to 4096], s: Status) -> (result: Status) {
+    let c: Cursor = s.reader.cursor;
+    if !c.token_event { return s; }
+    if c.token_kind == 1 {
+        if c.token_depth == 1 {
+            if token(data,c,[34,115,116,97,116,117,115,34]) { return Status { ..s, section: 0, field: 1 }; }
+            if token(data,c,[34,99,97,110,111,110,105,99,97,108,95,101,110,116,114,121,112,111,105,110,116,34]) { return Status { ..s, section: 0, field: 2 }; }
+            if token(data,c,[34,104,111,115,116,95,102,97,108,108,98,97,99,107,34]) { return Status { ..s, section: 1, field: 0, closed: false }; }
+            if token(data,c,[34,98,111,111,116,115,116,114,97,112,95,98,111,117,110,100,97,114,121,34]) { return Status { ..s, section: 2, field: 0, independent: false }; }
+            return Status { ..s, section: 0, field: 0 };
+        }
+        if c.token_depth == 2 && s.section == 1 && token(data,c,[34,97,108,108,111,119,101,100,34]) {
+            return Status { ..s, field: 3 };
+        }
+        if c.token_depth == 2 && s.section == 2 && token(data,c,[34,112,121,116,104,111,110,95,114,117,110,110,101,114,95,99,97,108,108,115,34]) {
+            return Status { ..s, field: 4 };
+        }
+        return Status { ..s, field: 0 };
+    }
+    if s.field == 1 { return Status { ..s, field: 0, canonical: token(data,c,[34,110,97,116,105,118,101,95,99,97,110,111,110,105,99,97,108,34]) }; }
+    if s.field == 2 { return Status { ..s, field: 0, command: token(data,c,[34,109,110,99,115,32,116,101,115,116,34]) }; }
+    if s.field == 3 { return Status { ..s, field: 0, closed: c.token_kind == 5 }; }
+    if s.field == 4 { return Status { ..s, field: 0, independent: token(data,c,[48]) }; }
+    return s;
+}
+
+fn status(context: ApplicationContext) -> (result: ApplicationExit)
+    capability status_file
+    effect host_read authorized_by status_file
+{
+    let data: [byte; up_to 4096] = host_read();
+    let seed: Status = Status { reader: json.strict_init(), section: 0, field: 0,
+        canonical: false, command: false, closed: false, independent: false };
+    iterate i over data carrying s: Status = seed {
+        let reader: StrictCursor = json.strict_feed_byte(s.reader, data[i]);
+        next s = step(data, Status { ..s, reader: reader });
+    }
+    if json.strict_is_complete(s.reader) && s.canonical && s.command && s.closed && s.independent {
+        return app.success([]);
+    }
+    return app.failure([105,110,118,97,108,105,100,32,115,116,97,116,117,115], 1);
+}
+
+fn launcher(context: ApplicationContext) -> (result: ApplicationExit)
+    capability launcher_source
+    capability launcher_process
+    effect host_read authorized_by launcher_source
+    effect process_run authorized_by launcher_process
+{
+    let data: [byte; up_to 4096] = host_read();
+    if contains(data, [112,121,116,104,111,110,51]) || !contains(data, [34,36,77,78,67,83,95,66,73,78,34,32,116,101,115,116]) {
+        return app.failure([117,110,101,120,112,101,99,116,101,100,32,108,97,117,110,99,104,101,114], 1);
+    }
+    let env: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83], value: [47,100,101,102,105,110,105,116,101,108,121,47,109,105,115,115,105,110,103,47,109,110,99,115] };
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    let request: ProcessRequest = ProcessRequest {
+        program: [98,105,110,47,109,110,99,115,45,116,101,115,116], argv: [[116,101,115,116,115,47,115,101,108,102,95,115,117,105,116,101,46,109,110,99,115]], argv_count: 1,
+        current_dir: context.current_dir, environment: [env], environment_count: 1, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0, stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 10000
+    };
+    let obs: ProcessCapture = process_run(request);
+    if !obs.has_exit_code || obs.exit_code != 2 || obs.timed_out || obs.stderr_truncated || obs.stderr.len != 1 {
+        return app.failure([117,110,101,120,112,101,99,116,101,100,32,98,111,111,116,115,116,114,97,112,32,101,120,105,116], 1);
+    }
+    if !contains(obs.stderr[0], [116,114,117,115,116,101,100,32,98,111,111,116,115,116,114,97,112,32,101,120,101,99,117,116,97,98,108,101]) || contains(obs.stderr[0], [112,121,116,104,111,110]) {
+        return app.failure([117,110,101,120,112,101,99,116,101,100,32,100,105,97,103,110,111,115,116,105,99], 1);
+    }
+    return app.success([]);
+}
+
+
+fn compat(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compat_source
+    effect host_read authorized_by compat_source
+{
+    let data: [byte; up_to 4096] = host_read();
+    if data.len == 0 { return app.failure([101,109,112,116,121], 1); }
+    return app.success([]);
+}

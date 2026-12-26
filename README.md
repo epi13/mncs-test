@@ -12,9 +12,10 @@ durable test evidence and may be regenerated.
 
 ## Native verification
 
-Run all eleven commands under Project entry from the repository root.
-They exercise 75 declarations, including the self-suite's intentional
-skip. Each command retains its own native result in `.mncs/`.
+Run the Project entry commands from the repository root. Fourteen suites
+exercise 95 declarations, including the self-suite's intentional
+skip. Each suite retains its own native result in `.mncs/`. Three MNCS applications
+check the status document, launcher failure behavior and compatibility entrypoint.
 The project manifest also retains the Python integration checks for
 launchers, the compatibility API and cross-process evidence.
 
@@ -130,6 +131,30 @@ Native testing, verification, and conformance framework for MNCS and the broader
 
 ```bash
 ../mncs-language/target/release/mncs test tests/capture_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/capture_contracts.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/selection_work.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_work.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/selection_admission.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_admission.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/selection_pages.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_pages.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-status.json --step-budget 8000000 --grant-read-page status_file=native-userland-status.json
+```
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-launcher.json --step-budget 8000000 --grant-read-page launcher_source=bin/mncs-test --grant-process launcher_process=bin/mncs-test
+```
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-compat.json --step-budget 8000000 --grant-read-page compat_source=bin/mncs-test-compat
 ```
 
 Declared capabilities (declarations do not establish execution health):

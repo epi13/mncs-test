@@ -1,0 +1,16 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.entrypoint-compat",
+  "source": "../tests/entrypoint.mncs",
+  "module": "tests.entrypoint",
+  "entry_function": "compat",
+  "profile": "0.19",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "compat_source"
+  ],
+  "interface_identity": "9d3b68a5cb2de75a87040dea4d7c9e27b3cf774809f50980a3db46996b777ea7"
+}

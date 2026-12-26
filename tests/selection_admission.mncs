@@ -1,0 +1,67 @@
+mncs 0.19;
+module tests.selection_admission;
+use mncs.test.suite;
+use mncs.test.assertions;
+use mncs.test.verification_selection_v1 as selection;
+
+fn one() -> (result: [byte; up_to 1024]) { return [115,117,105,116,101,46,111,110,101]; }
+fn two() -> (result: [byte; up_to 1024]) { return [115,117,105,116,101,46,116,119,111]; }
+fn text(value: [byte; up_to 1024]) -> (result: SelectionPatternV1) {
+    return SelectionPatternV1 { is_text: true, identity: value };
+}
+fn star() -> (result: SelectionPatternV1) { return text([42]); }
+fn missing() -> (result: SelectionPatternV1) { return text([115,117,105,116,101,46,109,105,115,115,105,110,103]); }
+fn receipt(ids: [[byte; up_to 1024]; up_to 64]) -> (result: RecordedSelectionV1) {
+    return RecordedSelectionV1 { present: true, valid: true, count: ids.len, identities: ids };
+}
+fn scan(patterns: [SelectionPatternV1; up_to 64]) -> (result: SelectionScanV1) {
+    return SelectionScanV1 {
+        patterns_bounded: true, pattern_count: patterns.len, patterns: patterns,
+        inventory_complete: true, inventory_count: 2, inventory: [one(), two()],
+        inventory_sorted: [one(), two()], head: receipt([one(), two()]), candidate_count: 0, candidates: []
+    };
+}
+fn refused(request: SelectionScanV1) -> (result: bool) {
+    let d: SelectionDecisionV1 = selection.evaluate_scan(request);
+    return !d.provable && !d.head_matches;
+}
+fn ordered(d: SelectionDecisionV1, a: [byte; up_to 1024], b: [byte; up_to 1024]) -> (result: bool) {
+    return d.provable && d.head_matches && d.required_count == 2
+        && selection.same_identity(d.required[0], a) && selection.same_identity(d.required[1], b);
+}
+test wildcard_inventory_order() -> (result: TestResult) {
+    let base: SelectionScanV1 = scan([star()]);
+    let d: SelectionDecisionV1 = selection.evaluate_scan(SelectionScanV1 { ..base, inventory: [two(), one()] });
+    return from_assertion(equals_bool(true, ordered(d, two(), one()), 11501));
+}
+test exact_first_occurrence() -> (result: TestResult) {
+    let base: SelectionScanV1 = scan([text(two()), text(one()), text(two())]);
+    let third: [byte; up_to 1024] = [115,117,105,116,101,46,116,104,114,101,101];
+    let d: SelectionDecisionV1 = selection.evaluate_scan(SelectionScanV1 {
+        ..base, inventory_count: 3, inventory: [one(), two(), third], inventory_sorted: [one(), third, two()]
+    });
+    return from_assertion(equals_bool(true, ordered(d, two(), one()), 11502));
+}
+test reject_glob_and_unknown() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, refused(scan([text([115,117,105,116,101,46,42])]))
+        && refused(scan([missing()])), 11503));
+}
+test wildcard_short_circuit() -> (result: TestResult) {
+    let bad: SelectionPatternV1 = SelectionPatternV1 { is_text: false, identity: [] };
+    let d: SelectionDecisionV1 = selection.evaluate_scan(scan([star(), missing()]));
+    return from_assertion(equals_bool(true, d.provable && d.head_matches && refused(scan([bad, star()])), 11504));
+}
+test require_complete_inventory() -> (result: TestResult) {
+    let base: SelectionScanV1 = scan([star()]);
+    return from_assertion(equals_bool(true, ordered(selection.evaluate_scan(scan([])), one(), two())
+        && refused(SelectionScanV1 { ..base, inventory_complete: false }), 11505));
+}
+test duplicate_head_and_candidates() -> (result: TestResult) {
+    let base: SelectionScanV1 = scan([star()]);
+    let d: SelectionDecisionV1 = selection.evaluate_scan(SelectionScanV1 {
+        ..base, head: receipt([one(), one()]), candidate_count: 2,
+        candidates: [receipt([one(), two()]), receipt([one()])]
+    });
+    return from_assertion(equals_bool(true, !d.head_matches && d.candidate_count == 2
+        && d.candidate_matches[0] && !d.candidate_matches[1], 11506));
+}

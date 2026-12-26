@@ -1,0 +1,57 @@
+mncs 0.19;
+module tests.selection_work;
+use mncs.test.suite;
+use mncs.test.assertions;
+use mncs.test.verification_selection_v1 as selection;
+
+fn pattern(name: [byte; up_to 1024]) -> (result: SelectionPatternV1) {
+    return SelectionPatternV1 { is_text: true, identity: name };
+}
+
+fn check(patterns: [SelectionPatternV1; up_to 64], lengths: [u64; up_to 64], bytes: u64,
+         expected: u64, bounded: bool, witness: u64) -> (result: TestResult) {
+    let head: WorkRecordV1 = WorkRecordV1 { present: true, valid: true, byte_count: bytes };
+    let invalid: WorkRecordV1 = WorkRecordV1 { present: true, valid: false, byte_count: 1 };
+    let absent: WorkRecordV1 = WorkRecordV1 { present: false, valid: true, byte_count: 1 };
+    let scan: WorkScanV1 = WorkScanV1 {
+        limit: 131072, patterns: patterns, inventory_lengths: lengths,
+        head: head, candidates: [head, invalid, absent]
+    };
+    let cost: WorkResultV1 = selection.work_estimate(scan);
+    return from_assertion(equals_bool(true, cost.bounded == bounded
+        && (!bounded || cost.base_work == expected) && cost.head_work == bytes
+        && cost.candidate_count == 3 && cost.candidate_work[0] == bytes
+        && cost.candidate_work[1] == 0 && cost.candidate_work[2] == 0, witness));
+}
+
+test empty() -> (result: TestResult) {
+    return check([], [], 0, 0, true, 11401);
+}
+
+test wildcard() -> (result: TestResult) {
+    return check([pattern([42])], [2,2], 4, 2, true, 11402);
+}
+
+test single() -> (result: TestResult) {
+    return check([pattern([97])], [1,2,3], 6, 18, true, 11403);
+}
+
+test pair() -> (result: TestResult) {
+    return check([pattern([97]),pattern([98])], [1,2,3], 6, 39, true, 11404);
+}
+
+test stop_at_star() -> (result: TestResult) {
+    return check([pattern([97]),pattern([42]),pattern([105])], [1,2,3], 6, 18, true, 11405);
+}
+
+test stop_at_nontext() -> (result: TestResult) {
+    return check([SelectionPatternV1 { is_text: false, identity: [] },pattern([105])], [1,2,3], 6, 6, true, 11406);
+}
+
+test utf8_octets() -> (result: TestResult) {
+    return check([pattern([195,169])], [2,4], 6, 16, true, 11407);
+}
+
+test over_budget() -> (result: TestResult) {
+    return check([pattern([120]); 64], [1024; 64], 65536, 0, false, 11408);
+}

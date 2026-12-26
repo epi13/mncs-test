@@ -645,18 +645,14 @@ def test_native_selection_batches_by_head_and_candidate_comparisons(
     batch_sizes: list[int] = []
 
     def fake_native_app(_descriptor, request, **_kwargs):
-        if _descriptor == "test-selection-work.json":
-            # Each fixture scan has a wildcard and one two-byte identity.
-            # Fixed costs keep this transport test independent of policy.
-            assert all(scan["inventory_lengths"] == [2] for scan in request["scans"])
-            costs = [{
-                "bounded": True, "base_work": 0, "head_work": 2,
-                "candidate_count": len(scan["candidates"]),
-                "candidate_work": [2] * len(scan["candidates"])
-                + [0] * (64 - len(scan["candidates"])),
-            } for scan in request["scans"]]
-            return {"schema_version": "mncs.test-selection-work/1",
-                    "scan_count": len(costs), "scans": costs + [{}] * (8 - len(costs))}
+        if _descriptor == "test-selection-pages.json":
+            assert all(row["scan"]["inventory_lengths"] == [2] for row in request["scans"])
+            plans = [{
+                "bounded": True, "page_count": 1, "candidate_count": 64,
+                "page": [1] * 64, "work": [130] + [0] * 64,
+            } for row in request["scans"]]
+            return {"schema_version": "mncs.test-selection-pages/1",
+                    "scan_count": len(plans), "scans": plans + [{}] * (8 - len(plans))}
         scans = request["scans"]
         batch_sizes.append(sum(
             int(scan["head"]["present"]) + len(scan["candidates"])

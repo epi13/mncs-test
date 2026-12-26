@@ -1,0 +1,50 @@
+mncs 0.19;
+module tests.selection_pages;
+use mncs.test.suite;
+use mncs.test.assertions;
+use mncs.test.verification_selection_v1 as selection;
+use mncs.test.selection_pages as pages;
+
+fn candidate() -> (result: WorkRecordV1) {
+    return WorkRecordV1 { present: true, valid: true, byte_count: 1 };
+}
+
+fn fixture(n: u64, records: [WorkRecordV1; up_to 64], sizes: [u64; up_to 64]) -> (result: PageInput) {
+    let scan: WorkScanV1 = WorkScanV1 {
+        patterns: [], limit: n, head: candidate(), candidates: records, inventory_lengths: [1]
+    };
+    return PageInput { scan: scan, with_head: true, initial_bytes: 200, empty_bytes: 100, record_bytes: sizes };
+}
+
+test head_then_split() -> (result: TestResult) {
+    let p: PagePlan = pages.plan_pages(fixture(2, [candidate(); 3], [20; 3]));
+    return from_assertion(equals_bool(true, p.bounded && p.page_count == 2 && p.page[0] == 1
+        && p.page[1] == 2 && p.page[2] == 2 && p.work[0] == 2 && p.work[1] == 2, 11601));
+}
+test skip_oversized_and_resume() -> (result: TestResult) {
+    let p: PagePlan = pages.plan_pages(fixture(5, [candidate(); 3], [20,1048477,20]));
+    return from_assertion(equals_bool(true, p.page_count == 2 && p.page[0] == 1
+        && p.page[1] == 0 && p.page[2] == 2, 11602));
+}
+test tenth_count_digit() -> (result: TestResult) {
+    let b: PageInput = fixture(20, [candidate(); 10], [10; 10]);
+    let exact: PagePlan = pages.plan_pages(PageInput { ..b, initial_bytes: 1048457 });
+    let excess: PagePlan = pages.plan_pages(PageInput { ..b, initial_bytes: 1048458 });
+    return from_assertion(equals_bool(true, exact.page_count == 1 && excess.page_count == 2
+        && excess.page[8] == 1 && excess.page[9] == 2, 11603));
+}
+test missing_head_and_empty_history() -> (result: TestResult) {
+    let b: PageInput = fixture(0, [], []);
+    let p: PagePlan = pages.plan_pages(PageInput { ..b, with_head: false });
+    let q: PagePlan = pages.plan_pages(b);
+    return from_assertion(equals_bool(true, p.bounded && p.page_count == 0 && !q.bounded, 11604));
+}
+test maximum_layout() -> (result: TestResult) {
+    let p: PagePlan = pages.plan_pages(fixture(1, [candidate(); 64], [10; 64]));
+    return from_assertion(equals_bool(true, p.bounded && p.page_count == 65
+        && p.page[0] == 2 && p.page[63] == 65 && p.work[64] == 1, 11605));
+}
+test inconsistent_measurements() -> (result: TestResult) {
+    let p: PagePlan = pages.plan_pages(fixture(1, [candidate()], []));
+    return from_assertion(equals_bool(true, !p.bounded && p.page_count == 0, 11606));
+}

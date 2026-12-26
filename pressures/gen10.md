@@ -23,6 +23,11 @@ bin/mncs-test gen9 --dependency native/mncs/test/execution_adjudication_v1.mncs 
   tests/summary_contracts.mncs tests/compile_contracts.mncs
 bin/mncs-test gen9 --dependency ../mncs-stdlib/library/std/process.mncs \
   --dependency native/mncs/test/process_capture.mncs tests/capture_contracts.mncs
+bin/mncs-test gen9 \
+  --dependency ../mncs-stdlib/library/std/budget.mncs \
+  --dependency native/mncs/test/verification_selection_v1.mncs \
+  --dependency native/mncs/test/selection_pages.mncs \
+  tests/selection_work.mncs tests/selection_admission.mncs tests/selection_pages.mncs
 ```
 
 The provider and selection commands below also use the selected compiler.
@@ -31,7 +36,12 @@ suites add 30 declarations. They exercise native decisions independently
 of the Python integration checks that still cover transport. The 4096-byte
 repeat in capture_contracts requires the updated Gen 10 emitter.
 
-Both the release toolchain and Gen 10 passed 74 declarations across 11
+The three selection suites add 20 declarations covering costs, admission
+and page boundaries. The three entrypoint applications in the project
+manifest use Language a12b084 with explicit read-page and process grants.
+They check status, launcher behavior and compatibility independently.
+
+Both the release toolchain and Gen 10 passed 94 declarations across 14
 suites with one intentional skip. The new capture application preserved
 67,202 stdout bytes from self_suite in 17 pages. This exercises a single
 child process. The retained VM session still uses the host transport.

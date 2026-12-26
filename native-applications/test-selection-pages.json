@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.selection-pages",
+  "source": "../native/mncs/test/selection_pages.mncs",
+  "module": "mncs.test.selection_pages",
+  "entry_function": "page_app",
+  "profile": "0.19",
+  "interface_identity": "180695639b35f3d5f9fec81b659c29b80d939991423390441c33eeab1c3cfdd6",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}
