@@ -53,8 +53,8 @@ of the Python integration checks that still cover transport. The 4096-byte
 repeat in capture_contracts requires the updated Gen 10 emitter.
 
 The three selection suites add 27 declarations covering costs, admission
-and page boundaries. The eleven entrypoint applications in the project
-manifest require Language 0378206 or later and explicit grants.
+and page boundaries. The twelve entrypoint applications in the project
+manifest require Language 72fbf60 or later and explicit grants.
 They check status, launcher behavior, compatibility, structured commands and
 Gen 10 execution receipts across the integration fixtures and all 22 suites.
 Two entries check family selectors against the current inventory and a fixture.
@@ -63,7 +63,17 @@ and queue limits in twelve native tests.
 
 Five identity window tests cover last-row selection, prefix and suffix mismatches, full pages and empty inventories. The self-suite includes one intentional skip. The new capture application preserved
 67,202 stdout bytes from self_suite in 17 pages. This exercises a single
-child process. The retained VM session still uses the host transport.
+child process. The production runner still manages retained sessions in Python.
+
+## Retained VM identity test
+
+Language 72fbf60 supplies Profile 0.19 `structured_publish` and contextual
+`module` record fields. The [session regression](../docs/CANONICAL_VM.md)
+publishes a compiler artifact and validates a complete three-call VM transcript
+in MNCS. It sends all requests before reading the results. A runner that
+constructs the next request from the prior response still needs interactive
+I/O for a live process. Large suite artifacts can also exceed the 32,768-node
+structured input limit. The single-test fixture fits that bound.
 
 ## Inventory filtering and semantic recall
 
