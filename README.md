@@ -45,6 +45,17 @@ header defaults, normalized grants, test kinds, tags, diagnostic prefixes
 and the flag indicating when to supply empty arguments. Preserve explicit
 argument values from the source row at the same index.
 
+For TOML input, run the Gen 10 reader directly. The response contains
+the same review under `review`. On success, concatenate `pages` to recover
+the original manifest values as JSON, including opaque arguments and
+extensions. A rejected manifest returns no pages. Invalid syntax, dates,
+times and non-finite numbers fail at the input boundary.
+
+```text
+bin/mncs-test-manifest-toml mncs-test.toml .mncs/manifest.json
+../mncs-language/target/release/mncs run-app native-applications/test-manifest-toml-integration.json --grant-structured test_artifact --grant-process compiler=../mncs-language/target/release/mncs --step-budget 128000000 -- ../mncs-language/target/release/mncs
+```
+
 The separate header and declaration commands remain available for callers
 using the earlier formats. Use a `manifest` object
 with schema `mncs.test.manifest-input/1` for header and grant validation
@@ -621,8 +632,8 @@ No `[[tests]]` entry or handwritten suite is needed for ordinary runtime
 tests. `mncs test` consumes the compiler-owned declaration inventory directly,
 then selects and executes those declarations through one retained native
 session. The native command intentionally accepts a source and typed selection
-options; legacy TOML manifest handling remains in the explicit compatibility
-adapter.
+options. The compatibility adapter uses the native TOML reader for legacy
+manifests.
 
 The native modules are:
 
@@ -769,7 +780,7 @@ Stage 5  future: remove compatibility implementation after corpus parity
 The normal first-class runtime path uses one compiler invocation, one backend
 artifact, one retained `mncs-embed` session, one test batch, and native suite
 fold calls over that same session. If the native compiler/runtime is missing,
-the command fails closed. Python remains a file/TOML/process/ctypes
+the command fails closed. Python remains a file/process/ctypes
 compatibility boundary and independent oracle; it is not a canonical runner,
 assertion engine, or verdict engine.
 Independent Rust/Python tests remain valid where they are differential

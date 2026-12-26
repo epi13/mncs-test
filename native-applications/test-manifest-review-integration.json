@@ -5,7 +5,7 @@
   "module": "tests.manifest_review_integration",
   "entry_function": "run",
   "profile": "0.19",
-  "interface_identity": "b51db26b994649394f741c1f6d8100f810ad5e54d9d964ca86cd9db7d90d50ca",
+  "interface_identity": "f8c4cb9af29c5eb96fc2b1d6b3b4d17883edd3e4c3e3cc7acc3d83d09389e020",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

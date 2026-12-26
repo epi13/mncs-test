@@ -1,0 +1,19 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.manifest-toml-integration",
+  "source": "../tests/manifest_toml_integration.mncs",
+  "module": "tests.manifest_toml_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "d328f341d3dc1d07fe40e5907a6876fdf24d64e5379babb396b52ab28e9feb50",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    ".."
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact",
+    "compiler"
+  ]
+}

@@ -86,8 +86,11 @@ not silently included in the root module's inventory. A package tool can
 enumerate its explicit module targets without asking Python to recursively
 scan source text.
 
-The manifest adapter decodes TOML and passes a single unclassified document
-to `mncs.test.manifest_review`. MNCS checks the header, grant sets and test
+The adapter passes the manifest bytes to `mncs.test.manifest_toml`.
+The Gen 10 `mncs.structured-toml/1` projection derives a typed view and
+compact JSON pages from one read. Only a successful review releases the
+pages for argument and extension transport. Both JSON and TOML use the
+same field policy and `mncs.test.manifest_review` checks. MNCS checks the header, grant sets and test
 declarations in that order. It checks each row against the preceding
 identities, including identities before the old 16-row boundary. The first
 error returns a diagnostic with the original indices and no partial results.

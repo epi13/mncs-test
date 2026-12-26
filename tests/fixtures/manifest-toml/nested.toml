@@ -1,0 +1,21 @@
+# Typed values and extension fields remain attached to the original row.
+schema_version = "mncs.test-manifest/1"
+name = 'Unicode 東京'
+source = "process.mncs"
+module = "fixture.process"
+step_budget = 1_234
+timeout_seconds = 12
+libraries = ["."]
+
+[[tests]]
+id = "first"
+entry = "run"
+arguments = [{record = {answer = 0x2a, truth = true}}, [1, -2, 3.5, "α"]]
+tags = ["native", "雪"]
+"vendor.note" = 'unmodified'
+
+[[tests]]
+id = "second"
+entry = "check"
+kind = "diagnostic"
+diagnostic_codes = ["MNE", "MNP"]

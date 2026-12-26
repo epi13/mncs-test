@@ -1,0 +1,75 @@
+{
+  "schema_version": "mncs.test.manifest-toml-cases/1",
+  "cases": [
+    {
+      "path": "mncs-test.toml",
+      "digest": "9728f4cb1db5bfee09cabb1d8e6d9a918b5b226558d9d3b0dc3810e1247d1a4a",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/compile-fail.toml",
+      "digest": "5eedd1f7d23e5005d4aa3446f61766781d9f90081c9cc1a284930a6d2c213db2",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/compile-pass.toml",
+      "digest": "a3eaf3f0fee78afc74727c6478a0e5e56f99c56520846c6d6b784c85fdd5a636",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/compile-unexpected-success.toml",
+      "digest": "11199e22a9b30993fedce90656085197a4567549715582c3b58685705ac496bf",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/failing.toml",
+      "digest": "37c0213910c6f43b3b6888b79cf76a597bcda2d101b16b30d30638b8985bb952",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/first-class-failing.toml",
+      "digest": "2cbdc7f355852e192327866611667e09446d0fa0129587228fc0c0cb8ad23b8d",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/runtime-failure.toml",
+      "digest": "5c1997345091a3c872e7cb939e87e63487831c6c6238247b5c3f836556139865",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/unsupported.toml",
+      "digest": "b9a5ba3270080df8245466e57f3540281c966dfe7195638aed39e175a848e990",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/manifest-toml/nested.toml",
+      "digest": "48d452f14e1d060f13457f28af82522733d0ed83c1f52d391f0b0b7120261311",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/manifest-toml/pages.toml",
+      "digest": "fb581f20fb1d0735560d063f85270650843f67252789f9f1ed0c9d60df60662e",
+      "wide": true
+    },
+    {
+      "path": "tests/fixtures/manifest-toml/grants.toml",
+      "digest": "59d188d065ea8e67bae31e8380725b87186ba5038b615f01b52fcc4c4f736062",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/manifest-toml/wrong-schema.toml",
+      "digest": "",
+      "wide": false
+    },
+    {
+      "path": "tests/fixtures/manifest-toml/oversized-byte.toml",
+      "digest": "",
+      "wide": false
+    }
+  ],
+  "rejected": [
+    "tests/fixtures/manifest-toml/duplicate.toml",
+    "tests/fixtures/manifest-toml/nonfinite.toml",
+    "tests/fixtures/manifest-toml/datetime.toml"
+  ]
+}

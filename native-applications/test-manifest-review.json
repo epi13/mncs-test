@@ -5,7 +5,7 @@
   "module": "mncs.test.manifest_review",
   "entry_function": "run",
   "profile": "0.19",
-  "interface_identity": "32f2c99c7d70d637c2870d9b642efbe9d6e606024c36acb7235f61633891cbfb",
+  "interface_identity": "62f394454d4bd6a571cbb96507d9d8493e4f07e6e012061bff7bb28ee5d34cf6",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

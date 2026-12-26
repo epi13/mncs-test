@@ -26,7 +26,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-import tomllib
 from family_contract import (
     validate_inventory,
     validate_obligation_inventory,
@@ -77,8 +76,8 @@ PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES = 65536
 PUBLIC_RESULT_TEXT_MAX_INPUT_BYTES = 1_048_576
 CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES = 16896
 MANIFEST_SCHEMA = "mncs.test-manifest/1"
-MANIFEST_REVIEW_SCHEMA = "mncs.test.manifest-review/1"
-MANIFEST_REVIEW_RESULT = "mncs.test.manifest-review-result/1"
+MANIFEST_TOML_SCHEMA = "mncs.structured-toml/1"
+MANIFEST_TOML_RESULT = "mncs.test.toml-result/1"
 DISCOVERY_SCHEMA = "mncs.test-discovery/1"
 INVENTORY_SCHEMA = "mncs.test-inventory/1"
 EXPERIMENT_PROJECTION_SCHEMA = "mncs.test-experiment/1"
@@ -1486,12 +1485,16 @@ def resolve_run_mncs(binary: str | None, execution: str, cwd: Path) -> str:
     return resolve_mncs(binary, cwd)
 
 
-def validate_manifest(
-    raw: Any, manifest_path: Path, *, mncs: str | None = None,
-    cwd: Path | None = None, environment: dict[str, str] | None = None,
+def load_manifest(
+    path: Path, *, mncs: str | None = None, cwd: Path | None = None,
+    environment: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    if not isinstance(raw, dict):
-        raise ManifestError("manifest must be a TOML table")
+    """Transport a single source snapshot to the native TOML reader."""
+    try:
+        request = path.read_bytes()
+    except OSError as error:
+        raise ManifestError(f"cannot read manifest {path}: {error}") from error
+    manifest_path = path.resolve()
     root = Path(__file__).resolve().parents[1]
     cwd = cwd or root
     if environment is None:
@@ -1500,28 +1503,33 @@ def validate_manifest(
     if not selected:
         selected = str(root.parent / "mncs-language/target/release/mncs")
     try:
-        request = json.dumps(
-            {"schema_version": MANIFEST_REVIEW_SCHEMA, "manifest": raw},
-            allow_nan=False, ensure_ascii=False, separators=(",", ":"),
-        ).encode()
-    except (TypeError, ValueError, RecursionError) as error:
-        raise ManifestError(f"manifest cannot be represented as structured input: {error}") from error
-    try:
-        review = run_native_app(
-            "test-manifest-review.json", request,
-            request_schema=MANIFEST_REVIEW_SCHEMA, result_schema=MANIFEST_REVIEW_RESULT,
+        result = run_native_app(
+            "test-manifest-toml.json", request,
+            request_schema=MANIFEST_TOML_SCHEMA, result_schema=MANIFEST_TOML_RESULT,
             mncs=resolve_mncs(selected, cwd), cwd=cwd, environment=environment,
             step_budget=128_000_000,
         )
     except NativeInputBoundError as error:
         raise ManifestError(f"manifest exceeds the native input bounds: {error}") from error
-    except (NativeBudgetExhaustedError, NativeTransportError) as error:
+    except NativeTransportError as error:
+        _, invalid, reason = str(error).partition("invalid TOML: ")
+        if invalid:
+            raise ManifestError(f"invalid TOML in {path}: {reason}") from error
         raise AdapterError(f"native Test manifest review failed: {error}") from error
+    review = result.get("review")
+    if not isinstance(review, dict) or review.get("schema_version") != "mncs.test.manifest-review-result/1":
+        raise AdapterError("MNCS returned an invalid manifest review")
     if review.get("valid") is False:
         parts = review.get("error")
         if not isinstance(parts, list) or not parts or not all(isinstance(p, str) for p in parts):
             raise AdapterError("MNCS manifest review omitted its diagnostic")
         raise ManifestError("".join(parts))
+    try:
+        raw = json.loads("".join(result["pages"]))
+    except (KeyError, TypeError, ValueError) as error:
+        raise AdapterError("MNCS returned an invalid manifest document") from error
+    if not isinstance(raw, dict):
+        raise AdapterError("MNCS manifest document must be a table")
     tests = raw.get("tests", [])
     rows = review.get("tests")
     sets = review.get("host_grant_sets")
@@ -1564,22 +1572,6 @@ def validate_manifest(
     result["step_budget"] = review["step_budget"]
     result["timeout_seconds"] = review["timeout_seconds"]
     return result
-
-
-def load_manifest(
-    path: Path, *, mncs: str | None = None, cwd: Path | None = None,
-    environment: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    try:
-        with path.open("rb") as handle:
-            raw = tomllib.load(handle)
-    except OSError as error:
-        raise ManifestError(f"cannot read manifest {path}: {error}") from error
-    except tomllib.TOMLDecodeError as error:
-        raise ManifestError(f"invalid TOML in {path}: {error}") from error
-    return validate_manifest(
-        raw, path.resolve(), mncs=mncs, cwd=cwd, environment=environment,
-    )
 
 
 def read_source(path: Path) -> str:

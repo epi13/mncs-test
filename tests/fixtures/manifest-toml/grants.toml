@@ -1,0 +1,10 @@
+schema_version = 'mncs.test-manifest/1'
+name = "fixture-process"
+source = 'process.mncs'
+module = 'fixture.process'
+
+[[host_grant_sets]]
+test_case_identity = 'mncs:0.2:test-case:process::cancel'
+[[host_grant_sets.grants]]
+capability = "process_capability"
+locator = "/usr/bin/sleep"

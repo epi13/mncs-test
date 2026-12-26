@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.manifest-toml",
+  "source": "../native/mncs/test/manifest_toml.mncs",
+  "module": "mncs.test.manifest_toml",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "6370b1d595e00f6ffce792b1b1271e01f0a6331040699c5de4914353c7b40e5b",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

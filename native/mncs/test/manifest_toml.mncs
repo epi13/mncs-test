@@ -1,0 +1,44 @@
+mncs 0.19;
+module mncs.test.manifest_toml;
+use mncs.std.application.v1 as app;
+use mncs.test.manifest_review as validation;
+use mncs.test.manifest_projection as projection;
+
+// Both views originate from one granted read. The unmodified document
+// carries opaque arguments and extensions only after successful review.
+record Source {
+    manifest: validation.Manifest,
+    pages: [[byte; up_to 4096]; up_to 1024]
+}
+record Result {
+    schema_version: [byte; up_to 64],
+    review: validation.Review,
+    pages: [[byte; up_to 4096]; up_to 1024]
+}
+fn schema() -> (result: [byte; up_to 64]) {
+    return [109,110,99,115,46,116,101,115,116,46,116,111,109,108,45,114,101,115,117,108,116,47,49];
+}
+
+fn load(path: [byte; up_to 1024]) -> (result: Result)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let source: Source = structured_project(path, [109,110,99,115,46,115,116,114,117,99,116,117,114,101,100,45,116,111,109,108,47,49], projection.toml());
+    let checked: validation.Review = validation.review(source.manifest);
+    if !checked.valid {
+        return Result { schema_version: schema(), review: checked, pages: [] };
+    }
+    return Result { schema_version: schema(), review: checked, pages: source.pages };
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,109,97,110,105,102,101,115,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    let result: Result = load(context.argv[0]);
+    let published: u64 = structured_write(context.argv[1], schema(), result);
+    if published == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,109,97,110,105,102,101,115,116,32,114,101,115,117,108,116], 3); }
+    return app.success([]);
+}

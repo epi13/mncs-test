@@ -1,0 +1,47 @@
+mncs 0.19;
+module tests.manifest_toml_integration;
+use mncs.std.application.v1 as app;
+use mncs.test.manifest_toml as reader;
+use mncs.test.public_result_json_token_v1 as token;
+use mncs.core.sequences.v1 as seq;
+use tests.manifest_input_integration as transport;
+
+record Case { path: [byte; up_to 1024], digest: [byte; up_to 64], wide: bool }
+record Index { cases: [Case; up_to 32], rejected: [[byte; up_to 1024]; up_to 8] }
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact capability compiler
+    effect structured_read authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+    effect process_run authorized_by compiler
+{
+    if context.argv.len != 1 { return app.failure([101,120,112,101,99,116,101,100,32,99,111,109,112,105,108,101,114], 2); }
+    let index: Index = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,109,97,110,105,102,101,115,116,45,116,111,109,108,47,105,110,100,101,120,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,109,97,110,105,102,101,115,116,45,116,111,109,108,45,99,97,115,101,115,47,49]);
+    if index.cases.len != 13 || index.rejected.len != 3 { return app.failure([109,105,115,115,105,110,103,32,102,105,120,116,117,114,101,115], 1); }
+    iterate i over index.cases carrying passed: u64 = 0 {
+        let item: Case = index.cases[i];
+        let report: reader.Result = reader.load(item.path);
+        if report.review.valid != (item.digest.len != 0) { return app.failure(item.path, 1); }
+        if report.review.valid {
+            // Hash the entire JSON document, including opaque values and extensions.
+            if (report.pages.len > 1) != item.wide || !seq.equals_byte_view(token.hex_digest(sha256_pages(report.pages)), item.digest) {
+                return app.failure(item.path, 1);
+            }
+        } else {
+            if report.pages.len != 0 || report.review.error.len == 0 { return app.failure(item.path, 1); }
+        }
+        next passed = passed + 1;
+    }
+    let prefix: [byte; up_to 4096] = [101,114,114,111,114,58,32,110,97,116,105,118,101,32,97,112,112,108,105,99,97,116,105,111,110,32,114,101,116,117,114,110,101,100,32,105,110,118,97,108,105,100,95,114,101,113,117,101,115,116,58,32,105,110,118,97,108,105,100,32,84,79,77,76,58];
+    iterate j over index.rejected carrying failures: u64 = 0 {
+        let path: [byte; up_to 1024] = index.rejected[j];
+        let obs: ProcessCapture = process_run(transport.request(context, [
+            [114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,109,97,110,105,102,101,115,116,45,116,111,109,108,46,106,115,111,110], [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116],
+            [45,45,115,116,101,112,45,98,117,100,103,101,116], [49,50,56,48,48,48,48,48,48], [45,45], path, [46,109,110,99,115,47,114,101,106,101,99,116,101,100,45,116,111,109,108,46,106,115,111,110]
+        ]));
+        if !transport.complete(obs) || obs.exit_code != 3 || obs.stderr.len != 1 { return app.failure(path, 1); }
+        if obs.stderr[0].len < prefix.len || obs.stderr[0][0..prefix.len] != prefix { return app.failure(path, 1); }
+        next failures = failures + 1;
+    }
+    return app.success([49,54,32,110,97,116,105,118,101,32,84,79,77,76,32,99,97,115,101,115,32,112,97,115,115,101,100]);
+}

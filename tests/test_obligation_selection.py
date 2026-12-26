@@ -23,7 +23,7 @@ from mncs_test import (
     execute_repository_host_obligations,
     execute_repository_native_obligations,
     repository_host_environment,
-    validate_manifest,
+    load_manifest,
 )
 
 LANGUAGE_ROOT = WORKSPACE_ROOT / "mncs-language"
@@ -177,18 +177,11 @@ def test_repository_manifest_grant_is_exactly_selected_and_transported(
     identity = "mncs:0.2:test-case:process::cancel"
     other_identity = "mncs:0.2:test-case:process::observe"
     grant = {"capability": "process_capability", "locator": "/usr/bin/sleep", "bytes": []}
-    source = tmp_path / "process.mncs"
-    source.write_text("module fixture.process;\n", encoding="utf-8")
-    manifest = validate_manifest(
-        {
-            "schema_version": "mncs.test-manifest/1",
-            "name": "fixture-process",
-            "source": str(source),
-            "module": "fixture.process",
-            "host_grant_sets": [{"test_case_identity": identity, "grants": [grant]}],
-        },
-        tmp_path / "mncs-test.toml",
+    manifest = load_manifest(
+        ROOT / "tests/fixtures/manifest-toml/grants.toml",
+        mncs=str(MNCS), cwd=ROOT, environment=compiler_environment(),
     )
+    source = manifest['source_path']
     selected = [
         {"id": identity, "entry": "cancel", "kind": "unit", "tags": []},
         {"id": other_identity, "entry": "observe", "kind": "unit", "tags": []},
