@@ -3610,7 +3610,7 @@ def _cargo_test_target_paths(
 
 
 def _prepare_repository_obligation_context(
-    obligation_plan: dict[str, Any], manifest_path: Path
+    obligation_plan: dict[str, Any], manifest_path: Path, *, mncs: str, cwd: Path, environment: dict[str, str],
 ) -> dict[str, Any]:
     repository = obligation_plan.get("repository")
     if not isinstance(repository, dict) or repository.get("scope") != "repository_canonical":
@@ -3620,7 +3620,7 @@ def _prepare_repository_obligation_context(
     manifest_root = _repository_root_for_path(manifest_path)
     if root is None or manifest_root != root:
         raise ManifestError("repository-canonical plan and mncs-test manifest must belong to the same declared repository")
-    test_manifest = load_manifest(manifest_path)
+    test_manifest = load_manifest(manifest_path, mncs=mncs, cwd=cwd, environment=environment)
     try:
         test_manifest_relative = manifest_path.resolve().relative_to(root).as_posix()
     except ValueError as error:
@@ -3763,6 +3763,7 @@ def _verify_repository_obligation_identities(
     obligation_plan: dict[str, Any],
     context: dict[str, Any],
     compiler_inventory_document: dict[str, Any],
+    *, mncs: str, cwd: Path, environment: dict[str, str],
 ) -> None:
     if not context:
         return
@@ -3893,6 +3894,11 @@ def _verify_repository_obligation_identities(
         if selected_executor.get("argv") != argv or selected_executor.get("timeout_seconds") != timeout_seconds:
             raise ManifestError(f"project test {identity} command or timeout is stale")
 
+    bindings = _grant_bindings(
+        current_test_ids, context["test_manifest"], None, complete=True,
+        mncs=mncs, cwd=cwd, environment=environment,
+    )
+    host_grants = [assignment for _, assignment in bindings]
     for obligation in context["inventory"]["obligations"]:
         if obligation.get("scope") != "repository_canonical":
             continue
@@ -3905,23 +3911,6 @@ def _verify_repository_obligation_identities(
             raise ManifestError(f"unsupported declared repository executor for {identity}")
         source_paths = executor.get("source_paths", [])
         library_paths = executor.get("library_paths", [])
-        grant_sets = context["test_manifest"].get("host_grant_sets", [])
-        grants_by_test = {
-            item["test_case_identity"]: item["grants"]
-            for item in grant_sets
-            if isinstance(item, dict)
-            and isinstance(item.get("test_case_identity"), str)
-            and isinstance(item.get("grants"), list)
-        }
-        stale_grants = sorted(set(grants_by_test) - set(current_test_ids))
-        if stale_grants:
-            raise ManifestError(
-                f"native host grant selectors are absent from the current compiler inventory: {', '.join(stale_grants)}"
-            )
-        host_grants = [
-            {"test_case_identity": test_identity, "grants": grants_by_test[test_identity]}
-            for test_identity in current_test_ids if test_identity in grants_by_test
-        ]
         selected_executor = selected.get("executor", {})
         if (
             source_paths != [source_relative]
@@ -4414,47 +4403,53 @@ def apply_obligation_plan(
     }
 
 
-def _apply_host_grants(
-    tests: list[dict[str, Any]],
-    manifest: dict[str, Any],
-    obligation_plan: dict[str, Any] | None,
-) -> None:
-    grants_by_test = {
-        item["test_case_identity"]: item["grants"]
-        for item in manifest.get("host_grant_sets", [])
-        if isinstance(item, dict)
-        and isinstance(item.get("test_case_identity"), str)
-        and isinstance(item.get("grants"), list)
+def _grant_bindings(
+    inventory: list[str], manifest: dict[str, Any], plan: dict[str, Any] | None, *,
+    complete: bool, mncs: str, cwd: Path, environment: dict[str, str],
+) -> list[tuple[int, dict[str, Any]]]:
+    """Resolve native positions against the original, validated grant payloads."""
+    assignments = manifest.get("host_grant_sets", [])
+    if not assignments and plan is None:
+        return []
+    request = {
+        "schema_version": "mncs.test.grant-selection/1",
+        "inventory": inventory,
+        "manifest": assignments,
+        "scope": ((plan or {}).get("repository") or {}).get("scope", ""),
+        "obligations": (plan or {}).get("obligations", []),
+        "complete": complete,
     }
-    repository = obligation_plan.get("repository") if isinstance(obligation_plan, dict) else None
-    repository_canonical = (
-        isinstance(repository, dict) and repository.get("scope") == "repository_canonical"
+    try:
+        report = run_native_app(
+            "test-grant-selection.json", request, request_schema=request["schema_version"],
+            result_schema="mncs.test.grant-selection-result/1", mncs=mncs, cwd=cwd,
+            environment=environment, step_budget=128_000_000,
+        )
+    except NativeTransportError as error:
+        raise ManifestError(f"native grant selection failed: {error}") from error
+    if report["error"]:
+        raise ManifestError(report["error"] + ", ".join(report["identities"]))
+    bindings = []
+    for item in report["bindings"]:
+        i, j = item["position"], item["assignment"]
+        if (type(i) is not int or type(j) is not int or not 0 <= i < len(inventory)
+                or not 0 <= j < len(assignments) or (bindings and i <= bindings[-1][0])
+                or assignments[j]["test_case_identity"] != inventory[i]):
+            raise ManifestError("invalid native grant binding")
+        bindings.append((i, assignments[j]))
+    return bindings
+
+
+def _apply_host_grants(
+    tests: list[dict[str, Any]], manifest: dict[str, Any], obligation_plan: dict[str, Any] | None,
+    *, mncs: str, cwd: Path, environment: dict[str, str],
+) -> None:
+    bindings = _grant_bindings(
+        [test["id"] for test in tests], manifest, obligation_plan, complete=False,
+        mncs=mncs, cwd=cwd, environment=environment,
     )
-    if repository_canonical and obligation_plan is not None:
-        planned: dict[str, list[dict[str, Any]]] = {}
-        for obligation in obligation_plan.get("obligations", []):
-            if not isinstance(obligation, dict) or obligation.get("status") == "current":
-                continue
-            executor = obligation.get("executor")
-            if not isinstance(executor, dict) or executor.get("kind") != "native_first_class_test":
-                continue
-            for item in executor.get("host_grants", []):
-                if not isinstance(item, dict) or not isinstance(item.get("test_case_identity"), str):
-                    raise ManifestError("repository plan has malformed native host grant identities")
-                identity = item["test_case_identity"]
-                values = item.get("grants")
-                if not isinstance(values, list):
-                    raise ManifestError("repository plan has duplicate or malformed native host grants")
-                if grants_by_test.get(identity) != values:
-                    raise ManifestError(f"repository plan host grants are stale for first-class test {identity}")
-                if identity in planned and planned[identity] != values:
-                    raise ManifestError(f"repository plan has conflicting host grants for first-class test {identity}")
-                planned[identity] = values
-        grants_by_test = planned
-    for test in tests:
-        identity = test.get("id")
-        if isinstance(identity, str) and identity in grants_by_test:
-            test["host_grants"] = grants_by_test[identity]
+    for position, assignment in bindings:
+        tests[position]["host_grants"] = assignment["grants"]
 
 
 def selection_summary(
@@ -5977,7 +5972,9 @@ def run_manifest(args: argparse.Namespace) -> int:
         repository_context: dict[str, Any] = {}
         repository_native_sources: list[str] = []
         if repository_plan and obligation_plan is not None:
-            repository_context = _prepare_repository_obligation_context(obligation_plan, manifest_path)
+            repository_context = _prepare_repository_obligation_context(
+                obligation_plan, manifest_path, mncs=mncs, cwd=cwd, environment=environment,
+            )
             for item in obligation_plan.get("obligations", []):
                 executor = item.get("executor") if isinstance(item, dict) else None
                 if (
@@ -6076,6 +6073,7 @@ def run_manifest(args: argparse.Namespace) -> int:
                         obligation_plan,
                         repository_context,
                         test_inventory,
+                        mncs=mncs, cwd=cwd, environment=environment,
                     )
                 configured_tests = normalize_inventory_tests(test_inventory, manifest)
                 if verification_plan is not None and not repository_plan:
@@ -6183,7 +6181,7 @@ def run_manifest(args: argparse.Namespace) -> int:
                     selection_summary=native_selection_summary,
                 )
 
-        _apply_host_grants(configured_tests, manifest, obligation_plan)
+        _apply_host_grants(configured_tests, manifest, obligation_plan, mncs=mncs, cwd=cwd, environment=environment)
 
         manifest_for_run = dict(manifest)
         manifest_for_run["tests"] = configured_tests

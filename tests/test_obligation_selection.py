@@ -73,12 +73,9 @@ def test_repository_manifest_grant_is_exactly_selected_and_transported(
         {"id": identity, "entry": "cancel", "kind": "unit", "tags": []},
         {"id": other_identity, "entry": "observe", "kind": "unit", "tags": []},
     ]
-    _apply_host_grants(selected, manifest, None)
+    _apply_host_grants(selected, manifest, None, mncs=str(MNCS), cwd=ROOT, environment=compiler_environment())
     assert selected[0]["host_grants"] == [grant]
     assert "host_grants" not in selected[1]
-    focused = [{"id": identity, "entry": "cancel", "kind": "unit", "tags": []}]
-    _apply_host_grants(focused, manifest, {"scope": "changed_item"})
-    assert focused[0]["host_grants"] == [grant]
     assert canonical_execution_request(
         module="fixture.process", function="cancel", arguments=[], step_budget=10,
         host_grants=selected[0]["host_grants"],

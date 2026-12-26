@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.grant-selection",
+  "source": "../native/mncs/test/grant_selection.mncs",
+  "module": "mncs.test.grant_selection",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "25972fb12c6f7b13b52f8522beee65c6c8e9563efc7f9698f5f71a8a730c11aa",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

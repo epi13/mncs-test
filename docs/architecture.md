@@ -1357,3 +1357,21 @@ first-class failure, and result-summary application regressions pass after
 refreshing both dependent result-summary application interface identities.
 The sequence ABI and reducer remain Test-owned, so this slice required no
 Stdlib change.
+
+
+## Plan and grant selection
+
+The family adapter validates provenance, plan identities and vocabulary.
+`mncs.test.plan_selection` classifies the original obligation rows using
+the Commons status type. It sorts inventory offsets with the inventory
+search kernel, looks up test identities by binary search and emits positions
+in compiler order. Summary mode sorts obligations before discovery. Execution
+mode retains repository order and reports unresolved native obligations
+separately from absent test identities. Verification requests additionally
+require distinct inventory identities, an exact count and a nonempty match.
+
+`mncs.test.grant_selection` checks selectors against the complete inventory
+during repository binding and resolves grants against the selected subset
+before execution. It compares each requested grant with the corresponding
+manifest entry. The adapter checks returned positions against the original
+identities and forwards only the original manifest payload.

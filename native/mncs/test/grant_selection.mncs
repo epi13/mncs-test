@@ -1,0 +1,140 @@
+mncs 0.19;
+module mncs.test.grant_selection;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.obligation_selection as policy;
+use mncs.commons.family.obligations.v1 as contracts;
+use mncs.test.plan_selection as plan;
+
+// Work on the validated manifest and family plan. Return positions only.
+// A plan can restrict a grant but cannot supply a replacement payload.
+record Grant { capability_name: [byte; up_to 512], locator: [byte; up_to 512], bytes: [u64; up_to 4096] }
+record Assignment { test_case_identity: [byte; up_to 1024], grants: [Grant; up_to 32] }
+record Row { is_object: bool, value: Assignment }
+record Rows { kind: [byte; up_to 16], items: [Row; up_to 1024] }
+record Executor { kind: plan.Kind, host_grants: Rows }
+record Obligation { status: contracts.ObligationStatus, executor: Executor }
+record Request {
+    inventory: [[byte; up_to 1024]; up_to 4096], manifest: [Assignment; up_to 1024],
+    scope: [byte; up_to 128], complete: bool, obligations: [Obligation; up_to 1024]
+}
+record Binding { position: u64, assignment: u64 }
+record Response {
+    schema_version: [byte; up_to 64], bindings: [Binding; up_to 4096],
+    error: [byte; up_to 256], identities: [[byte; up_to 1024]; up_to 1024]
+}
+record Permissions { allowed: [bool; 1024], error: [byte; up_to 256], identity: [byte; up_to 1024] }
+record Output { values: [Binding; 4096], count: u64 }
+fn schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,103,114,97,110,116,45,115,101,108,101,99,116,105,111,110,45,114,101,115,117,108,116,47,49]; }
+fn same(left: Assignment, right: Assignment) -> (result: bool) {
+    if left.grants.len != right.grants.len { return false; }
+    iterate i over left.grants carrying ok: bool = true {
+        let a: Grant = left.grants[i];
+        let b: Grant = right.grants[i];
+        if a.capability_name != b.capability_name || a.locator != b.locator || a.bytes.len != b.bytes.len { return false; }
+        if !equal_bytes(a.bytes, b.bytes) { return false; }
+        next ok = true;
+    }
+    return ok;
+}
+fn equal_bytes(a: [u64; up_to 4096], b: [u64; up_to 4096]) -> (result: bool) {
+    iterate i over a carrying ok: bool = true {
+        if a[i] != b[i] || a[i] > 255 { return false; }
+        next ok = true;
+    }
+    return ok;
+}
+fn lookup(values: [Assignment; up_to 1024], id: [byte; up_to 1024]) -> (result: u64) {
+    iterate i over values carrying end: u64 = values.len {
+        if values[i].test_case_identity == id { return i; }
+        next end = values.len;
+    }
+    return end;
+}
+fn authorize(state: Permissions, manifest: [Assignment; up_to 1024], row: Obligation) -> (result: Permissions) {
+    if policy.is_current(row.status) || !seq.equals_byte_view(row.executor.kind.text, [110,97,116,105,118,101,95,102,105,114,115,116,95,99,108,97,115,115,95,116,101,115,116]) {
+        return state;
+    }
+    let sets: Rows = row.executor.host_grants;
+    if seq.equals_byte_view(sets.kind, [109,105,115,115,105,110,103]) { return state; }
+    if !seq.equals_byte_view(sets.kind, [97,114,114,97,121]) {
+        return Permissions { ..state, error: [114,101,112,111,115,105,116,111,114,121,32,112,108,97,110,32,104,97,115,32,109,97,108,102,111,114,109,101,100,32,110,97,116,105,118,101,32,104,111,115,116,32,103,114,97,110,116,115] };
+    }
+    iterate i over sets.items carrying permissions: Permissions = state {
+        let item: Assignment = sets.items[i].value;
+        let index: u64 = lookup(manifest, item.test_case_identity);
+        if !sets.items[i].is_object || index == manifest.len {
+            return Permissions { ..state, error: [114,101,112,111,115,105,116,111,114,121,32,112,108,97,110,32,104,111,115,116,32,103,114,97,110,116,115,32,97,114,101,32,115,116,97,108,101,32,102,111,114,32,102,105,114,115,116,45,99,108,97,115,115,32,116,101,115,116,32], identity: item.test_case_identity };
+        }
+        if !same(manifest[index], item) {
+            return Permissions { ..state, error: [114,101,112,111,115,105,116,111,114,121,32,112,108,97,110,32,104,111,115,116,32,103,114,97,110,116,115,32,97,114,101,32,115,116,97,108,101,32,102,111,114,32,102,105,114,115,116,45,99,108,97,115,115,32,116,101,115,116,32], identity: item.test_case_identity };
+        }
+        next permissions = Permissions { ..permissions, allowed: replace(permissions.allowed, index, true) };
+    }
+    return permissions;
+}
+fn permissions_for(request: Request) -> (result: Permissions) {
+    let restricted: bool = seq.equals_byte_view(request.scope, [114,101,112,111,115,105,116,111,114,121,95,99,97,110,111,110,105,99,97,108]);
+    let seed: Permissions = Permissions { allowed: [!restricted; 1024], error: [], identity: [] };
+    if !restricted { return seed; }
+    iterate i over request.obligations carrying state: Permissions = seed {
+        if state.error.len > 0 { return state; }
+        next state = authorize(state, request.manifest, request.obligations[i]);
+    }
+    return state;
+}
+fn observe(absent: plan.List, inventory: [[byte; up_to 1024]; up_to 4096], order: [u64; 4096],
+    pos: u64, id: [byte; up_to 1024]) -> (result: plan.List) {
+    if pos == inventory.len { return plan.insert(absent, id, true); }
+    if inventory[order[pos]] != id { return plan.insert(absent, id, true); }
+    return absent;
+}
+fn stale(request: Request) -> (result: plan.List) {
+    let order: [u64; 4096] = plan.order_by_id(request.inventory);
+    iterate i over request.manifest carrying absent: plan.List = plan.empty() {
+        let id: [byte; up_to 1024] = request.manifest[i].test_case_identity;
+        let pos: u64 = plan.lower_bound(request.inventory, order, id);
+        next absent = observe(absent, request.inventory, order, pos, id);
+    }
+    return absent;
+}
+fn decide(request: Request) -> (result: Response) {
+    let permissions: Permissions = permissions_for(request);
+    let none: Response = Response { schema_version: schema(), bindings: [], error: [], identities: [] };
+    if permissions.error.len != 0 {
+        return Response { ..none, error: permissions.error, identities: [permissions.identity] };
+    }
+    if request.complete {
+        let missing: plan.List = stale(request);
+        if missing.count > 0 {
+            return Response { ..none, error: [110,97,116,105,118,101,32,104,111,115,116,32,103,114,97,110,116,32,115,101,108,101,99,116,111,114,115,32,97,114,101,32,97,98,115,101,110,116,32,102,114,111,109,32,116,104,101,32,99,117,114,114,101,110,116,32,99,111,109,112,105,108,101,114,32,105,110,118,101,110,116,111,114,121,58,32], identities: plan.finish(missing) };
+        }
+    }
+    let blank: Binding = Binding { position: 0, assignment: 0 };
+    let seed: Output = Output { count: 0, values: [blank; 4096] };
+    iterate i over request.inventory carrying out: Output = seed {
+        let index: u64 = lookup(request.manifest, request.inventory[i]);
+        let binding: Binding = Binding { position: i, assignment: index };
+        let include: bool = index < request.manifest.len && permissions.allowed[select(index < 1024, index, 0)];
+        next out = Output { count: out.count + select(include, 1, 0), values: replace(out.values, out.count, binding) };
+    }
+    return Response { ..none, bindings: out.values[0..out.count] };
+}
+fn review(path: [byte; up_to 1024]) -> (result: Response)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"manifest.*.grants.*.capability_name":"capability","obligations.*.executor":{},"obligations.*.executor.kind":{"scalar":true},"obligations.*.executor.host_grants":{"inspect":"rows"},"obligations.*.executor.host_grants.items.*.value.grants.*.capability_name":"capability"}
+    let request: Request = structured_project(path, [109,110,99,115,46,116,101,115,116,46,103,114,97,110,116,45,115,101,108,101,99,116,105,111,110,47,49], [123,34,109,97,110,105,102,101,115,116,46,42,46,103,114,97,110,116,115,46,42,46,99,97,112,97,98,105,108,105,116,121,95,110,97,109,101,34,58,34,99,97,112,97,98,105,108,105,116,121,34,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,34,58,123,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,107,105,110,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,104,111,115,116,95,103,114,97,110,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,114,111,119,115,34,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,101,120,101,99,117,116,111,114,46,104,111,115,116,95,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,46,42,46,99,97,112,97,98,105,108,105,116,121,95,110,97,109,101,34,58,34,99,97,112,97,98,105,108,105,116,121,34,125]);
+    return decide(request);
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    let size: u64 = structured_write(context.argv[1], schema(), review(context.argv[0]));
+    if size == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,103,114,97,110,116,32,115,101,108,101,99,116,105,111,110], 3); }
+    return app.success([]);
+}

@@ -100,6 +100,19 @@ of up to 1,024 UTF-8 bytes each. Obligation requests support 1,024 rows and
 1,024 test references per row. The compiler's document and step limits
 also apply.
 
+Use the grant selector with a reviewed manifest and validated plan.
+Each binding pairs a test position with an assignment in that manifest.
+For repository-canonical execution only pending native executors with
+matching grants can authorize an assignment. Grant order, capabilities,
+locators and byte payloads must match exactly. With `complete` enabled,
+the inventory must include every manifest selector. Check `error` before
+applying bindings.
+
+```bash
+bin/mncs-test-grant-selection tests/fixtures/grant-selection/canonical.json .mncs/grants.json
+../mncs-language/target/release/mncs run-app native-applications/test-grant-selection-integration.json --grant-structured test_artifact --step-budget 128000000
+```
+
 ## Family checks
 
 Run the native readers directly with `MNCS` pointing to the release compiler.

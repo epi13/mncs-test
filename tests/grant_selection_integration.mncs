@@ -1,0 +1,24 @@
+mncs 0.19;
+module tests.grant_selection_integration;
+use mncs.std.application.v1 as app;
+use mncs.test.grant_selection as selection;
+
+record Case { path: [byte; up_to 1024], digest: [byte; up_to 64] }
+record Index { cases: [Case; up_to 32] }
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_digest authorized_by test_artifact
+{
+    let index: Index = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,103,114,97,110,116,45,115,101,108,101,99,116,105,111,110,47,105,110,100,101,120,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,103,114,97,110,116,45,115,101,108,101,99,116,105,111,110,45,99,97,115,101,115,47,49]);
+    if index.cases.len != 16 { return app.failure([109,105,115,115,105,110,103,32,103,114,97,110,116,32,99,97,115,101,115], 1); }
+    iterate i over index.cases carrying checked: u64 = 0 {
+        let item: Case = index.cases[i];
+        let report: selection.Response = selection.review(item.path);
+        let digest: [byte; up_to 64] = structured_digest(report);
+        if digest != item.digest { return app.failure(item.path, 1); }
+        next checked = checked + 1;
+    }
+    return app.success([49,54,32,110,97,116,105,118,101,32,103,114,97,110,116,32,115,101,108,101,99,116,105,111,110,115,32,112,97,115,115,101,100]);
+}

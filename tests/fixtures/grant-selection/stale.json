@@ -1,0 +1,37 @@
+{
+  "schema_version": "mncs.test.grant-selection/1",
+  "manifest": [
+    {
+      "test_case_identity": "a",
+      "grants": [
+        {
+          "capability": "process_capability",
+          "locator": "/usr/bin/sleep",
+          "bytes": [
+            0,
+            255
+          ]
+        }
+      ]
+    },
+    {
+      "test_case_identity": "b",
+      "grants": [
+        {
+          "capability": "process_capability",
+          "locator": "/usr/bin/sleep",
+          "bytes": [
+            0,
+            255
+          ]
+        }
+      ]
+    }
+  ],
+  "inventory": [
+    "c"
+  ],
+  "complete": true,
+  "scope": "",
+  "obligations": []
+}

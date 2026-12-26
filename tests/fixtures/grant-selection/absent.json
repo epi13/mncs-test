@@ -1,0 +1,46 @@
+{
+  "schema_version": "mncs.test.grant-selection/1",
+  "manifest": [
+    {
+      "test_case_identity": "a",
+      "grants": [
+        {
+          "capability": "process_capability",
+          "locator": "/usr/bin/sleep",
+          "bytes": [
+            0,
+            255
+          ]
+        }
+      ]
+    }
+  ],
+  "inventory": [
+    "b"
+  ],
+  "complete": false,
+  "scope": "repository_canonical",
+  "obligations": [
+    {
+      "status": "new_execution_required",
+      "executor": {
+        "kind": "native_first_class_test",
+        "host_grants": [
+          {
+            "test_case_identity": "a",
+            "grants": [
+              {
+                "capability": "process_capability",
+                "locator": "/usr/bin/sleep",
+                "bytes": [
+                  0,
+                  255
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
