@@ -24,52 +24,25 @@ class BudgetExhausted(Exception):
         self.diagnostic = diagnostic
 
 
-def call(artifact, build, args, step_budget):
-    module, function = build["target"].split(":function:", 1)[1].split("::")
-    ref = None
-    if "test_binding" in build:
-        binding = build["test_binding"]
-        ref = {k: binding[k] for k in ("callable_identity", "declaration_identity",
-                                        "test_case_identity", "signature_identity")}
-        ref["artifact_identity"] = build["artifact_id"]
-    request = dict(schema_version="mncs.vm.session/1", id=1, callable_reference=ref,
-                   request=dict(schema_version="0.1", arguments=args, step_budget=step_budget,
-                                target=dict(module=module, function=function)))
-    proc = subprocess.run([VM, "serve", "--artifact", artifact], input=json.dumps(request)+"\n",
-                          stdout=subprocess.PIPE, text=True, check=True, timeout=120)
-    ready, reply = map(json.loads, proc.stdout.splitlines())
-    if (ready.get("status") != "ready" or ready.get("artifact_id") != build["artifact_id"]
-            or reply.get("id") != 1 or not reply.get("ok")
-            or reply["result"]["execution"]["artifact_identity"] != build["artifact_id"]
-            or reply["result"]["execution"]["invoked_callable"] != ref):
-        raise ValueError("VM refused invocation " + str(reply.get("reason", "")))
-    return reply["result"]
-
-
 def execute(folder, sources, target, args=(), declaration=None, step_budget=1000000):
     artifact = folder / "program.json"
     build = frontend.gen9.build(sources, target, frontend.SEED, VM, artifact,
                                test_declaration=declaration)
-    record = call(artifact, build, args, step_budget)
-    execution_record = record["record"]
-    if execution_record["artifact_id"] != build["artifact_id"]:
-        raise ValueError("artifact mismatch")
-    if (declaration is not None and record["outcome"]["kind"] == "budget_exhausted"
-            and execution_record["outcome"] == record["outcome"]
-            and not execution_record["returned"]):
-        raise BudgetExhausted(dict(
-            schema_version="mncs.test-gen9.execution-diagnostic/1",
-            artifact_identity=build["artifact_id"],
-            test_binding=build["test_binding"],
-            requested_step_budget=step_budget,
-            outcome=record["outcome"],
-            resource_limits=execution_record["resource_limits"],
-            usage=execution_record["usage"]))
-    if (record["outcome"]["kind"] != "completed"
-            or record["execution"]["status"] != "returned"
-            or len(record["execution"]["returned"]) != 1
-            or len(execution_record["returned"]) != 1):
-        raise ValueError("incomplete execution")
+    request = folder / "call.json"
+    request.write_text(json.dumps(dict(
+        schema_version="mncs.test.generation-call/1", build=build,
+        arguments=args, step_budget=step_budget)))
+    vm = str(VM.resolve())
+    proc = subprocess.run([
+        "mncs-gen10", "run-app", ROOT / "native-applications/test-generation-vm.json",
+        "--workspace-cache", ROOT, "--grant-process", "vm=" + vm,
+        "--grant-structured", "transport", "--step-budget", "128000000",
+        "--", vm, artifact.name, request.name,
+    ], cwd=folder, stdout=subprocess.PIPE, timeout=180)
+    if proc.returncode == 3 and proc.stdout:
+        raise BudgetExhausted(json.loads(proc.stdout))
+    proc.check_returncode()
+    record = json.loads(proc.stdout)["result"]
     artifact.unlink()
     # The VM already emits lossless request values. Pass them straight into
     # subsequent calls instead of rebuilding nominal records and variants.

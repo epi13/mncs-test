@@ -1,0 +1,14 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.transport-launcher",
+  "source": "../native/mncs/test/transport_launcher.mncs",
+  "module": "mncs.test.transport_launcher",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "fabf9cfdf013a849d82e55f8648a21ecf09d5f8615816ff6238db0b2312bd1d2",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": []
+}

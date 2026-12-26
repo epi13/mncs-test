@@ -40,6 +40,8 @@ fn all_bound(report: Report) -> (result: bool) {
 }
 
 fn request(context: ApplicationContext, args: [[byte; up_to 1024]; up_to 256]) -> (result: ProcessRequest) {
+    let path: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [80,65,84,72], value: context.environment[0].value };
+    let runtime: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [88,68,71,95,82,85,78,84,73,77,69,95,68,73,82], value: context.environment[1].value };
     let disabled: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83], value: [47,97,98,115,101,110,116] };
     let probe: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,67,79,77,80,73,76,69,82,95,80,82,79,66,69], value: [47,97,98,115,101,110,116] };
     let generation: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,67,79,77,80,73,76,69,82,95,71,69,78,69,82,65,84,73,79,78], value: [49,48] };
@@ -48,7 +50,7 @@ fn request(context: ApplicationContext, args: [[byte; up_to 1024]; up_to 256]) -
     };
     return ProcessRequest {
         program: [98,105,110,47,109,110,99,115,45,116,101,115,116], argv: args, argv_count: args.len,
-        current_dir: context.current_dir, environment: [disabled, probe, generation], environment_count: 3,
+        current_dir: context.current_dir, environment: [disabled, probe, generation, path, runtime], environment_count: 5,
         resources: resources, stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
         stdout_limit: 4194304, stderr_limit: 4194304, deadline_ms: 240000
     };
@@ -115,6 +117,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect process_run authorized_by runner
     effect structured_read authorized_by receipts
 {
+    if context.environment_count != 2 { return app.failure([80,65,84,72,32,97,110,100,32,88,68,71,95,82,85,78,84,73,77,69,95,68,73,82,32,114,101,113,117,105,114,101,100], 1); }
     // The VM serializes sorted name/value pairs. Check the name before
     // using the value so a future summary layout cannot silently pass.
     let name_path: [byte; up_to 1024] = [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,48];
@@ -247,6 +250,7 @@ fn batch(context: ApplicationContext) -> (result: ApplicationExit)
     effect process_run authorized_by runner
     effect structured_read authorized_by receipts
 {
+    if context.environment_count != 2 { return app.failure([80,65,84,72,32,97,110,100,32,88,68,71,95,82,85,78,84,73,77,69,95,68,73,82,32,114,101,113,117,105,114,101,100], 1); }
     let spec: Batch = structured_read([116,101,115,116,115,47,103,101,110,101,114,97,116,105,111,110,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,45,103,101,110,101,114,97,116,105,111,110,45,98,97,116,99,104,47,49]);
     iterate i over spec.jobs carrying valid: bool = spec.jobs.len > 0 {
         next valid = valid && valid_group(spec.jobs[i]);

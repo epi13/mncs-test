@@ -1,0 +1,14 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.vm-launcher",
+  "source": "../native/mncs/test/launcher.mncs",
+  "module": "mncs.test.launcher",
+  "entry_function": "vm",
+  "profile": "0.19",
+  "interface_identity": "250cc7a0bb83ae9180e7aea8584d11c65a13069b5884abf6d3da541389add54d",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": []
+}

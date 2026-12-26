@@ -8,7 +8,9 @@
   "libraries": [
     "../../mncs-stdlib/library"
   ],
-  "environment_keys": [],
+  "environment_keys": [
+    "PATH"
+  ],
   "required_capabilities": [
     "launcher_source",
     "launcher_process"

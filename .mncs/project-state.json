@@ -5,6 +5,7 @@
     "../mncs-language/target/release/mncs test tests/self_suite.mncs --library native --library ../mncs-stdlib/library --result .mncs/self_suite.json --format json",
     "../mncs-language/target/release/mncs test tests/provider_cross_module.mncs --library native --library ../mncs-stdlib/library --result .mncs/provider_cross_module.json --format json",
     "../mncs-language/target/release/mncs test tests/runner_policy.mncs --library native --library ../mncs-stdlib/library --result .mncs/runner_policy.json --format json",
+    "../mncs-language/target/release/mncs test tests/launcher_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/launcher_contracts.json --format json",
     "../mncs-language/target/release/mncs test tests/gen9_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/gen9_contracts.json --format json",
     "../mncs-language/target/release/mncs test tests/generation_options.mncs --library native --library ../mncs-stdlib/library --result .mncs/generation_options.json --format json",
     "../mncs-language/target/release/mncs test tests/provider_receipts.mncs --library native --library ../mncs-stdlib/library --result .mncs/provider_receipts.json --format json",

@@ -1,13 +1,17 @@
-#!/usr/bin/env bash
-# Canonical executable adapter for provider-owned family verification.
-#
-# Usage: mncs-test-verify [--repo DIR] [--mncs PATH] [--format text|json] ...
-#
-# Evaluates one repository's verification obligations the native way:
-# measure, native coherence selection, identity-bound execution, native
-# digest, content-addressed receipts, Store vault. See
-# tools/mncs_test_verify.py for the transport; policy lives in
-# mncs.test.verification_coherence and mncs.test.digest.
-set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec python3 "$SCRIPT_DIR/../tools/mncs_test_verify.py" "$@"
+#!/usr/bin/env -S mncs-gen10 run-launcher
+{
+  "schema_version": "mncs.launcher/1",
+  "descriptor": "../native-applications/test-transport-launcher.json",
+  "step_budget": 2000000,
+  "inspect_arguments": 0,
+  "routes": {
+    "transport": {
+      "program": "python3",
+      "prefix": [
+        {
+          "relative": "../tools/mncs_test_verify.py"
+        }
+      ]
+    }
+  }
+}

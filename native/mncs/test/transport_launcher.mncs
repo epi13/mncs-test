@@ -1,0 +1,9 @@
+mncs 0.19;
+module mncs.test.transport_launcher;
+use mncs.std.application.v1 as app;
+
+// The explicit compatibility and verification commands forward all arguments.
+fn run(context: ApplicationContext) -> (result: ApplicationExit) {
+    if !app.context_is_bounded(context) { return app.failure([97,114,103,118], 2); }
+    return app.success([116,114,97,110,115,112,111,114,116]);
+}

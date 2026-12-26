@@ -1,0 +1,40 @@
+mncs 0.19;
+module tests.launcher_contracts;
+use mncs.test.suite;
+use mncs.test.assertions;
+use mncs.std.application.v1 as app;
+use mncs.test.launcher as launch;
+use mncs.test.generation_vm as vm;
+
+fn selected(args: [[byte; up_to 1024]; up_to 256], route: [byte; up_to 1024]) -> (result: bool) {
+    let reply: ApplicationExit = launch.select_command(args);
+    return reply.exit_code == 0 && reply.stderr.len == 0 && reply.stdout == route;
+}
+test default_and_explicit_suite() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, selected([], [116,101,115,116]) && selected([[116,101,115,116,115,47,115,101,108,102,95,115,117,105,116,101,46,109,110,99,115]], [116,101,115,116]), 12501));
+}
+test explicit_generation_and_vm() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, selected([[103,101,110,57]], [103,101,110,101,114,97,116,105,111,110]) && selected([[118,109]], [118,109]), 12502));
+}
+test reject_implicit_compatibility() -> (result: TestResult) {
+    let denied: [[byte; up_to 1024]; 7] = [[99,111,109,112,97,116], [111,114,97,99,108,101], [100,105,115,99,111,118,101,114], [118,97,108,105,100,97,116,101,45,109,97,110,105,102,101,115,116], [114,117,110], [114,117,110,45,99,104,101,99,107], [114,101,112,108,97,121]];
+    iterate i over denied carrying valid: bool = true {
+        let reply: ApplicationExit = launch.select_command([denied[i]]);
+        next valid = valid && reply.exit_code == 2 && reply.stdout.len == 0 && reply.stderr.len > 0;
+    }
+    return from_assertion(equals_bool(true, valid, 12503));
+}
+test command_must_match_in_full() -> (result: TestResult) {
+    return from_assertion(equals_bool(true, selected([[103,101,110,57,46,109,110,99,115]], [116,101,115,116]) && selected([[118,109,47,111,110,101,46,109,110,99,115]], [116,101,115,116])
+        && selected([[45,45,102,105,108,116,101,114], [114,117,110]], [116,101,115,116]), 12504));
+}
+test embedded_json_removes_one_terminator() -> (result: TestResult) {
+    let inline: [[byte; up_to 4096]; up_to 1024] = vm.field([[123,125,10]]);
+    let split: [[byte; up_to 4096]; up_to 1024] = vm.field([[123,125],[10]]);
+    return from_assertion(equals_bool(true, vm.same(inline, [[123,125]]) && vm.same(inline, split), 12505));
+}
+test first_line_can_cross_capture_pages() -> (result: TestResult) {
+    let first: vm.Boundary = vm.boundary([[123,125],[10,123,125,10]]);
+    let missing: vm.Boundary = vm.boundary([[123,125]]);
+    return from_assertion(equals_bool(true, first.page == 1 && first.offset == 1 && missing.offset == 0, 12506));
+}

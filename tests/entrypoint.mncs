@@ -89,17 +89,19 @@ fn launcher(context: ApplicationContext) -> (result: ApplicationExit)
     effect process_run authorized_by launcher_process
 {
     let data: [byte; up_to 4096] = host_read();
-    if contains(data, [112,121,116,104,111,110,51]) || !contains(data, [34,36,77,78,67,83,95,66,73,78,34,32,116,101,115,116]) {
+    if contains(data, [112,121,116,104,111,110,51]) || !contains(data, [109,110,99,115,46,108,97,117,110,99,104,101,114,47,49]) {
         return app.failure([117,110,101,120,112,101,99,116,101,100,32,108,97,117,110,99,104,101,114], 1);
     }
+    if context.environment_count != 1 { return app.failure([80,65,84,72,32,114,101,113,117,105,114,101,100], 1); }
+    let path: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [80,65,84,72], value: context.environment[0].value };
     let env: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83], value: [47,100,101,102,105,110,105,116,101,108,121,47,109,105,115,115,105,110,103,47,109,110,99,115] };
     let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
         memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
     };
     let request: ProcessRequest = ProcessRequest {
         program: [98,105,110,47,109,110,99,115,45,116,101,115,116], argv: [[116,101,115,116,115,47,115,101,108,102,95,115,117,105,116,101,46,109,110,99,115]], argv_count: 1,
-        current_dir: context.current_dir, environment: [env], environment_count: 1, resources: resources,
-        stdin: [], stdin_chunks: [], stdin_chunk_count: 0, stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 10000
+        current_dir: context.current_dir, environment: [env, path], environment_count: 2, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0, stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 60000
     };
     let obs: ProcessCapture = process_run(request);
     if !obs.has_exit_code || obs.exit_code != 2 || obs.timed_out || obs.stderr_truncated || obs.stderr.len != 1 {

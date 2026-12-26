@@ -1,0 +1,176 @@
+mncs 0.19;
+module mncs.test.generation_vm;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.std.json_emit.v1 as json;
+use mncs.test.execution_requests as docs;
+
+record Build {
+    artifact_id: [byte; up_to 1024], target: [byte; up_to 1024],
+    test_binding: [[byte; up_to 4096]; up_to 4]
+}
+record Input { build: Build, arguments: [[byte; up_to 4096]; up_to 240], step_budget: u64 }
+record Target { module: [byte; up_to 1024], function: [byte; up_to 1024] }
+record Binding {
+    callable_identity: [byte; up_to 1024], declaration_identity: [byte; up_to 1024],
+    signature_identity: [byte; up_to 1024], test_case_identity: [byte; up_to 1024],
+    module: [byte; up_to 1024], function: [byte; up_to 1024]
+}
+record Reference {
+    artifact_identity: [byte; up_to 1024], callable_identity: [byte; up_to 1024],
+    declaration_identity: [byte; up_to 1024], signature_identity: [byte; up_to 1024],
+    test_case_identity: [byte; up_to 1024]
+}
+record Ready { status: [byte; up_to 64], artifact_id: [byte; up_to 1024] }
+record Returns { kind: [byte; up_to 16], count: u64 }
+record Execution {
+    artifact_identity: [byte; up_to 1024], invoked_callable: [[byte; up_to 4096]; up_to 4],
+    status: [byte; up_to 64], returned: Returns
+}
+record Trace {
+    artifact_id: [byte; up_to 1024], outcome: [[byte; up_to 4096]; up_to 1], returned: Returns,
+    resource_limits: [[byte; up_to 4096]; up_to 8], usage: [[byte; up_to 4096]; up_to 8]
+}
+record Result { execution: Execution, record: Trace, outcome: [[byte; up_to 4096]; up_to 1] }
+record Reply { id: u64, ok: bool, result: Result }
+record PagedApplicationExit {
+    stdout: [[byte; up_to 4096]; up_to 1024], stderr: [byte; up_to 1024], exit_code: i64
+}
+
+fn reject(message: [byte; up_to 1024]) -> (result: PagedApplicationExit) {
+    return PagedApplicationExit { stdout: [], stderr: message, exit_code: 3 };
+}
+fn split(name: [byte; up_to 1024]) -> (result: Target) {
+    let empty: Target = Target { module: [], function: [] };
+    let prefix: [byte; up_to 64] = [109,110,99,115,58,48,46,50,58,102,117,110,99,116,105,111,110,58];
+    if name.len < prefix.len + 4 { return empty; }
+    if name[0..prefix.len] != prefix { return empty; }
+    iterate i over name carrying done: bool = false {
+        if i > prefix.len && i + 2 < name.len && name[i] == 58 {
+            if name[i + 1] != 58 { return empty; }
+            return Target { module: name[prefix.len..i], function: name[i + 2..name.len] };
+        }
+        next done = true;
+    }
+    return empty;
+}
+// structured_encode terminates a complete document with LF. Strip it when embedding a field.
+fn field(pages: [[byte; up_to 4096]; up_to 1024]) -> (result: [[byte; up_to 4096]; up_to 1024]) {
+    let i: u64 = pages.len - 1;
+    let last: [byte; up_to 4096] = pages[i];
+    if last.len == 1 { return pages[0..i]; }
+    let doc: docs.Document = docs.put(docs.append(docs.start(), pages[0..i]), last[0..last.len - 1]);
+    return doc.parts[0..doc.count];
+}
+fn reference(build: Build, target: Target) -> (result: [[byte; up_to 4096]; up_to 1024])
+    capability transport
+    effect structured_read authorized_by transport
+    effect structured_write authorized_by transport
+{
+    if build.test_binding.len == 0 { return [[110,117,108,108]]; }
+    let b: Binding = structured_decode(build.test_binding, []);
+    if b.callable_identity != build.target || b.module != target.module || b.function != target.function
+        || b.test_case_identity.len == 0 || b.declaration_identity.len == 0 || b.signature_identity.len == 0 { return []; }
+    let ref: Reference = Reference { artifact_identity: build.artifact_id, callable_identity: b.callable_identity,
+        declaration_identity: b.declaration_identity, signature_identity: b.signature_identity, test_case_identity: b.test_case_identity };
+    return field(structured_encode(ref));
+}
+fn number(value: u64) -> (result: [byte; up_to 64]) {
+    let text: Writer = json.put_u64(json.open(), value);
+    return text.buf[0..text.len];
+}
+fn request(context: ApplicationContext, input: Input, target: Target, ref: [[byte; up_to 4096]; up_to 1024]) -> (result: ProcessRequest)
+    capability transport
+    effect structured_write authorized_by transport
+{
+    let name: [[byte; up_to 4096]; up_to 1024] = field(structured_encode(target));
+    let begin: docs.Document = docs.append(docs.put(docs.start(), [123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,118,109,46,115,101,115,115,105,111,110,47,49,34,44,34,105,100,34,58,49,44,34,99,97,108,108,97,98,108,101,95,114,101,102,101,114,101,110,99,101,34,58]), ref);
+    let call: docs.Document = docs.append(docs.put(begin, [44,34,114,101,113,117,101,115,116,34,58,123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,48,46,49,34,44,34,116,97,114,103,101,116,34,58]), name);
+    let args: docs.Document = docs.append(docs.put(call, [44,34,97,114,103,117,109,101,110,116,115,34,58]), input.arguments);
+    let limit: docs.Document = docs.put(docs.put(args, [44,34,115,116,101,112,95,98,117,100,103,101,116,34,58]), number(input.step_budget));
+    let frame: docs.Document = docs.put(limit, [125,125,10]);
+    let envelope: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir, argv: [[115,101,114,118,101],[45,45,97,114,116,105,102,97,99,116],context.argv[1]], argv_count: 3,
+        environment: [], environment_count: 0, resources: envelope, stdin: [],
+        stdin_chunks: frame.parts[0..frame.count], stdin_chunk_count: frame.count,
+        stdout_limit: 4194304, stderr_limit: 4096, deadline_ms: 120000
+    };
+}
+fn budget(input: Input, result: Result) -> (result: PagedApplicationExit)
+    capability transport
+    effect structured_write authorized_by transport
+{
+    let id: [[byte; up_to 4096]; up_to 1024] = field(structured_encode(input.build.artifact_id));
+    let start: docs.Document = docs.append(docs.put(docs.start(), [123,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,34,109,110,99,115,46,116,101,115,116,45,103,101,110,57,46,101,120,101,99,117,116,105,111,110,45,100,105,97,103,110,111,115,116,105,99,47,49,34,44,34,97,114,116,105,102,97,99,116,95,105,100,101,110,116,105,116,121,34,58]), id);
+    let bound: docs.Document = docs.append(docs.put(start, [44,34,116,101,115,116,95,98,105,110,100,105,110,103,34,58]), input.build.test_binding);
+    let steps: docs.Document = docs.put(docs.put(bound, [44,34,114,101,113,117,101,115,116,101,100,95,115,116,101,112,95,98,117,100,103,101,116,34,58]), number(input.step_budget));
+    let outcome: docs.Document = docs.append(docs.put(steps, [44,34,111,117,116,99,111,109,101,34,58]), result.outcome);
+    let limits: docs.Document = docs.append(docs.put(outcome, [44,34,114,101,115,111,117,114,99,101,95,108,105,109,105,116,115,34,58]), result.record.resource_limits);
+    let usage: docs.Document = docs.append(docs.put(limits, [44,34,117,115,97,103,101,34,58]), result.record.usage);
+    return PagedApplicationExit { stdout: docs.finish(usage), stderr: [], exit_code: 3 };
+}
+fn same(a: [[byte; up_to 4096]; up_to 1024], b: [[byte; up_to 4096]; up_to 1024]) -> (result: bool) {
+    if a.len != b.len { return false; }
+    iterate i over a carrying ok: bool = true {
+        if a[i] != b[i] { return false; }
+        next ok = true;
+    }
+    return ok;
+}
+record Boundary { page: u64, offset: u64 }
+fn boundary(pages: [[byte; up_to 4096]; up_to 1024]) -> (result: Boundary) {
+    // Bound the readiness line separately from the full response capture.
+    iterate i up_to 256 carrying scanned: u64 = 0 {
+        if i >= pages.len { return Boundary { page: 0, offset: 0 }; }
+        let page: [byte; up_to 4096] = pages[i];
+        iterate j over page carrying seen: u64 = 0 {
+            if page[j] == 10 { return Boundary { page: i, offset: j + 1 }; }
+            next seen = seen + 1;
+        }
+        next scanned = scanned + 1;
+    }
+    return Boundary { page: 0, offset: 0 };
+}
+fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
+    capability vm
+    capability transport
+    effect process_run authorized_by vm
+    effect structured_read authorized_by transport
+    effect structured_write authorized_by transport
+{
+    if !app.context_is_bounded(context) || context.argv_count != 3 { return reject([101,120,112,101,99,116,101,100,32,86,77,44,32,97,114,116,105,102,97,99,116,32,97,110,100,32,114,101,113,117,101,115,116]); }
+    let input: Input = structured_project(context.argv[2], [109,110,99,115,46,116,101,115,116,46,103,101,110,101,114,97,116,105,111,110,45,99,97,108,108,47,49],
+        [123,34,98,117,105,108,100,46,116,101,115,116,95,98,105,110,100,105,110,103,34,58,123,34,111,112,116,105,111,110,97,108,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,97,114,103,117,109,101,110,116,115,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    let target: Target = split(input.build.target);
+    if target.module.len == 0 || input.step_budget == 0 || input.step_budget > 1000000 { return reject([105,110,118,97,108,105,100,32,103,101,110,101,114,97,116,105,111,110,32,99,97,108,108]); }
+    let ref: [[byte; up_to 4096]; up_to 1024] = reference(input.build, target);
+    if ref.len == 0 || ref.len > 4 { return reject([105,110,118,97,108,105,100,32,116,101,115,116,32,98,105,110,100,105,110,103]); }
+    let obs: ProcessCapture = process_run(request(context, input, target, ref));
+    if !obs.has_exit_code || obs.exit_code != 0 || obs.timed_out || obs.stdout_truncated || obs.stderr_truncated
+        || obs.stdout.len == 0 { return reject([86,77,32,112,114,111,99,101,115,115,32,105,110,99,111,109,112,108,101,116,101]); }
+    let line: Boundary = boundary(obs.stdout);
+    if line.offset == 0 { return reject([109,105,115,115,105,110,103,32,114,101,97,100,105,110,101,115,115,32,102,114,97,109,101]); }
+    let pivot: [byte; up_to 4096] = obs.stdout[line.page];
+    let header: docs.Document = docs.put(docs.append(docs.start(), obs.stdout[0..line.page]), pivot[0..line.offset]);
+    let ready: Ready = structured_decode(header.parts[0..header.count], []);
+    if ready.status != [114,101,97,100,121] || ready.artifact_id != input.build.artifact_id { return reject([119,114,111,110,103,32,86,77,32,97,114,116,105,102,97,99,116]); }
+    let response: docs.Document = docs.append(docs.put(docs.start(), pivot[line.offset..pivot.len]), obs.stdout[line.page + 1..obs.stdout.len]);
+    let rest: [[byte; up_to 4096]; up_to 1024] = response.parts[0..response.count];
+    let reply: Reply = structured_decode_project(rest, [],
+        [123,34,114,101,115,117,108,116,46,101,120,101,99,117,116,105,111,110,46,105,110,118,111,107,101,100,95,99,97,108,108,97,98,108,101,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,101,120,101,99,117,116,105,111,110,46,114,101,116,117,114,110,101,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,44,34,108,105,109,105,116,34,58,49,125,44,34,114,101,115,117,108,116,46,114,101,99,111,114,100,46,114,101,116,117,114,110,101,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,44,34,108,105,109,105,116,34,58,49,125,44,34,114,101,115,117,108,116,46,111,117,116,99,111,109,101,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,114,101,99,111,114,100,46,111,117,116,99,111,109,101,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,114,101,99,111,114,100,46,114,101,115,111,117,114,99,101,95,108,105,109,105,116,115,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,114,101,99,111,114,100,46,117,115,97,103,101,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
+    let r: Result = reply.result;
+    if !reply.ok || reply.id != 1 || r.record.artifact_id != ready.artifact_id || r.execution.artifact_identity != ready.artifact_id
+        || !same(r.execution.invoked_callable, ref) || !same(r.record.outcome, r.outcome) { return reject([117,110,98,111,117,110,100,32,86,77,32,114,101,115,112,111,110,115,101]); }
+    let kind: [byte; up_to 64] = structured_decode(r.outcome, [47,107,105,110,100]);
+    if r.record.returned.kind != [97,114,114,97,121] || r.execution.returned.kind != [97,114,114,97,121] { return reject([105,110,118,97,108,105,100,32,114,101,116,117,114,110,32,115,104,97,112,101]); }
+    if kind == [98,117,100,103,101,116,95,101,120,104,97,117,115,116,101,100] && input.build.test_binding.len > 0 && r.record.returned.count == 0 {
+        return budget(input, r);
+    }
+    if kind != [99,111,109,112,108,101,116,101,100] || r.execution.status != [114,101,116,117,114,110,101,100] || r.record.returned.count != 1 || r.execution.returned.count != 1 {
+        return reject([105,110,99,111,109,112,108,101,116,101,32,86,77,32,101,120,101,99,117,116,105,111,110]);
+    }
+    return PagedApplicationExit { stdout: rest, stderr: [], exit_code: 0 };
+}

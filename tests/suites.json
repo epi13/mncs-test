@@ -17,6 +17,11 @@
       "commons": false
     },
     {
+      "source": "tests/launcher_contracts.mncs",
+      "output": ".mncs/launcher_contracts.capture.json",
+      "commons": false
+    },
+    {
       "source": "tests/gen9_contracts.mncs",
       "output": ".mncs/gen9_contracts.capture.json",
       "commons": false

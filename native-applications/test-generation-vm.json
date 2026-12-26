@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.generation-vm",
+  "source": "../native/mncs/test/generation_vm.mncs",
+  "module": "mncs.test.generation_vm",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "b9d256907deb6ad4e27a57d46e06954a8011bcc0131ee09290c47495b507f8f5",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "vm",
+    "transport"
+  ]
+}

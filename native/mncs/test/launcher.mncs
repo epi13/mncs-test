@@ -1,0 +1,28 @@
+mncs 0.19;
+module mncs.test.launcher;
+use mncs.std.application.v1 as app;
+
+// Only the selector is decoded. The launcher passes the original argument
+// vector to the declared route without serializing the remaining arguments.
+fn select_command(args: [[byte; up_to 1024]; up_to 256]) -> (result: ApplicationExit) {
+    if args.len == 0 { return app.success([116,101,115,116]); }
+    let command: [byte; up_to 1024] = args[0];
+    if command == [103,101,110,57] { return app.success([103,101,110,101,114,97,116,105,111,110]); }
+    if command == [118,109] { return app.success([118,109]); }
+    if command == [99,111,109,112,97,116] || command == [111,114,97,99,108,101] {
+        return app.failure([101,114,114,111,114,58,32,116,104,101,32,80,121,116,104,111,110,32,99,111,109,112,97,116,105,98,105,108,105,116,121,32,114,117,110,110,101,114,32,105,115,32,101,120,112,108,105,99,105,116,59,32,105,110,118,111,107,101,32,98,105,110,47,109,110,99,115,45,116,101,115,116,45,99,111,109,112,97,116,32,100,105,114,101,99,116,108,121], 2);
+    }
+    if command == [100,105,115,99,111,118,101,114] || command == [118,97,108,105,100,97,116,101,45,109,97,110,105,102,101,115,116] || command == [114,117,110]
+        || command == [114,117,110,45,99,104,101,99,107] || command == [114,101,112,108,97,121] {
+        return app.failure([101,114,114,111,114,58,32,108,101,103,97,99,121,32,109,110,99,115,45,116,101,115,116,32,115,117,98,99,111,109,109,97,110,100,115,32,97,114,101,32,99,111,109,112,97,116,105,98,105,108,105,116,121,45,111,110,108,121,59,32,105,110,118,111,107,101,32,98,105,110,47,109,110,99,115,45,116,101,115,116,45,99,111,109,112,97,116,32,101,120,112,108,105,99,105,116,108,121], 2);
+    }
+    return app.success([116,101,115,116]);
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit) {
+    if !app.context_is_bounded(context) { return app.failure([105,110,118,97,108,105,100,32,108,97,117,110,99,104,101,114,32,99,111,110,116,101,120,116], 2); }
+    return select_command(context.argv);
+}
+fn vm(context: ApplicationContext) -> (result: ApplicationExit) {
+    if !app.context_is_bounded(context) { return app.failure([105,110,118,97,108,105,100,32,86,77,32,99,111,110,116,101,120,116], 2); }
+    return app.success([99,97,110,111,110,105,99,97,108,45,118,109]);
+}

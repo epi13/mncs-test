@@ -8,7 +8,10 @@
   "libraries": [
     "../../mncs-stdlib/library"
   ],
-  "environment_keys": [],
+  "environment_keys": [
+    "PATH",
+    "XDG_RUNTIME_DIR"
+  ],
   "required_capabilities": [
     "runner",
     "receipts"

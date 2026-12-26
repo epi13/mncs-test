@@ -299,13 +299,22 @@ digests of the input, sorted compact form and two-space indented output.
 Mode 0 uses increasing indices, mode 1 decreasing indices and mode 2
 multiplies each index by 73 modulo the member count.
 
+## Launcher installation
+
+Install the Gen 10 Language release executable as `mncs-gen10` on PATH.
+For a sibling checkout, a link from `~/.local/bin/mncs-gen10` to the
+absolute path of `../mncs-language/target/release/mncs` works. The launcher
+selector runs before a route-specific MNCS override takes effect. Keep
+the sibling standard library available for the selector. The VM,
+compatibility and verification routes still invoke Python adapters.
+
 ## Native verification
 
-Run the Project entry commands from the repository root. Twenty-three suites
-exercise 158 declarations, including the self-suite's intentional
+Run the Project entry commands from the repository root. Twenty-four suites
+exercise 168 declarations, including the self-suite's intentional
 skip. Each suite retains its own native result in `.mncs/`. Eighteen MNCS applications
 check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
-result projection, JSON rendering and key ordering, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
+result projection, JSON rendering and key ordering, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires PATH, XDG_RUNTIME_DIR for nested process supervision, the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
 build and execution identities, paging, folds, refusal paths and VM step
@@ -441,7 +450,11 @@ includes the standard application and task modules and the Test core.
 Bootstrap Gen 9 in the sibling compiler checkout first. Set
 `MNCS_COMPILER_CHECKOUT`, `MNCS_STDLIB_ROOT` or `MNCS_VM` for a different
 layout. The first run builds the discovery executable with GCC. Python
-transports snapshots, build records and VM values. The selected compiler
+transports snapshots and build records and assembles the final report.
+The MNCS generation VM application constructs the session request,
+checks the readiness and execution identities, and emits budget diagnostics.
+Each call accepts up to 240 argument pages of 4096 bytes, a readiness
+line within 1 MiB and a total stdout capture of 4 MiB. The selected compiler
 builds the MNCS option parser separately from each test closure. The
 `invocation` receipt records its build and execution. MNCS selects test
 declarations, admits step budgets and sets the fold width. The
@@ -488,6 +501,7 @@ Native testing, verification, and conformance framework for MNCS and the broader
 
 ```bash
 ../mncs-language/target/release/mncs test tests/runner_policy.mncs --library native --library ../mncs-stdlib/library --result .mncs/runner_policy.json --format json
+../mncs-language/target/release/mncs test tests/launcher_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/launcher_contracts.json --format json
 ```
 
 ```bash
