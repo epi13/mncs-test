@@ -1,0 +1,21 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.compile-command",
+  "source": "../tests/compile_command.mncs",
+  "module": "tests.compile_command",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "d9b824ad3a40c3a54f5e14d5d795875a30ded77f1c220191073c3b157b53f5c5",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    ".."
+  ],
+  "environment_keys": [
+    "PATH",
+    "XDG_RUNTIME_DIR"
+  ],
+  "required_capabilities": [
+    "runner",
+    "results"
+  ]
+}

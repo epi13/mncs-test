@@ -1,0 +1,39 @@
+mncs 0.19;
+module tests.native_modules;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use tests.manifest_input_integration as transport;
+
+fn source_path(name: [byte; up_to 4096]) -> (result: [byte; up_to 1024]) {
+    let root: [byte; up_to 1024] = [110,97,116,105,118,101,47,109,110,99,115,47,116,101,115,116,47];
+    if root.len + name.len > 1024 { return []; }
+    iterate i over root carrying prefix: [byte; 1024] = [0; 1024] {
+        next prefix = replace(prefix, i, root[i]);
+    }
+    iterate j over name carrying path: [byte; 1024] = prefix {
+        next path = replace(path, root.len + j, name[j]);
+    }
+    return path[0..root.len + name.len];
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler capability sources
+    effect fs_list authorized_by sources
+    effect process_run authorized_by compiler
+{
+    if context.argv_count != 1 || context.environment_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,97,110,100,32,77,78,67,83,95,76,73,66,82,65,82,89,95,80,65,84,72,32,114,101,113,117,105,114,101,100], 2); }
+    let libs: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [77,78,67,83,95,76,73,66,82,65,82,89,95,80,65,84,72], value: context.environment[0].value };
+    let suffix: [byte; up_to 64] = [46,109,110,99,115];
+    let files: [[byte; up_to 4096]; up_to 4096] = fs_list_files(4096, suffix);
+    if files.len == 0 { return app.failure([110,111,32,110,97,116,105,118,101,32,109,111,100,117,108,101,115,32,102,111,117,110,100], 1); }
+    iterate i over files carrying count: u64 = 0 {
+        let path: [byte; up_to 1024] = source_path(files[i]);
+        if path.len == 0 { return app.failure([115,111,117,114,99,101,32,112,97,116,104,32,116,111,111,32,108,111,110,103], 1); }
+        let base: ProcessRequest = transport.request(context, [[118,97,108,105,100,97,116,101], path]);
+        let obs: ProcessCapture = process_run(ProcessRequest { ..base, environment: [libs], environment_count: 1 });
+        // Validation emits verbose warnings. Only the compiler exit status decides success.
+        if !obs.has_exit_code || obs.timed_out || obs.exit_code != 0 { return app.failure(path, 1); }
+        next count = count + 1;
+    }
+    return app.success([97,108,108,32,110,97,116,105,118,101,32,109,111,100,117,108,101,115,32,118,97,108,105,100,97,116,101,100]);
+}

@@ -12,13 +12,21 @@ record Input {
 }
 record Trial { request: Input, verdict: [byte; up_to 64], codes: [byte; up_to 4096], count: u64, message: [byte; up_to 64] }
 record Cases { cases: [Trial; up_to 32] }
+record Span {
+    path: [byte; up_to 1024], trial: Trial, root: bool, projected: bool, start: u64, length: u64, objects: u64
+}
+record Spans { cases: [Span; up_to 12] }
 record Page { bytes: [byte; up_to 1024], length: u64 }
+record Chunks { byte_length: u64 }
+record External { document: Chunks }
 record Public {
     status: [byte; up_to 64], verdict: [byte; up_to 64], expected_failure: bool,
     message: [byte; up_to 64], include_codes: bool, include_diagnostics: bool
 }
 record Reply {
     outcome: Public,
+    projection_supported: bool, root_is_object: bool, valid_field_present: bool, valid_field_is_true: bool,
+    diagnostics_json_present: bool, diagnostics_json_start: u64, diagnostics_json_length: u64, diagnostic_count: u64,
     supported: bool, verdict: [byte; up_to 64], diagnostic_code_count: u64,
     diagnostic_codes_json_length: u64, diagnostic_codes_json_chunks: [Page; up_to 16]
 }
@@ -83,7 +91,13 @@ fn verify(reply: Reply, trial: Trial) -> (result: bool) {
     return good;
 }
 
-fn documents(context: ApplicationContext, trial: Trial) -> (result: bool)
+fn source_path(input: [byte; up_to 1024], spans: [Span; up_to 1]) -> (result: [byte; up_to 1024]) {
+    if spans.len == 0 { return input; }
+    if spans[0].path.len == 0 { return input; }
+    return spans[0].path;
+}
+
+fn documents(context: ApplicationContext, trial: Trial, spans: [Span; up_to 1]) -> (result: bool)
     capability results
     capability compiler
     effect structured_read authorized_by results
@@ -92,11 +106,26 @@ fn documents(context: ApplicationContext, trial: Trial) -> (result: bool)
 {
     let input: [byte; up_to 1024] = [46,109,110,99,115,47,100,105,97,103,110,111,115,116,105,99,45,105,110,112,117,116,46,106,115,111,110];
     let output: [byte; up_to 1024] = [46,109,110,99,115,47,100,105,97,103,110,111,115,116,105,99,45,111,117,116,112,117,116,46,106,115,111,110];
-    if structured_write(input, trial.request.schema_version, trial.request) == 0 { return false; }
-    let call: ProcessCapture = process_run(invoke(context, [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,99,111,109,112,105,108,101,45,100,105,97,103,110,111,115,116,105,99,45,118,101,114,100,105,99,116,46,106,115,111,110], input, output));
+
+    let source: [byte; up_to 1024] = source_path(input, spans);
+    if source == input {
+        if structured_write(input, trial.request.schema_version, trial.request) == 0 { return false; }
+    }
+    let call: ProcessCapture = process_run(invoke(context, [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,99,111,109,112,105,108,101,45,100,105,97,103,110,111,115,116,105,99,45,118,101,114,100,105,99,116,46,106,115,111,110], source, output));
     if !completed(call) { return false; }
     let reply: Reply = structured_read(output, [109,110,99,115,46,116,101,115,116,45,99,111,109,112,105,108,101,45,100,105,97,103,110,111,115,116,105,99,45,118,101,114,100,105,99,116,47,54]);
-    return verify(reply, trial);
+    if !verify(reply, trial) { return false; }
+    if spans.len == 0 { return true; }
+    let span: Span = spans[0];
+    // Match byte locations independently of the scanner, including omitted arrays.
+    return reply.projection_supported == span.projected
+        && reply.root_is_object == span.root
+        && reply.valid_field_present == span.root
+        && reply.valid_field_is_true == !trial.request.expects_failure
+        && reply.diagnostics_json_present == (span.length > 0)
+        && reply.diagnostics_json_start == span.start
+        && reply.diagnostics_json_length == span.length
+        && reply.diagnostic_count == span.objects;
 }
 
 fn codes(context: ApplicationContext, expected: [Code; up_to 2100], actual: [Code; up_to 2048],
@@ -133,9 +162,22 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     let fixtures: Cases = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,99,111,109,112,105,108,101,47,100,111,99,117,109,101,110,116,115,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,99,111,109,112,105,108,101,45,102,105,120,116,117,114,101,115,47,49]);
     if fixtures.cases.len != 15 { return app.failure([102,105,120,116,117,114,101,32,99,111,117,110,116], 1); }
     iterate i over fixtures.cases carrying good: bool = true {
-        next good = good && documents(context, fixtures.cases[i]);
+        next good = good && documents(context, fixtures.cases[i], []);
     }
     if !good { return app.failure([100,105,97,103,110,111,115,116,105,99,32,118,101,114,100,105,99,116,32,111,114,32,99,111,100,101,32,98,121,116,101,115], 1); }
+    let spans: Spans = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,99,111,109,112,105,108,101,47,115,112,97,110,115,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,99,111,109,112,105,108,101,45,115,112,97,110,115,47,49]);
+    if spans.cases.len != 12 { return app.failure([99,97,115,101,115], 1); }
+    let maximum: External = structured_project(spans.cases[1].path, spans.cases[1].trial.request.schema_version, [123,34,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,125]);
+    if maximum.document.byte_length != 18000 {
+        return app.failure([115,112,97,110,32,102,105,120,116,117,114,101,115], 1);
+    }
+    iterate j over spans.cases carrying checked: u64 = 0 {
+        let span: Span = spans.cases[j];
+        if !documents(context, span.trial, [span]) {
+            return app.failure([100,105,97,103,110,111,115,116,105,99,32,115,112,97,110], 1);
+        }
+        next checked = checked + 1;
+    }
     let descriptor: [byte; up_to 1024] = [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,99,111,109,112,105,108,101,45,100,105,97,103,110,111,115,116,105,99,45,118,101,114,100,105,99,116,46,106,115,111,110];
     let path: [byte; up_to 1024] = [46,109,110,99,115,47,111,118,101,114,115,105,122,101,100,45,114,101,115,117,108,116,46,106,115,111,110];
     let large: ProcessCapture = process_run(invoke(context, descriptor, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,99,111,109,112,105,108,101,47,111,118,101,114,115,105,122,101,46,106,115,111,110], path));

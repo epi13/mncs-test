@@ -5,12 +5,12 @@
   "module": "tests.manifest_command",
   "entry_function": "run",
   "profile": "0.19",
-  "interface_identity": "3ed514c95ebeb6a01f82a66c3cf4ef6067751e91d114494de5fb6dbf1d957f18",
+  "interface_identity": "1945146ebfcef48c3b6a5a1845a6206365ef474956f70c644dfb202affe20741",
   "libraries": [
     "../../mncs-stdlib/library",
     ".."
   ],
-  "environment_keys": [],
+  "environment_keys": ["PATH", "XDG_RUNTIME_DIR"],
   "required_capabilities": [
     "runner",
     "results"

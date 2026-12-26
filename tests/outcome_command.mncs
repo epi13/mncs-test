@@ -1,0 +1,81 @@
+mncs 0.19;
+module tests.outcome_command;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use tests.manifest_input_integration as transport;
+use tests.runner_request as command;
+
+record Case {
+    manifest: [byte; up_to 1024], result_path: [byte; up_to 1024], check_path: [byte; up_to 1024],
+    artifacts: [byte; up_to 1024], verdict: [byte; up_to 64], exit_code: i64
+}
+record Index { cases: [Case; up_to 4] }
+record Verdict { verdict: [byte; up_to 64], classification: [byte; up_to 64] }
+record Values { expected: i64, actual: i64 }
+record Assertion { native_result: Values }
+record Failed { failure_class: [byte; up_to 64], tests: [Assertion; up_to 1] }
+record Target { function: [byte; up_to 128], module: [byte; up_to 128] }
+record Request { target: Target }
+record Identity { test_case_identity: [byte; up_to 1024] }
+record Invocation { request: Request, execution_lineage: Identity, semantic: Identity }
+record Fold {
+    initializer: [byte; up_to 64], calls: u64, status: [byte; up_to 64],
+    batch_functions: [[byte; up_to 64]; up_to 1]
+}
+record Execution { native_aggregation: Fold }
+record Authority { authority: [byte; up_to 64] }
+record Totals { failed: u64, assertion_failures: u64 }
+record Suite { tests: [Invocation; up_to 1], summary: Authority, native_suite_summary: Totals, execution: Execution }
+record Trap { status: [byte; up_to 64], execution_status: [byte; up_to 64] }
+record Runtime { tests: [Trap; up_to 1] }
+
+fn check(context: ApplicationContext, item: Case, index: u64) -> (result: bool)
+    capability runner capability results
+    effect structured_read authorized_by results
+    effect process_run authorized_by runner
+{
+    let obs: ProcessCapture = process_run(command.build(context, item.manifest, item.result_path, item.check_path, item.artifacts));
+    if !transport.complete(obs) || obs.exit_code != item.exit_code { return false; }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,47,49];
+    let report: Verdict = structured_read(item.result_path, schema);
+    if report.verdict != item.verdict { return false; }
+    if index == 0 {
+        let failed: Failed = structured_read(item.result_path, schema);
+        if failed.tests.len != 1 { return false; }
+        return report.classification == [116,101,115,116,95,102,97,105,108,117,114,101] && failed.failure_class == [97,115,115,101,114,116,105,111,110]
+            && failed.tests[0].native_result.expected == 7 && failed.tests[0].native_result.actual == 6;
+    }
+    if index == 1 {
+        let suite: Suite = structured_read(item.result_path, schema);
+        let fold: Fold = suite.execution.native_aggregation;
+        if suite.tests.len != 1 || fold.batch_functions.len != 1 { return false; }
+        let call: Invocation = suite.tests[0];
+        return suite.summary.authority == [110,97,116,105,118,101,95,115,117,105,116,101] && suite.native_suite_summary.failed == 1
+            && suite.native_suite_summary.assertion_failures == 1 && fold.initializer == [102,111,108,100,95,109,97,110,121]
+            && fold.calls == 1 && fold.batch_functions[0] == [102,111,108,100,95,109,97,110,121] && fold.status == [114,101,116,117,114,110,101,100]
+            && call.request.target.function == [102,97,105,108,105,110,103,95,97,115,115,101,114,116,105,111,110] && call.request.target.module == [116,101,115,116,115,46,102,105,114,115,116,95,99,108,97,115,115,95,102,97,105,108,105,110,103]
+            && call.semantic.test_case_identity.len > 0 && call.semantic.test_case_identity == call.execution_lineage.test_case_identity;
+    }
+    if index == 2 {
+        let trap: Runtime = structured_read(item.result_path, schema);
+        if trap.tests.len != 1 { return false; }
+        return trap.tests[0].status == [101,120,112,101,99,116,101,100,95,102,97,105,108,117,114,101] && trap.tests[0].execution_status == [114,117,110,116,105,109,101,95,102,97,105,108,117,114,101];
+    }
+    return report.classification == [117,110,115,117,112,112,111,114,116,101,100];
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability runner
+    capability results
+    effect structured_read authorized_by results
+    effect process_run authorized_by runner
+{
+    if context.argv_count != 2 || context.environment_count != 2 { return app.failure([114,117,110,110,101,114,44,32,99,111,109,112,105,108,101,114,44,32,80,65,84,72,32,97,110,100,32,88,68,71,95,82,85,78,84,73,77,69,95,68,73,82,32,114,101,113,117,105,114,101,100], 2); }
+    let index: Index = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,111,117,116,99,111,109,101,115,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,111,117,116,99,111,109,101,115,47,49]);
+    if index.cases.len != 4 { return app.failure([111,117,116,99,111,109,101,32,99,97,115,101,32,99,111,117,110,116], 1); }
+    iterate i over index.cases carrying count: u64 = 0 {
+        if !check(context, index.cases[i], i) { return app.failure(index.cases[i].manifest, 1); }
+        next count = count + 1;
+    }
+    return app.success([97,115,115,101,114,116,105,111,110,44,32,115,117,105,116,101,44,32,116,114,97,112,32,97,110,100,32,117,110,115,117,112,112,111,114,116,101,100,32,111,117,116,99,111,109,101,115,32,112,97,115,115,101,100]);
+}

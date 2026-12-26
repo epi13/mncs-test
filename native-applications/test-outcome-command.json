@@ -1,0 +1,21 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.outcome-command",
+  "source": "../tests/outcome_command.mncs",
+  "module": "tests.outcome_command",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "568c0e7647403b7a0cd3dd9f0c762fd14f1403d5244ed7121a07fa72c4436ae3",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    ".."
+  ],
+  "environment_keys": [
+    "PATH",
+    "XDG_RUNTIME_DIR"
+  ],
+  "required_capabilities": [
+    "runner",
+    "results"
+  ]
+}

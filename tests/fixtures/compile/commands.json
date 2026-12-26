@@ -1,0 +1,49 @@
+{
+  "schema_version": "mncs.test.compile-commands/1",
+  "cases": [
+    {
+      "manifest": "tests/fixtures/compile-fail.toml",
+      "result_path": ".mncs/compile-command-fail.json",
+      "check_path": ".mncs/compile-command-fail-check.json",
+      "artifacts": ".mncs/compile-command-fail-artifacts",
+      "status": "expected_failure",
+      "decision": "expected_failure",
+      "verdict": "PASS",
+      "exit_code": 0,
+      "has_diagnostics": true
+    },
+    {
+      "manifest": "tests/fixtures/compile-pass.toml",
+      "result_path": ".mncs/compile-command-pass.json",
+      "check_path": ".mncs/compile-command-pass-check.json",
+      "artifacts": ".mncs/compile-command-pass-artifacts",
+      "status": "passed",
+      "decision": "compile_pass",
+      "verdict": "PASS",
+      "exit_code": 0,
+      "has_diagnostics": false
+    },
+    {
+      "manifest": "tests/fixtures/compile-unexpected-success.toml",
+      "result_path": ".mncs/compile-command-unexpected-success.json",
+      "check_path": ".mncs/compile-command-unexpected-success-check.json",
+      "artifacts": ".mncs/compile-command-unexpected-success-artifacts",
+      "status": "failed",
+      "decision": "compile_expectation_mismatch",
+      "verdict": "FAIL",
+      "exit_code": 1,
+      "has_diagnostics": false
+    },
+    {
+      "manifest": "tests/fixtures/compile-unexpected-failure.toml",
+      "result_path": ".mncs/compile-command-unexpected-failure.json",
+      "check_path": ".mncs/compile-command-unexpected-failure-check.json",
+      "artifacts": ".mncs/compile-command-unexpected-failure-artifacts",
+      "status": "failed",
+      "decision": "compile_failure",
+      "verdict": "FAIL",
+      "exit_code": 4,
+      "has_diagnostics": true
+    }
+  ]
+}

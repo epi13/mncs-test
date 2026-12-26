@@ -1,0 +1,59 @@
+mncs 0.19;
+module tests.compile_command;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use tests.manifest_input_integration as transport;
+use tests.runner_request as command;
+
+record Case {
+    manifest: [byte; up_to 1024], result_path: [byte; up_to 1024], check_path: [byte; up_to 1024],
+    artifacts: [byte; up_to 1024], status: [byte; up_to 64], decision: [byte; up_to 64],
+    verdict: [byte; up_to 64], exit_code: i64, has_diagnostics: bool
+}
+record Index { cases: [Case; up_to 4] }
+record Diagnostic { code: [byte; up_to 128] }
+record Item { status: [byte; up_to 64], compile_verdict: [byte; up_to 64], diagnostics: [Diagnostic; up_to 32] }
+record Summary { authority: [byte; up_to 64], total: u64, failed: u64, compile_failures: u64 }
+record Report { verdict: [byte; up_to 64], tests: [Item; up_to 1], summary: Summary }
+record Failure { class: [byte; up_to 64] }
+record FailedItem { failure: Failure }
+record Failures { tests: [FailedItem; up_to 1] }
+
+fn check(context: ApplicationContext, item: Case) -> (result: bool)
+    capability runner capability results
+    effect structured_read authorized_by results
+    effect process_run authorized_by runner
+{
+    let obs: ProcessCapture = process_run(command.build(context, item.manifest, item.result_path, item.check_path, item.artifacts));
+    if !transport.complete(obs) || obs.exit_code != item.exit_code { return false; }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,47,49];
+    let report: Report = structured_read(item.result_path, schema);
+    if report.verdict != item.verdict || report.tests.len != 1 || report.summary.total != 1 { return false; }
+    let test_item: Item = report.tests[0];
+    if test_item.status != item.status || test_item.compile_verdict != item.decision
+        || (test_item.diagnostics.len > 0) != item.has_diagnostics { return false; }
+    if item.has_diagnostics {
+        if test_item.diagnostics[0].code.len == 0 { return false; }
+    }
+    if item.exit_code == 0 { return report.summary.failed == 0; }
+    let failed: Failures = structured_read(item.result_path, schema);
+    if failed.tests.len != 1 { return false; }
+    if failed.tests[0].failure.class != item.decision || report.summary.failed != 1 { return false; }
+    return !item.has_diagnostics || (report.summary.authority == [109,110,99,115,46,116,101,115,116,46,114,101,115,117,108,116,95,115,117,109,109,97,114,121] && report.summary.compile_failures == 1);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability runner
+    capability results
+    effect structured_read authorized_by results
+    effect process_run authorized_by runner
+{
+    if context.argv_count != 2 || context.environment_count != 2 { return app.failure([114,117,110,110,101,114,44,32,99,111,109,112,105,108,101,114,44,32,80,65,84,72,32,97,110,100,32,88,68,71,95,82,85,78,84,73,77,69,95,68,73,82,32,114,101,113,117,105,114,101,100], 2); }
+    let index: Index = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,99,111,109,112,105,108,101,47,99,111,109,109,97,110,100,115,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,99,111,109,112,105,108,101,45,99,111,109,109,97,110,100,115,47,49]);
+    if index.cases.len != 4 { return app.failure([99,111,109,112,105,108,101,32,99,97,115,101,32,99,111,117,110,116], 1); }
+    iterate i over index.cases carrying count: u64 = 0 {
+        if !check(context, index.cases[i]) { return app.failure(index.cases[i].manifest, 1); }
+        next count = count + 1;
+    }
+    return app.success([102,111,117,114,32,108,105,118,101,32,99,111,109,112,105,108,101,32,111,117,116,99,111,109,101,115,32,112,97,115,115,101,100]);
+}

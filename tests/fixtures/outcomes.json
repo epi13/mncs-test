@@ -1,0 +1,37 @@
+{
+  "schema_version": "mncs.test.outcomes/1",
+  "cases": [
+    {
+      "manifest": "tests/fixtures/failing.toml",
+      "result_path": ".mncs/outcome-failing.json",
+      "check_path": ".mncs/outcome-failing-check.json",
+      "artifacts": ".mncs/outcome-failing-artifacts",
+      "exit_code": 1,
+      "verdict": "FAIL"
+    },
+    {
+      "manifest": "tests/fixtures/first-class-failing.toml",
+      "result_path": ".mncs/outcome-first-class-failing.json",
+      "check_path": ".mncs/outcome-first-class-failing-check.json",
+      "artifacts": ".mncs/outcome-first-class-failing-artifacts",
+      "exit_code": 1,
+      "verdict": "FAIL"
+    },
+    {
+      "manifest": "tests/fixtures/runtime-failure.toml",
+      "result_path": ".mncs/outcome-runtime-failure.json",
+      "check_path": ".mncs/outcome-runtime-failure-check.json",
+      "artifacts": ".mncs/outcome-runtime-failure-artifacts",
+      "exit_code": 0,
+      "verdict": "PASS"
+    },
+    {
+      "manifest": "tests/fixtures/unsupported.toml",
+      "result_path": ".mncs/outcome-unsupported.json",
+      "check_path": ".mncs/outcome-unsupported-check.json",
+      "artifacts": ".mncs/outcome-unsupported-artifacts",
+      "exit_code": 6,
+      "verdict": "UNKNOWN"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "schema_version": "mncs.test-result/1",
+  "reproduction": {
+    "command": "mncs-test run --manifest x",
+    "run_id": "r"
+  }
+}

@@ -1,0 +1,309 @@
+{
+  "schema_version": "mncs.test.compile-spans/1",
+  "cases": [
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "{\"valid\":false,\"diagnostics\":[{\"wrong\":true}],\"errors\":[{\"code\":\"MNE041\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"escaped \\u03bb and \\u6771\\u4eac\",\"span\":{\"start\":1,\"end\":9,\"line\":2,\"column\":4},\"expected\":[\"type\",\"expression\",\"lambda\",\"\\u03c4\",\"\\u6771\\u4eac\",\"identifier\",\"pattern\",\"module\"],\"found\":null},{\"code\":\"MNE042\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"found string\",\"span\":{\"start\":9,\"end\":12,\"line\":3,\"column\":1},\"expected\":[\"identifier\"],\"found\":\"value\",\"related\":[{\"code\":\"MNE043\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"import boundary\",\"span\":{\"start\":23,\"end\":25,\"line\":6,\"column\":2},\"expected\":[\"module\"],\"found\":\"leaf\",\"related\":[]}]},{\"code\":\"MNE043\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"found boolean\",\"span\":{\"start\":12,\"end\":17,\"line\":4,\"column\":2},\"expected\":[],\"found\":false},{\"code\":\"MNE044\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"found integer\",\"span\":{\"start\":17,\"end\":23,\"line\":5,\"column\":3},\"expected\":[],\"found\":-7}]}",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "expected_failure",
+        "codes": "[\"MNE041\",\"MNE042\",\"MNE043\",\"MNE044\"]",
+        "count": 4,
+        "message": ""
+      },
+      "root": true,
+      "projected": true,
+      "start": 55,
+      "length": 955,
+      "objects": 4,
+      "path": ""
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "expected_failure",
+        "codes": "[\"MNE041\"]",
+        "count": 1,
+        "message": ""
+      },
+      "root": true,
+      "projected": true,
+      "start": 24,
+      "length": 19,
+      "objects": 1,
+      "path": "tests/fixtures/compile/maximum.json"
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "[{\"code\":\"MNE041\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"empty related list\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[],\"found\":null,\"related\":[]}]",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "expected_failure",
+        "codes": "[\"MNE041\"]",
+        "count": 1,
+        "message": ""
+      },
+      "root": false,
+      "projected": true,
+      "start": 0,
+      "length": 178,
+      "objects": 1,
+      "path": ""
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "{\"valid\":true}",
+          "expected": [],
+          "expected_count": 0,
+          "compiler_exit_code": 0,
+          "expects_failure": false
+        },
+        "verdict": "compile_pass",
+        "codes": "",
+        "count": 0,
+        "message": ""
+      },
+      "root": true,
+      "projected": true,
+      "start": 0,
+      "length": 0,
+      "objects": 0,
+      "path": ""
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "[{\"code\":\"MNE041\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"needs expected values\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[\"type\",17],\"found\":null}]",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "expected_failure",
+        "codes": "[\"MNE041\"]",
+        "count": 1,
+        "message": ""
+      },
+      "root": false,
+      "projected": true,
+      "start": 0,
+      "length": 177,
+      "objects": 1,
+      "path": ""
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "[{\"code\":\"MNE041\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"has too many related records\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[],\"found\":null,\"related\":[{\"code\":\"MNE042\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"related\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[],\"found\":null},{\"code\":\"MNE042\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"related\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[],\"found\":null},{\"code\":\"MNE042\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"related\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[],\"found\":null},{\"code\":\"MNE042\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"related\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[],\"found\":null},{\"code\":\"MNE042\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"related\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[],\"found\":null}]}]",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "expected_failure",
+        "codes": "[\"MNE041\"]",
+        "count": 1,
+        "message": ""
+      },
+      "root": false,
+      "projected": true,
+      "start": 0,
+      "length": 952,
+      "objects": 1,
+      "path": ""
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "[null,{\"code\":\"MNE041\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"kept object\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[\"type\"],\"found\":null},\"ignored scalar\",[{\"code\":\"MNE041\",\"stage\":\"elaboration\",\"severity\":\"error\",\"message\":\"kept object\",\"span\":{\"start\":1,\"end\":2,\"line\":1,\"column\":1},\"expected\":[\"type\"],\"found\":null}]]",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "expected_failure",
+        "codes": "[\"MNE041\"]",
+        "count": 1,
+        "message": ""
+      },
+      "root": false,
+      "projected": true,
+      "start": 0,
+      "length": 351,
+      "objects": 1,
+      "path": ""
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "[{\"message\":\"\\u03bb \\u6771\\u4eac\",\"span\":{\"start\":4,\"end\":7},\"expected\":[\"integer\",\"identifier\"],\"found\":{\"kind\":\"literal\",\"value\":3.5}}]",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "diagnostic_mismatch",
+        "codes": "[\"\"]",
+        "count": 1,
+        "message": "compiler diagnostics did not match the manifest"
+      },
+      "root": false,
+      "projected": true,
+      "start": 0,
+      "length": 137,
+      "objects": 1,
+      "path": ""
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "",
+        "codes": "",
+        "count": 0,
+        "message": ""
+      },
+      "root": false,
+      "projected": false,
+      "start": 0,
+      "length": 0,
+      "objects": 0,
+      "path": "tests/fixtures/compile/overflow.json"
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "{\"valid\":true,\"errors\":[{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"}]}",
+          "expected": [],
+          "expected_count": 0,
+          "compiler_exit_code": 0,
+          "expects_failure": false
+        },
+        "verdict": "compile_pass",
+        "codes": "",
+        "count": 0,
+        "message": ""
+      },
+      "root": true,
+      "projected": false,
+      "start": 0,
+      "length": 0,
+      "objects": 0,
+      "path": ""
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "[{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"}]",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "expected_failure",
+        "codes": "[\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\",\"MNE041\"]",
+        "count": 32,
+        "message": ""
+      },
+      "root": false,
+      "projected": true,
+      "start": 0,
+      "length": 577,
+      "objects": 32,
+      "path": ""
+    },
+    {
+      "trial": {
+        "request": {
+          "schema_version": "mncs.test-compile-diagnostic-verdict-request/1",
+          "document": "[{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"},{\"code\":\"MNE041\"}]",
+          "expected": [
+            {
+              "value": "MNE"
+            }
+          ],
+          "expected_count": 1,
+          "compiler_exit_code": 2,
+          "expects_failure": true
+        },
+        "verdict": "",
+        "codes": "",
+        "count": 0,
+        "message": ""
+      },
+      "root": false,
+      "projected": false,
+      "start": 0,
+      "length": 0,
+      "objects": 0,
+      "path": ""
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 mncs 0.19;
 module tests.manifest_command;
 use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
 use mncs.core.sequences.v1 as seq;
 use tests.manifest_input_integration as transport;
 
@@ -8,14 +9,59 @@ record Failure { message: [byte; up_to 1024] }
 record Summary { total: u64 }
 record Result { classification: [byte; up_to 64], exit_code: u64, summary: Summary, failure: Failure }
 
+record Validation { valid: bool, tests: u64 }
+record Manifest { name: [byte; up_to 128], discovery: [byte; up_to 128], tests: [u64; up_to 1] }
+record Discovery { schema_version: [byte; up_to 64], manifests: [Manifest; up_to 1] }
+
+fn request_for(context: ApplicationContext, args: [[byte; up_to 1024]; up_to 256]) -> (result: ProcessRequest) {
+    let base: ProcessRequest = transport.request(context, args);
+    let search: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [80,65,84,72], value: context.environment[0].value };
+    let runtime: proc.EnvironmentEntry = proc.EnvironmentEntry { key: [88,68,71,95,82,85,78,84,73,77,69,95,68,73,82], value: context.environment[1].value };
+    return ProcessRequest { ..base, environment: [search,runtime], environment_count: 2, deadline_ms: 300000 };
+}
+
+fn replay(context: ApplicationContext, path: [byte; up_to 1024], format: [byte; up_to 1024],
+    expected: [byte; up_to 4096]) -> (result: bool)
+    capability runner
+    effect process_run authorized_by runner
+{
+    let obs: ProcessCapture = process_run(request_for(context, [
+        [114,101,112,108,97,121], [45,45,114,101,115,117,108,116], path, [45,45,102,111,114,109,97,116], format, [45,45,109,110,99,115], context.argv[1]
+    ]));
+    if !transport.complete(obs) || obs.exit_code != 0 || obs.stdout.len != 1 { return false; }
+    return obs.stdout[0] == expected;
+}
+
 fn run(context: ApplicationContext) -> (result: ApplicationExit)
     capability runner
     capability results
     effect structured_read authorized_by results
     effect process_run authorized_by runner
 {
-    if context.argv_count != 2 { return app.failure([114,117,110,110,101,114,32,97,110,100,32,99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
-    let request: ProcessRequest = transport.request(context, [
+    if context.argv_count != 2 || context.environment_count != 2 { return app.failure([114,117,110,110,101,114,32,97,110,100,32,99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let discovery: ProcessCapture = process_run(request_for(context, [[100,105,115,99,111,118,101,114], [45,45,109,110,99,115], context.argv[1]]));
+    if !transport.complete(discovery) || discovery.exit_code != 0 { return app.failure([100,105,115,99,111,118,101,114], 1); }
+    let catalog: Discovery = structured_decode(discovery.stdout, []);
+    if catalog.schema_version != [109,110,99,115,46,116,101,115,116,45,100,105,115,99,111,118,101,114,121,47,49] || catalog.manifests.len != 1 { return app.failure([100,105,115,99,111,118,101,114,121,32,115,99,104,101,109,97], 1); }
+    let manifest: Manifest = catalog.manifests[0];
+    if manifest.name != [109,110,99,115,45,116,101,115,116,45,115,101,108,102] || manifest.discovery != [99,111,109,112,105,108,101,114,45,105,110,118,101,110,116,111,114,121] || manifest.tests.len != 0 {
+        return app.failure([100,105,115,99,111,118,101,114,121,32,105,110,118,101,110,116,111,114,121], 1);
+    }
+    let validation: ProcessCapture = process_run(request_for(context, [[118,97,108,105,100,97,116,101,45,109,97,110,105,102,101,115,116], [45,45,109,97,110,105,102,101,115,116], [109,110,99,115,45,116,101,115,116,46,116,111,109,108], [45,45,109,110,99,115], context.argv[1]]));
+    if !transport.complete(validation) || validation.exit_code != 0 { return app.failure([118,97,108,105,100,97,116,101], 1); }
+    let validated: Validation = structured_decode(validation.stdout, []);
+    if !validated.valid || validated.tests != 0 { return app.failure([118,97,108,105,100,97,116,105,111,110,32,114,101,115,117,108,116], 1); }
+    if !replay(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,112,108,97,121,45,99,111,109,109,97,110,100,47,116,101,120,116,46,106,115,111,110], [116,101,120,116], [109,110,99,115,45,116,101,115,116,32,114,117,110,32,45,45,109,97,110,105,102,101,115,116,32,120,10,10]) {
+        return app.failure([115,116,111,114,101,100,32,99,111,109,109,97,110,100], 1);
+    }
+    if !replay(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,112,108,97,121,45,99,111,109,109,97,110,100,47,110,117,109,98,101,114,46,106,115,111,110], [116,101,120,116], [55,10,10]) {
+        return app.failure([110,117,109,101,114,105,99,32,99,111,109,109,97,110,100], 1);
+    }
+    // Duplicate keys use the last value and a floating exponent retains its numeric type.
+    if !replay(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,114,101,112,108,97,121,45,99,111,109,109,97,110,100,47,99,111,109,112,97,116,46,106,115,111,110], [106,115,111,110], [123,10,32,32,34,101,120,101,99,117,116,101,34,58,32,102,97,108,115,101,44,10,32,32,34,114,101,115,117,108,116,34,58,32,123,10,32,32,32,32,34,110,117,109,98,101,114,34,58,32,49,48,48,48,46,48,44,10,32,32,32,32,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,32,34,109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,47,49,34,10,32,32,125,44,10,32,32,34,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,32,34,109,110,99,115,46,116,101,115,116,45,114,101,112,108,97,121,47,49,34,10,125,10]) {
+        return app.failure([99,111,109,112,97,116,105,98,105,108,105,116,121,32,114,101,112,108,97,121], 1);
+    }
+    let request: ProcessRequest = request_for(context, [
         [114,117,110], [45,45,109,97,110,105,102,101,115,116], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,109,97,110,105,102,101,115,116,45,114,101,118,105,101,119,47,105,110,118,97,108,105,100,46,116,111,109,108],
         [45,45,109,110,99,115], context.argv[1], [45,45,114,101,115,117,108,116], [46,109,110,99,115,47,105,110,118,97,108,105,100,45,114,101,118,105,101,119,46,106,115,111,110],
         [45,45,97,114,116,105,102,97,99,116,115], [46,109,110,99,115,47,105,110,118,97,108,105,100,45,97,114,116,105,102,97,99,116,115], [45,45,102,111,114,109,97,116], [106,115,111,110]

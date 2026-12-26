@@ -923,32 +923,6 @@ def native_compile_diagnostic_values(
     )
 
 
-def native_compile_diagnostic_records(
-    result: dict[str, Any],
-    document: bytes,
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> list[dict[str, Any]] | None:
-    """Materialize native diagnostic values only for the Python API boundary."""
-    del mncs, cwd, environment
-    values = native_compile_diagnostic_values(result, document)
-    if values is None:
-        return None
-    try:
-        diagnostics = json.loads(values.json_fragment)
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise AdapterError("native diagnostic span is invalid JSON at the API boundary") from error
-    if not isinstance(diagnostics, list) or len(diagnostics) > 32:
-        raise AdapterError("native diagnostic span returned a malformed public array")
-    count = result.get("diagnostic_count")
-    records = [item for item in diagnostics if isinstance(item, dict)]
-    if type(count) is not int or len(records) != count:
-        raise AdapterError("native diagnostic span disagrees with its object count")
-    return records
-
-
 def native_compile_code_result(
     diagnostics: Iterable[dict[str, Any]],
     expected: list[str],

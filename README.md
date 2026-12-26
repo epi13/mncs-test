@@ -592,11 +592,28 @@ against fixed byte digests. Replay reads the stored commands without running the
 ../mncs-language/target/release/mncs run-app native-applications/test-result-text-integration.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 8000000 -- ../mncs-language/target/release/mncs
 ```
 
+The native module check recursively lists the granted source tree and runs
+compiler validation on every MNCS file. It rejects an empty tree, a timeout
+or a nonzero exit. Set the library search path for the selected checkouts.
+
+```bash
+MNCS_LIBRARY_PATH="$PWD/native:$PWD:$PWD/../mncs-stdlib/library:$PWD/../MNCS-Commons/src/mncs_commons/mesh" ../mncs-language/target/release/mncs run-app native-applications/test-native-modules.json --grant-fs sources=native/mncs/test --grant-process compiler=../mncs-language/target/release/mncs --step-budget 8000000 -- ../mncs-language/target/release/mncs
+```
+
 The native compile integration checks diagnostic selection, exact JSON code
 bytes, public failure details, late prefix matches and request limits.
+It checks exact diagnostic spans through 18,000 bytes, object counts in mixed
+arrays, and the 32-item projection limit. The live command exercises all
+four combinations of expected and actual compilation success. The outcome
+command checks ordinary and first-class assertion failures, suite aggregation,
+an expected trap and an unsupported test. The manifest command checks discovery,
+validation, invalid input and exact text and JSON replay output.
 
 ```bash
 ../mncs-language/target/release/mncs run-app native-applications/test-compile-integration.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 8000000 -- ../mncs-language/target/release/mncs
+../mncs-language/target/release/mncs run-app native-applications/test-compile-command.json --grant-process runner=bin/mncs-test-compat --grant-structured results --step-budget 8000000 -- bin/mncs-test-compat ../mncs-language/target/release/mncs
+../mncs-language/target/release/mncs run-app native-applications/test-outcome-command.json --grant-process runner=bin/mncs-test-compat --grant-structured results --step-budget 8000000 -- bin/mncs-test-compat ../mncs-language/target/release/mncs
+../mncs-language/target/release/mncs run-app native-applications/test-manifest-command.json --grant-process runner=bin/mncs-test-compat --grant-structured results --step-budget 8000000 -- bin/mncs-test-compat ../mncs-language/target/release/mncs
 ```
 
 ```bash
