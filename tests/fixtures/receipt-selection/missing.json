@@ -1,0 +1,1 @@
+{"schema_version":"mncs.test.receipt-selection/1","scans":[{"patterns":["other"],"inventory":["suite.one"],"head":["suite.one"],"complete":true,"with_head":true,"candidates":[{"identities":["suite.one"]}]},{"patterns":["*"],"inventory":null,"head":[],"complete":true,"with_head":true,"candidates":[]}]}

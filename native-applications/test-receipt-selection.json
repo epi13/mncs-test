@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.receipt-selection",
+  "source": "../native/mncs/test/receipt_selection.mncs",
+  "module": "mncs.test.receipt_selection",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "9ac4f8b5d29fc5be54b3c73e09263ac585b81574b367863f9e8dabc2d04f4237",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

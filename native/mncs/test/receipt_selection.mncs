@@ -1,0 +1,125 @@
+mncs 0.19;
+module mncs.test.receipt_selection;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.verification_selection_v1 as policy;
+
+// Keep order for execution. Sort a separate, validated view for comparison.
+// An invalid receipt can never supply evidence for a neighboring candidate.
+record Identity { kind: [byte; up_to 16], text: [byte; up_to 1024], overflow: bool }
+record Identities { kind: [byte; up_to 16], count: u64, items: [Identity; up_to 64] }
+record Candidate { identities: Identities }
+record Scan {
+    patterns: Identities, inventory: Identities, complete: bool,
+    with_head: bool, head: Identities, candidates: [Candidate; up_to 64]
+}
+record Request { scans: [Scan; up_to 3] }
+record Decision {
+    provable: bool, required: [[byte; up_to 1024]; up_to 64],
+    head_matches: bool, candidate_matches: [bool; up_to 64]
+}
+record Response { schema_version: [byte; up_to 64], scans: [Decision; up_to 3] }
+record Values {
+    valid: bool, byte_count: u64, values: [[byte; up_to 1024]; 64], lengths: [u64; 64]
+}
+fn valid_text(value: Identity) -> (result: bool) {
+    return !value.overflow && seq.equals_byte_view(value.kind, [115,116,114,105,110,103]);
+}
+fn collect(input: Identities) -> (result: Values) {
+    let seed: Values = Values {
+        valid: seq.equals_byte_view(input.kind, [97,114,114,97,121]) && input.count == input.items.len,
+        byte_count: 0, values: [[0; 0]; 64], lengths: [0; 64]
+    };
+    iterate i over input.items carrying state: Values = seed {
+        let item: Identity = input.items[i];
+        next state = Values {
+            valid: state.valid && valid_text(item),
+            byte_count: state.byte_count + item.text.len,
+            values: replace(state.values, i, item.text),
+            lengths: replace(state.lengths, i, item.text.len)
+        };
+    }
+    return state;
+}
+fn sorted(state: Values, count: u64) -> (result: [[byte; up_to 1024]; up_to 64]) {
+    let live: [[byte; up_to 1024]; up_to 64] = state.values[0..count];
+    if policy.recorded_is_ordered(live, count) { return live; }
+    let ordered: [[byte; up_to 1024]; 64] = policy.sort_required(state.values, count);
+    return ordered[0..count];
+}
+fn refused(count: u64) -> (result: Decision) {
+    let matches: [bool; 64] = [false; 64];
+    return Decision { provable: false, required: [], head_matches: false, candidate_matches: matches[0..count] };
+}
+fn matches(values: Values, count: u64, resolved: policy.SelectionResolutionV1,
+    expected: [[byte; up_to 1024]; 64]) -> (result: bool) {
+    if !values.valid || count != resolved.required_count { return false; }
+    return policy.selection_matches(resolved, expected, policy.RecordedSelectionV1 {
+        present: true, valid: true, count: count, identities: sorted(values, count)
+    });
+}
+fn evaluate(scan: Scan) -> (result: Decision) {
+    let no: Decision = refused(scan.candidates.len);
+    let inventory: Values = collect(scan.inventory);
+    if !scan.complete || !inventory.valid || scan.patterns.count > 64 { return no; }
+    let empty: policy.SelectionPatternV1 = policy.SelectionPatternV1 { is_text: false, identity: [] };
+    iterate i over scan.patterns.items carrying patterns: [policy.SelectionPatternV1; 64] = [empty; 64] {
+        let item: Identity = scan.patterns.items[i];
+        if item.overflow { return no; }
+        next patterns = replace(patterns, i, policy.SelectionPatternV1 {
+            is_text: valid_text(item), identity: item.text
+        });
+    }
+    let active: [policy.SelectionPatternV1; up_to 64] = patterns[0..scan.patterns.items.len];
+    let count: u64 = scan.inventory.items.len;
+    let head: Values = collect(scan.head);
+    let work: policy.WorkResultV1 = policy.work_estimate(policy.WorkScanV1 {
+        limit: 131072, patterns: active, inventory_lengths: inventory.lengths[0..count],
+        head: policy.WorkRecordV1 { present: scan.with_head, valid: head.valid, byte_count: head.byte_count },
+        candidates: []
+    });
+    if !work.bounded || work.base_work + work.head_work > 131072 { return no; }
+    let base: policy.SelectionScanV1 = policy.SelectionScanV1 {
+        patterns_bounded: true, pattern_count: active.len, patterns: active,
+        inventory_complete: true, inventory_count: count, inventory: inventory.values[0..count],
+        inventory_sorted: sorted(inventory, count),
+        head: policy.RecordedSelectionV1 { present: false, valid: false, count: 0, identities: [] },
+        candidate_count: 0, candidates: []
+    };
+    let resolved: policy.SelectionResolutionV1 = policy.resolve_selection(base);
+    if !resolved.provable { return no; }
+    let expected: [[byte; up_to 1024]; 64] = policy.comparison_required(base, resolved);
+    let same: bool = scan.with_head && matches(head, scan.head.items.len, resolved, expected);
+    // Each candidate is a separate bounded comparison against one resolution.
+    iterate i over scan.candidates carrying decisions: [bool; 64] = [false; 64] {
+        let observation: Identities = scan.candidates[i].identities;
+        let observed: Values = collect(observation);
+        let cost: u64 = policy.work_record(inventory.byte_count, policy.WorkRecordV1 {
+            present: true, valid: observed.valid, byte_count: observed.byte_count
+        });
+        let admitted: bool = work.base_work + cost <= 131072;
+        next decisions = replace(decisions, i, admitted && matches(observed, observation.items.len, resolved, expected));
+    }
+    return Decision {
+        provable: true, required: resolved.required[0..resolved.required_count],
+        head_matches: same, candidate_matches: decisions[0..scan.candidates.len]
+    };
+}
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    // {"scans.*.patterns":{"inspect":"values","limit":64,"text_limit":1024},"scans.*.inventory":{"inspect":"values","limit":64,"text_limit":1024},"scans.*.head":{"inspect":"values","limit":64,"text_limit":1024},"scans.*.candidates.*.identities":{"inspect":"values","limit":64,"text_limit":1024}}
+    let input: Request = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,114,101,99,101,105,112,116,45,115,101,108,101,99,116,105,111,110,47,49], [123,34,115,99,97,110,115,46,42,46,112,97,116,116,101,114,110,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,44,34,108,105,109,105,116,34,58,54,52,44,34,116,101,120,116,95,108,105,109,105,116,34,58,49,48,50,52,125,44,34,115,99,97,110,115,46,42,46,105,110,118,101,110,116,111,114,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,44,34,108,105,109,105,116,34,58,54,52,44,34,116,101,120,116,95,108,105,109,105,116,34,58,49,48,50,52,125,44,34,115,99,97,110,115,46,42,46,104,101,97,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,44,34,108,105,109,105,116,34,58,54,52,44,34,116,101,120,116,95,108,105,109,105,116,34,58,49,48,50,52,125,44,34,115,99,97,110,115,46,42,46,99,97,110,100,105,100,97,116,101,115,46,42,46,105,100,101,110,116,105,116,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,44,34,108,105,109,105,116,34,58,54,52,44,34,116,101,120,116,95,108,105,109,105,116,34,58,49,48,50,52,125,125]);
+    let empty: Decision = refused(0);
+    iterate i over input.scans carrying decisions: [Decision; 3] = [empty; 3] {
+        next decisions = replace(decisions, i, evaluate(input.scans[i]));
+    }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,114,101,99,101,105,112,116,45,100,101,99,105,115,105,111,110,115,47,49];
+    let output: Response = Response { schema_version: schema, scans: decisions[0..input.scans.len] };
+    let published: u64 = structured_write(context.argv[1], schema, output);
+    if published == 0 { return app.failure([99,97,110,110,111,116,32,112,117,98,108,105,115,104,32,115,101,108,101,99,116,105,111,110,32,100,101,99,105,115,105,111,110,115], 3); }
+    return app.success([]);
+}

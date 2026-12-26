@@ -1,4 +1,4 @@
-"""Fast unit tests for verifier soundness helpers (no toolchain needed)."""
+"""Verifier soundness and native transport tests."""
 
 from __future__ import annotations
 
@@ -618,61 +618,10 @@ def test_recall_candidates_reject_gaps_and_ineligible_provenance() -> None:
     assert [item["evidence_id"] for item in recall_candidates(world)] == ["wrong"]
 
 
-def test_native_selection_batches_by_head_and_candidate_comparisons(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_native_selection_batches_with_open_stdin(tmp_path: Path) -> None:
     import mncs_test_verify as verify_module
 
-    batch_sizes: list[int] = []
-
-    def fake_native_app(_descriptor, request, **_kwargs):
-        if _descriptor == "test-selection-batches.json":
-            assert all(row["scan"]["inventory_lengths"] == [2] for row in request["scans"])
-            plans = [{
-                "bounded": True, "page_count": 1, "candidate_count": 64,
-                "page": [1] * 64, "work": [130] + [0] * 64,
-            } for row in request["scans"]]
-            packed = [{"plan": plan, "groups": [group] + [0] * 64}
-                      for plan, group in zip(plans, [1, 1, 1, 2, 2], strict=True)]
-            return {"schema_version": "mncs.test-selection-batches/1",
-                    "cursor": dict(number=2, scans=2, comparisons=130, work=260, bytes=10000),
-                    "scan_count": len(plans), "scans": packed + [{}] * (8 - len(plans))}
-        scans = request["scans"]
-        batch_sizes.append(sum(
-            int(scan["head"]["present"]) + len(scan["candidates"])
-            for scan in scans
-        ))
-        responses = []
-        for scan in scans:
-            required = ["t1"] + [""] * (verify_module.MAX_IDENTITIES - 1)
-            candidate_count = len(scan["candidates"])
-            responses.append({
-                "provable": True,
-                "required_count": 1,
-                "required": required,
-                "head_matches": scan["head"]["present"],
-                "candidate_count": candidate_count,
-                "candidate_matches": [True] * candidate_count
-                + [False] * (verify_module.MAX_IDENTITIES - candidate_count),
-            })
-        responses.extend(
-            {
-                "provable": False,
-                "required_count": 0,
-                "required": [""] * verify_module.MAX_IDENTITIES,
-                "head_matches": False,
-                "candidate_count": 0,
-                "candidate_matches": [False] * verify_module.MAX_IDENTITIES,
-            }
-            for _ in range(verify_module.MAX_SELECTION_BATCH_SCANS - len(responses))
-        )
-        return {
-            "schema_version": verify_module.SELECTION_RESULT_SCHEMA,
-            "scan_count": len(scans),
-            "scans": responses,
-        }
-
-    monkeypatch.setattr(verify_module, "run_native_app", fake_native_app)
+    mncs = os.environ.get("MNCS_BINARY", str(WORKSPACE_ROOT / "mncs-language/target/release/mncs"))
     worlds = []
     for world_index in range(5):
         history = []
@@ -695,19 +644,27 @@ def test_native_selection_batches_by_head_and_candidate_comparisons(
         })
 
     stats = {"subprocesses": 0, "selection_runs": 0}
-    decisions = verify_module.evaluate_selection_admissions(
-        worlds,
-        include_heads=[True] * 5,
-        include_candidates=[True] * 5,
-        mncs="unused",
-        cwd=tmp_path,
-        environment={},
-        stats=stats,
-    )
-
+    # Leave the writer open. An inherited read end would block the compiler.
+    saved = os.dup(0)
+    reader, writer = os.pipe()
+    try:
+        os.dup2(reader, 0)
+        decisions = verify_module.evaluate_selection_admissions(
+            worlds,
+            include_heads=[True] * 5,
+            include_candidates=[True] * 5,
+            mncs=mncs,
+            cwd=tmp_path,
+            environment=dict(os.environ),
+            stats=stats,
+        )
+    finally:
+        os.dup2(saved, 0)
+        for fd in (reader, writer, saved):
+            os.close(fd)
     assert [len(item["candidate_matches"]) for item in decisions] == [64] * 5
-    assert batch_sizes == [195, 130]
-    assert stats == {"subprocesses": 3, "selection_runs": 2, "selection_work_runs": 1}
+    assert all(item["head_matches"] and all(item["candidate_matches"]) for item in decisions)
+    assert stats == {"subprocesses": 2, "selection_runs": 2}
 
 
 def test_semantic_recall_chunks_candidate_comparisons(

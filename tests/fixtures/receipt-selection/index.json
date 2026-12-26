@@ -1,0 +1,45 @@
+{
+  "schema_version": "mncs.test.receipt-selection-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/receipt-selection/strict-subset.json",
+      "binding": "native-applications/test-receipt-selection.json",
+      "digest": "eba5ca20d3958b7f431f5ec8f508492670c5dce0c387df92fef30119d5aa41c3"
+    },
+    {
+      "path": "tests/fixtures/receipt-selection/canonical.json",
+      "binding": "native-applications/test-receipt-selection.json",
+      "digest": "70806640238a5c0060dcd05b74c1667a0d859b310822b7faa70d0c1e518d8022"
+    },
+    {
+      "path": "tests/fixtures/receipt-selection/utf8.json",
+      "binding": "native-applications/test-receipt-selection.json",
+      "digest": "be44a7e985e306b1d165363fea13df9149765e18afe699efae5ca0a333497d29"
+    },
+    {
+      "path": "tests/fixtures/receipt-selection/malformed.json",
+      "binding": "native-applications/test-receipt-selection.json",
+      "digest": "8818f3f8fac3e03ca5b1c71ca0fc3ee15e4957750eda4df4bb3993bff2ce6d54"
+    },
+    {
+      "path": "tests/fixtures/receipt-selection/bounds.json",
+      "binding": "native-applications/test-receipt-selection.json",
+      "digest": "0d0904eba289b3ad0f247da99ebb780010d97d3084db0142e57f0bea15fdaaaf"
+    },
+    {
+      "path": "tests/fixtures/receipt-selection/over-work.json",
+      "binding": "native-applications/test-receipt-selection.json",
+      "digest": "c8a085c038aa3e4e2b1000a1d0e8abb9a24b18abd644f8523c846ea3b6ef8039"
+    },
+    {
+      "path": "tests/fixtures/receipt-selection/full-history.json",
+      "binding": "native-applications/test-receipt-selection.json",
+      "digest": "adb6217bdc6b5776edba30cc2b9e558d369d37ea83a9aae4632af4b0fe26aa5e"
+    },
+    {
+      "path": "tests/fixtures/receipt-selection/missing.json",
+      "binding": "native-applications/test-receipt-selection.json",
+      "digest": "43df7cae3e6fa10d4387b70ed108f5735c74627df434fa9219583ddaab90544f"
+    }
+  ]
+}

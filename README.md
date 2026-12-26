@@ -12,6 +12,7 @@ Run these examples from the repository root.
 ```bash
 export MNCS="$(realpath ../mncs-language/target/release/mncs)"
 bin/mncs-test-selection tests/fixtures/structured/selection.json .mncs/selection.json
+bin/mncs-test-receipt-selection tests/fixtures/receipt-selection/strict-subset.json .mncs/receipt.json
 bin/mncs-test-summary tests/fixtures/structured/summary.json .mncs/summary.json
 bin/mncs-test-public-json tests/fixtures/public-json/json-chunks-preserve-utf8-across-boundaries.json .mncs/public.json
 "$MNCS" run-structured bin/mncs-test-digest tests/fixtures/structured/digest.json .mncs/digest.json

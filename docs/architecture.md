@@ -1069,22 +1069,18 @@ ordering, and recorded-set comparisons. Its cumulative arithmetic uses
 `mncs.std.budget.v1`; limits remain Test policy. Rejection is absorbing and
 never authorizes receipt reuse.
 
-The transport measures UTF-8 and serialized JSON byte lengths for up to
-eight scans. `mncs.test.selection_pages::plan_pages` assigns candidates
-to pages within the byte and work bounds. It accounts for separators,
-decimal count width and the first page's head. Page zero marks an
-individual receipt that cannot fit. The native `plan_batches` function packs
-pages in order, starting a new comparison request before it would exceed
-32 scans, 256 comparisons, 131072 work units or 1048576 encoded bytes.
-Its cursor preserves the open batch across eight-scan preflight windows.
-The transport measures the JSON envelope and records, validates the returned
-group numbers and submits each group unchanged. The structured command
-`bin/mncs-test-selection-batches REQUEST.json PLAN.json` accepts
-`mncs.test-selection-batches-request/1` and publishes `mncs.test-selection-batches/1`.
-The older page-only entry remains available. Aggregate receipt lengths
-keep the largest preflight within the existing structured-node limit.
-The additional preflight process is explicit in verification statistics as
-`selection_work_runs`; it is not evidence of reduced total execution cost.
+The verifier submits raw patterns, inventory and receipt identities to
+`bin/mncs-test-receipt-selection REQUEST.json RESULT.json`. The MNCS application
+checks typed observations and UTF-8 overflow, preserves execution order and
+sorts a separate view for exact comparison. A scan admits at most 64 identities
+of 1024 bytes each and 64 historical candidates. Each candidate shares the
+resolution and receives its own 131072-unit work check. Invalid candidates
+retain their positions with a false decision.
+
+Transport groups up to three scans and splits requests at the 1 MiB or node
+limit. Chunks must agree on the resolution and head. The older page and batch
+planning commands remain available to callers of their original schemas.
+Verification counts each direct invocation in `selection_runs`.
 
 P-037 raises the Test public-result key-order parser and cursor formatter object
 member bound together from 64 to 128. The 128-member fixture uses one-element

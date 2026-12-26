@@ -43,7 +43,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import itertools
 import json
 import os
 import secrets
@@ -56,7 +55,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mncs_test_native import NativeTransportError, run_native_app  # noqa: E402
+from mncs_test_native import NativeInputBoundError, NativeTransportError, run_native_app  # noqa: E402
 
 VERIFY_VERSION = "mncs-test-verify/0.3.0"
 
@@ -68,17 +67,16 @@ COHERENCE_REQUEST_SCHEMA_V2 = "mncs.test-verification-coherence-request/2"
 RECALL_DESCRIPTOR = "test-verification-recall.json"
 RECALL_REQUEST_SCHEMA = "mncs.test-verification-recall-request/1"
 RECALL_RESULT_SCHEMA = "mncs.test-verification-recall/1"
-SELECTION_DESCRIPTOR = "test-verification-selection.json"
-SELECTION_REQUEST_SCHEMA = "mncs.test-verification-selection-request/1"
-SELECTION_RESULT_SCHEMA = "mncs.test-verification-selection/1"
+SELECTION_DESCRIPTOR = "test-receipt-selection.json"
+SELECTION_REQUEST_SCHEMA = "mncs.test.receipt-selection/1"
+SELECTION_RESULT_SCHEMA = "mncs.test.receipt-decisions/1"
 RECEIPT_SCHEMA = "mncs.test-receipt/1"
 REPORT_SCHEMA = "mncs.test-verify-report/1"
 STORE_RECEIPT_SCHEMA = b"mncs.test-receipt/1"
 EVIDENCE_ENVELOPE_SCHEMA = "mncs.test-evidence/1"
 MAX_HISTORY_SCAN = 64
 MAX_RECALL_BATCH_CANDIDATES = 256
-MAX_SELECTION_BATCH_SCANS = 32
-MAX_SELECTION_BATCH_IDENTITY_WORK = 128 * 1024
+MAX_SELECTION_BATCH_SCANS = 3
 
 MAX_OBLIGATIONS = 32
 MAX_IDENTITIES = 64
@@ -256,12 +254,13 @@ def verifier_key() -> str:
         "native/mncs/test/verification_coherence_v2.mncs",
         "native/mncs/test/verification_recall_v1.mncs",
         "native/mncs/test/verification_selection_v1.mncs",
+        "native/mncs/test/receipt_selection.mncs",
         "native/mncs/test/selection_pages.mncs",
         "native-applications/test-digest.json",
         "native-applications/test-verification-coherence.json",
         "native-applications/test-verification-coherence-v2.json",
         "native-applications/test-verification-recall.json",
-        "native-applications/test-verification-selection.json",
+        "native-applications/test-receipt-selection.json",
         "native-applications/test-selection-batches.json",
     ]
     digest = hashlib.sha256(VERIFY_VERSION.encode())
@@ -1474,177 +1473,8 @@ def evaluate_semantic_recall(
     return decisions
 
 
-def _selection_identity_is_bounded(value: object) -> bool:
-    if not isinstance(value, str):
-        return False
-    try:
-        return len(value.encode("utf-8")) <= MAX_IDENTITY_BYTES
-    except UnicodeEncodeError:
-        return False
-
-
-def _recorded_selection(receipt: object, *, present: bool) -> dict:
-    if not present:
-        return {"present": False, "valid": False, "count": 0, "identities": []}
-    raw = receipt.get("selected_test_identities") if isinstance(receipt, dict) else None
-    if (
-        not isinstance(raw, list)
-        or len(raw) > MAX_IDENTITIES
-        or any(not _selection_identity_is_bounded(item) for item in raw)
-    ):
-        return {"present": True, "valid": False, "count": 0, "identities": []}
-    # Canonical byte order is transport normalization only. MNCS still
-    # resolves the required identities and performs the exact comparison.
-    ordered = sorted(raw, key=lambda item: item.encode("utf-8"))
-    return {"present": True, "valid": True, "count": len(ordered), "identities": ordered}
-
-
-def _selection_scan(
-    world: dict,
-    *,
-    include_head: bool,
-) -> dict:
-    obligation = world.get("obligation", {})
-    executor = obligation.get("executor", {}) if isinstance(obligation, dict) else {}
-    if not isinstance(executor, dict):
-        executor = {}
-    raw_patterns = executor.get("declaration_identities", ["*"])
-    if not isinstance(raw_patterns, list) or not raw_patterns:
-        raw_patterns = []
-    patterns_bounded = len(raw_patterns) <= MAX_IDENTITIES
-    patterns = []
-    for pattern in raw_patterns[:MAX_IDENTITIES]:
-        if not isinstance(pattern, str):
-            patterns.append({"is_text": False, "identity": ""})
-            continue
-        if not _selection_identity_is_bounded(pattern):
-            patterns_bounded = False
-            patterns.append({"is_text": False, "identity": ""})
-            continue
-        patterns.append({"is_text": True, "identity": pattern})
-
-    raw_inventory = world.get("inventory_identities")
-    inventory_complete = (
-        isinstance(raw_inventory, list)
-        and world.get("inventory_truncated") is False
-        and len(raw_inventory) <= MAX_IDENTITIES
-    )
-    inventory = []
-    if isinstance(raw_inventory, list):
-        for identity in raw_inventory[:MAX_IDENTITIES]:
-            if not _selection_identity_is_bounded(identity):
-                inventory_complete = False
-                continue
-            inventory.append(identity)
-
-    head_receipt = world.get("presented")
-    if head_receipt is None:
-        head_receipt = world.get("receipt")
-    head = _recorded_selection(head_receipt, present=include_head and head_receipt is not None)
-    return {
-        "patterns_bounded": patterns_bounded,
-        "pattern_count": len(patterns),
-        "patterns": patterns,
-        "inventory_complete": inventory_complete,
-        "inventory_count": len(inventory),
-        "inventory": inventory,
-        "inventory_sorted": sorted(inventory, key=lambda item: item.encode("utf-8")),
-        "head": head,
-        "candidate_count": 0,
-        "candidates": [],
-    }
-
-
-def _selection_request_size(scans: list[dict]) -> int:
-    request = {
-        "schema_version": SELECTION_REQUEST_SCHEMA,
-        "scan_count": len(scans),
-        "scans": scans,
-    }
-    return len(json.dumps(request).encode("utf-8"))
-
-
-def _selection_pages(pending, include_heads, *, mncs, cwd, environment, stats, cursor):
-    """Measure JSON and UTF-8 lengths, then materialize the native page layout."""
-    def measured(record):
-        return {
-            "present": record["present"], "valid": record["valid"],
-            "byte_count": sum(len(value.encode("utf-8")) for value in record["identities"]),
-        }
-
-    empty = _recorded_selection(None, present=False)
-    scans = [{
-        "scan": {
-            "limit": MAX_SELECTION_BATCH_IDENTITY_WORK,
-            "patterns": scan["patterns"],
-            "inventory_lengths": [len(value.encode("utf-8")) for value in scan["inventory"]],
-            "head": measured(scan["head"]),
-            "candidates": [measured(record) for record in records],
-        },
-        "with_head": include_heads[index],
-        "initial_bytes": _selection_request_size([scan]),
-        "empty_bytes": _selection_request_size([dict(scan, head=empty)]),
-        "record_bytes": [len(json.dumps(record).encode("utf-8")) for record in records],
-    } for index, scan, records in pending]
-    schema = "mncs.test-selection-batches-request/1"
-    if stats is not None:
-        stats["subprocesses"] += 1
-        stats["selection_work_runs"] = stats.get("selection_work_runs", 0) + 1
-    try:
-        result = run_native_app(
-            "test-selection-batches.json",
-            {"schema_version": schema, "scans": scans, "cursor": cursor,
-             "envelope_bytes": _selection_request_size([])},
-            request_schema=schema, result_schema="mncs.test-selection-batches/1",
-            mncs=mncs, cwd=cwd, environment=environment,
-        )
-    except NativeTransportError as error:
-        raise VerifyError(f"native selection work preflight failed: {error}") from error
-    if (type(result.get("scan_count")) is not int or result["scan_count"] != len(scans)
-            or not isinstance(result.get("scans"), list) or len(result["scans"]) != 8):
-        raise VerifyError("native selection work preflight returned malformed scans")
-    specs = []
-    group = cursor["number"]
-    for packed, (index, base, records) in zip(result["scans"][:len(scans)], pending, strict=True):
-        if not isinstance(packed, dict):
-            raise VerifyError("malformed native selection batch")
-        plan, groups = packed.get("plan"), packed.get("groups")
-        if not isinstance(groups, list) or len(groups) != MAX_HISTORY_SCAN + 1:
-            raise VerifyError("malformed native batch assignments")
-        if not isinstance(plan, dict) or type(plan.get("bounded")) is not bool:
-            raise VerifyError("invalid native page admission")
-        if not plan["bounded"]:
-            continue
-        count = plan.get("page_count")
-        pages, work = plan.get("page"), plan.get("work")
-        if (type(count) is not int or not int(include_heads[index]) <= count <= len(records) + int(include_heads[index])
-                or type(plan.get("candidate_count")) is not int or plan["candidate_count"] != len(records)
-                or not isinstance(pages, list) or len(pages) != MAX_HISTORY_SCAN
-                or any(type(n) is not int or not 0 <= n <= count for n in pages)
-                or not isinstance(work, list) or len(work) != MAX_HISTORY_SCAN + 1
-                or any(type(n) is not int or not 0 <= n <= MAX_SELECTION_BATCH_IDENTITY_WORK for n in work)):
-            raise VerifyError("invalid native selection page layout")
-        for number in range(1, count + 1):
-            head = number == 1 and include_heads[index]
-            indexes = [i for i, page in enumerate(pages[:len(records)]) if page == number]
-            if not head and not indexes:
-                raise VerifyError("empty native selection page")
-            assigned = groups[number - 1]
-            if type(assigned) is not int or assigned <= 0 or assigned not in (group, group + 1):
-                raise VerifyError("invalid native selection batch sequence")
-            group = assigned
-            specs.append({
-                "world_index": index, "head_included": head, "candidate_indexes": indexes,
-                "batch": group,
-                "scan": dict(base, head=base["head"] if head else empty,
-                             candidate_count=len(indexes), candidates=[records[i] for i in indexes]),
-            })
-    updated = result.get("cursor")
-    if (not isinstance(updated, dict) or updated.keys() != cursor.keys()
-            or any(type(value) is not int or value < 0 for value in updated.values())
-            or updated["number"] != group):
-        raise VerifyError("invalid native selection continuation")
-    return specs, updated
+def _receipt_identities(receipt):
+    return receipt.get("selected_test_identities") if isinstance(receipt, dict) else None
 
 
 def evaluate_selection_admissions(
@@ -1667,8 +1497,7 @@ def evaluate_selection_admissions(
         raise VerifyError("native selection scan batch is outside its bound")
 
     admissions = []
-    pending_scans: list[tuple[int, dict, list[dict]]] = []
-    specs: list[dict] = []
+    pending = []
     for index, world in enumerate(worlds):
         candidates = recall_candidates(world) if include_candidates[index] else []
         if len(candidates) > MAX_HISTORY_SCAN:
@@ -1683,98 +1512,89 @@ def evaluate_selection_admissions(
         })
         if not include_heads[index] and not candidates:
             continue
-        base_scan = _selection_scan(
-            world,
-            include_head=include_heads[index],
-        )
-        candidate_records = [
-            _recorded_selection(candidate, present=True) for candidate in candidates
-        ]
-        pending_scans.append((index, base_scan, candidate_records))
+        obligation = world.get("obligation")
+        executor = obligation.get("executor") if isinstance(obligation, dict) else None
+        head = world.get("presented")
+        if head is None:
+            head = world.get("receipt")
+        pending.append((index, 0, {
+            "patterns": executor.get("declaration_identities", ["*"]) if isinstance(executor, dict) else ["*"],
+            "inventory": world.get("inventory_identities"),
+            "complete": world.get("inventory_truncated") is False,
+            "with_head": include_heads[index],
+            "head": _receipt_identities(head) if include_heads[index] else None,
+            "candidates": [{"identities": _receipt_identities(c)} for c in candidates],
+        }))
 
-    cursor = dict(number=0, scans=0, comparisons=0, work=0, bytes=0)
-    for offset in range(0, len(pending_scans), 8):
-        pages, cursor = _selection_pages(
-            pending_scans[offset:offset + 8], include_heads, mncs=mncs, cwd=cwd,
-            environment=environment, stats=stats, cursor=cursor,
-        )
-        specs.extend(pages)
-
-    for _, rows in itertools.groupby(specs, key=lambda item: item["batch"]):
-        batch = list(rows)
-        scans = [item["scan"] for item in batch]
-        request = {
-            "schema_version": SELECTION_REQUEST_SCHEMA,
-            "scan_count": len(scans),
-            "scans": scans,
-        }
-        if stats is not None:
-            stats["subprocesses"] += 1
-            stats["selection_runs"] += 1
+    def submit(batch):
+        # Split only at transport boundaries. Repeated scans must agree on the head.
         try:
-            result = run_native_app(
-                SELECTION_DESCRIPTOR,
-                request,
-                request_schema=SELECTION_REQUEST_SCHEMA,
-                result_schema=SELECTION_RESULT_SCHEMA,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-            )
-        except NativeTransportError as error:
-            raise VerifyError(f"native selection admission failed: {error}") from error
-        responses = result.get("scans")
-        scan_count = result.get("scan_count")
-        if (
-            type(scan_count) is not int
-            or scan_count != len(batch)
-            or not isinstance(responses, list)
-            or len(responses) != MAX_SELECTION_BATCH_SCANS
-        ):
+            request = json.dumps({
+                "schema_version": SELECTION_REQUEST_SCHEMA,
+                "scans": [scan for _, _, scan in batch],
+            }, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        except ValueError:
+            request = None
+        if request is not None and len(request) <= 1_048_576:
+            if stats is not None:
+                stats["subprocesses"] += 1
+                stats["selection_runs"] += 1
+            try:
+                result = run_native_app(
+                    SELECTION_DESCRIPTOR, request,
+                    request_schema=SELECTION_REQUEST_SCHEMA, result_schema=SELECTION_RESULT_SCHEMA,
+                    mncs=mncs, cwd=cwd, environment=environment, step_budget=128_000_000,
+                )
+            except NativeInputBoundError:
+                pass
+            except NativeTransportError as error:
+                raise VerifyError(f"native selection admission failed: {error}") from error
+            else:
+                accept(batch, result.get("scans"))
+                return
+        if len(batch) > 1:
+            middle = len(batch) // 2
+            submit(batch[:middle])
+            submit(batch[middle:])
+            return
+        index, offset, scan = batch[0]
+        rows = scan["candidates"]
+        if rows:
+            middle = len(rows) // 2
+            submit([(index, offset, dict(scan, candidates=rows[:middle]))])
+            if middle:
+                submit([(index, offset + middle, dict(scan, candidates=rows[middle:]))])
+
+    def accept(batch, responses):
+        if not isinstance(responses, list) or len(responses) != len(batch):
             raise VerifyError("native selection admission returned a malformed scan list")
-
-        for spec, response in zip(batch, responses[:scan_count], strict=True):
-            candidate_count = spec["scan"]["candidate_count"]
-            provable = response.get("provable") if isinstance(response, dict) else None
-            required_count = response.get("required_count") if isinstance(response, dict) else None
-            required = response.get("required") if isinstance(response, dict) else None
-            head_matches = response.get("head_matches") if isinstance(response, dict) else None
-            returned_candidate_count = response.get("candidate_count") if isinstance(response, dict) else None
-            candidate_matches = response.get("candidate_matches") if isinstance(response, dict) else None
+        for (index, offset, scan), response in zip(batch, responses, strict=True):
+            if not isinstance(response, dict):
+                raise VerifyError("malformed selection decision")
+            provable = response.get("provable")
+            required = response.get("required")
+            head = response.get("head_matches")
+            matches = response.get("candidate_matches")
             if (
-                type(provable) is not bool
-                or type(required_count) is not int
-                or not 0 <= required_count <= MAX_IDENTITIES
-                or not isinstance(required, list)
-                or len(required) != MAX_IDENTITIES
-                or any(not isinstance(item, str) for item in required)
-                or any(not _selection_identity_is_bounded(item) for item in required[:required_count])
-                or type(head_matches) is not bool
-                or type(returned_candidate_count) is not int
-                or returned_candidate_count != candidate_count
-                or not isinstance(candidate_matches, list)
-                or len(candidate_matches) != MAX_IDENTITIES
-                or any(type(item) is not bool for item in candidate_matches)
+                type(provable) is not bool or type(head) is not bool
+                or not isinstance(required, list) or len(required) > MAX_IDENTITIES
+                or any(not isinstance(item, str) or len(item.encode()) > MAX_IDENTITY_BYTES for item in required)
+                or not isinstance(matches, list) or len(matches) != len(scan["candidates"])
+                or any(type(match) is not bool for match in matches)
+                or (head and not scan["with_head"])
+                or (not provable and (required or head or any(matches)))
             ):
-                raise VerifyError("native selection admission returned malformed decisions")
-            world_index = spec["world_index"]
-            admission = admissions[world_index]
-            resolved = required[:required_count] if provable else None
-            if admission["_native_seen"] and (
-                admission["provable"] != provable
-                or admission["required_test_identities"] != resolved
-            ):
-                raise VerifyError("native selection resolution changed across bounded chunks")
-            admission["_native_seen"] = True
-            admission["provable"] = provable
-            admission["required_test_identities"] = resolved
-            if spec["head_included"]:
-                admission["head_matches"] = head_matches
-            for candidate_position, matched in zip(
-                spec["candidate_indexes"], candidate_matches[:candidate_count], strict=True
-            ):
-                admission["candidate_matches"][candidate_position] = matched
+                raise VerifyError("malformed selection decision")
+            admission = admissions[index]
+            decision = dict(provable=provable, required_test_identities=required if provable else None,
+                            head_matches=head)
+            if admission["_native_seen"] and any(admission[k] != v for k, v in decision.items()):
+                raise VerifyError("inconsistent selection decisions across transport batches")
+            admission.update(decision, _native_seen=True)
+            admission["candidate_matches"][offset:offset + len(matches)] = matches
 
+    for start in range(0, len(pending), MAX_SELECTION_BATCH_SCANS):
+        submit(pending[start:start + MAX_SELECTION_BATCH_SCANS])
     for admission in admissions:
         admission.pop("_native_seen", None)
     return admissions
