@@ -312,7 +312,7 @@ compatibility and verification routes still invoke Python adapters.
 
 Run the Project entry commands from the repository root. Twenty-four suites
 exercise 168 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Eighteen MNCS applications
+skip. Each suite retains its own native result in `.mncs/`. Nineteen MNCS applications
 check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
 result projection, JSON rendering and key ordering, artifact, run and lineage identities, retained VM sessions, application-build/4, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires PATH, XDG_RUNTIME_DIR for nested process supervision, the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
@@ -681,9 +681,13 @@ mncs-test verify: mncs-test @ 157903ab14d7 (3 obligations, 7 tests considered) -
   ...
 ```
 
-The adapter measures Git state, file content and compiler inventory. Native
-coherence and selection checks supply evidence and identities to the action
-policy. That policy chooses reuse, recall, execution or deferral, and lists
+The adapter measures Git state, file content and compiler inventory.
+For each batch of up to 32 obligations, MNCS assembles the current and
+recorded bindings separately. It expands an empty declaration list to
+the wildcard and checks whether the executor has a single native source.
+Legacy receipts without closure fields cannot establish cross-revision
+reuse. The same checks apply to recalled evidence. Native coherence and
+selection checks supply evidence and identities to the action policy. That policy chooses reuse, recall, execution or deferral, and lists
 changed fields for dry runs. The adapter launches only a bound single-source
 suite. The outcome application checks its exit code, declared verdict and
 selected count against the folded test results before authorizing a receipt.
@@ -702,6 +706,7 @@ bin/mncs-test-verification-actions tests/fixtures/verification-report/actions.js
 bin/mncs-test-verification-outcome tests/fixtures/verification-report/regression.json .mncs/outcome.json
 bin/mncs-test-verification-report tests/fixtures/verification-report/mixed.json .mncs/report.json
 ../mncs-language/target/release/mncs run-app native-applications/test-verification-report-integration.json --grant-structured test_artifact --step-budget 128000000
+../mncs-language/target/release/mncs run-app native-applications/test-measured-coherence-integration.json --grant-structured test_artifact --step-budget 8000000
 ```
 
 From an entered MNCS session the same operation is one command:

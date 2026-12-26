@@ -1,0 +1,51 @@
+mncs 0.19;
+module tests.measured_coherence;
+use mncs.std.application.v1 as app;
+use mncs.test.measured_coherence as measured;
+use mncs.test.verification_coherence_v2 as policy;
+use mncs.test.verification_coherence as v1;
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    let input: measured.Batch = measured.read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,109,101,97,115,117,114,101,100,45,99,111,104,101,114,101,110,99,101,46,106,115,111,110]);
+    if input.obligations.len != 4 { return app.failure([102,105,120,116,117,114,101,32,108,101,110,103,116,104], 1); }
+    let trusted: policy.CoherenceObligationV2 = measured.row(input.obligations[0]);
+    let legacy: policy.CoherenceObligationV2 = measured.row(input.obligations[1]);
+    let changed: policy.CoherenceObligationV2 = measured.row(input.obligations[2]);
+    let absent: policy.CoherenceObligationV2 = measured.row(input.obligations[3]);
+    let expected: [byte; up_to 128] = [99; 64];
+    if changed.current.closure_identity != expected || !changed.current.closure_trusted
+        || changed.current.closure_fileset != [109,110,99,115,43,109,97,110,105,102,101,115,116,115,47,49]
+        || changed.evidence.closure_identity != [111,108,100] || !changed.evidence.closure_trusted
+        || changed.evidence.closure_fileset != [109,110,99,115,43,109,97,110,105,102,101,115,116,115,47,49]
+        || v1.verdict_is_fail(changed.evidence.verdict) || v1.verdict_is_unknown(changed.evidence.verdict) {
+        return app.failure([99,117,114,114,101,110,116,32,97,110,100,32,115,116,111,114,101,100,32,98,105,110,100,105,110,103,115,32,99,114,111,115,115,101,100], 1);
+    }
+    if !legacy.evidence_present || legacy.evidence.closure_identity.len != 0
+        || legacy.evidence.closure_trusted || legacy.evidence.closure_fileset.len != 0 {
+        return app.failure([108,101,103,97,99,121,32,101,118,105,100,101,110,99,101,32,97,99,113,117,105,114,101,100,32,116,114,117,115,116], 1);
+    }
+    if absent.evidence_present || !v1.verdict_is_unknown(absent.evidence.verdict)
+        || absent.external_evidence_present || !absent.runnable_native
+        || absent.declared_patterns.len != 1 || absent.declared_patterns[0] != [42] {
+        return app.failure([97,98,115,101,110,116,32,101,118,105,100,101,110,99,101,32,111,114,32,119,105,108,100,99,97,114,100], 1);
+    }
+    let base: measured.Measurement = input.obligations[0];
+    let many: policy.CoherenceObligationV2 = measured.row(measured.Measurement { ..base, source_count: 2 });
+    if many.runnable_native || !measured.valid(base)
+        || measured.valid(measured.Measurement { ..base, inventory: [[]] })
+        || measured.valid(measured.Measurement { ..base, patterns: [[]] }) {
+        return app.failure([105,110,118,97,108,105,100,32,105,110,112,117,116,32,97,100,109,105,116,116,101,100], 1);
+    }
+    let report: policy.CoherenceResultV2 = policy.build_result(policy.CoherenceRequestV2 {
+        schema_version: policy.request_schema(), max_executions: input.max_executions,
+        obligations: [trusted, legacy, changed, absent]
+    });
+    if report.summary.current != 1 || report.run_queue.len != 3 || report.run_queue[0] != [108,101,103,97,99,121]
+        || report.run_queue[1] != [99,104,97,110,103,101,100] || report.run_queue[2] != [97,98,115,101,110,116] {
+        return app.failure([117,110,101,120,112,101,99,116,101,100,32,114,101,117,115,101], 1);
+    }
+    return app.success([109,101,97,115,117,114,101,100,32,99,111,104,101,114,101,110,99,101,32,112,97,115,115,101,100]);
+}

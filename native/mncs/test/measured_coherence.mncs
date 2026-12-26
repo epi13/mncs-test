@@ -1,0 +1,118 @@
+mncs 0.19;
+module mncs.test.measured_coherence;
+use mncs.std.application.v1 as app;
+use mncs.commons.family.obligations.v1 as contracts;
+use mncs.test.verification_coherence_v2 as policy;
+
+record Presented {
+    bound: policy.CoherenceCurrentV2,
+    verifier_identity: [byte; up_to 128],
+    verdict: contracts.EvidenceVerdict,
+    evidence_id: [byte; up_to 128]
+}
+record Measurement {
+    identity: [byte; up_to 1024],
+    lifecycle: contracts.ObligationLifecycle,
+    executor_kind: contracts.ExecutorKind,
+    source_count: u64,
+    current: policy.CoherenceCurrentV2,
+    patterns: [[byte; up_to 1024]; up_to 8],
+    inventory: [[byte; up_to 1024]; up_to 64],
+    truncated: bool,
+    receipts: [Presented; up_to 1],
+    admissions: [policy.ExternalAdmissionV2; up_to 1],
+    provider_available: bool
+}
+record Batch {
+    schema_version: [byte; up_to 64],
+    max_executions: u64,
+    obligations: [Measurement; up_to 32]
+}
+
+fn evidence(receipts: [Presented; up_to 1]) -> (result: policy.CoherenceEvidenceV2) {
+    if receipts.len == 0 {
+        return policy.CoherenceEvidenceV2 {
+            definition_identity: [], subject_identity: [], subject_fingerprint: [], executor_identity: [],
+            verifier_identity: [], invalidation_identity: [], toolchain_identity: [], inventory_identity: [],
+            repository_revision: [], repository_fingerprint: [], closure_identity: [], closure_trusted: false,
+            closure_fileset: [], verdict: contracts.EvidenceVerdict.UNKNOWN, evidence_id: []
+        };
+    }
+    let previous: Presented = receipts[0];
+    let b: policy.CoherenceCurrentV2 = previous.bound;
+    return policy.CoherenceEvidenceV2 {
+        definition_identity: b.definition_identity, subject_identity: b.subject_identity,
+        subject_fingerprint: b.subject_fingerprint, executor_identity: b.executor_identity,
+        verifier_identity: previous.verifier_identity, invalidation_identity: b.invalidation_identity,
+        toolchain_identity: b.toolchain_identity, inventory_identity: b.inventory_identity,
+        repository_revision: b.repository_revision, repository_fingerprint: b.repository_fingerprint,
+        closure_identity: b.closure_identity, closure_trusted: b.closure_trusted, closure_fileset: b.closure_fileset,
+        verdict: previous.verdict, evidence_id: previous.evidence_id
+    };
+}
+
+fn external(items: [policy.ExternalAdmissionV2; up_to 1]) -> (result: policy.ExternalAdmissionV2) {
+    if items.len == 1 { return items[0]; }
+    return policy.ExternalAdmissionV2 {
+        obligation: [], subject_digest: [], verdict: contracts.EvidenceVerdict.UNKNOWN, evidence_id: []
+    };
+}
+
+fn declarations(patterns: [[byte; up_to 1024]; up_to 8]) -> (result: [[byte; up_to 1024]; up_to 8]) {
+    if patterns.len == 0 { return [[42]]; }
+    return patterns;
+}
+
+fn row(m: Measurement) -> (result: policy.CoherenceObligationV2) {
+    return policy.CoherenceObligationV2 {
+        identity: m.identity, lifecycle: m.lifecycle, executor_kind: m.executor_kind,
+        runnable_native: contracts.executor_is_native_test(m.executor_kind) && m.source_count == 1,
+        external_evidence_present: m.admissions.len == 1, external_evidence: external(m.admissions),
+        current: m.current, declared_patterns: declarations(m.patterns),
+        inventory_test_identities: m.inventory, inventory_truncated: m.truncated,
+        evidence_present: m.receipts.len == 1, evidence: evidence(m.receipts),
+        evidence_conflict: false, provider_available: m.provider_available
+    };
+}
+
+fn valid(m: Measurement) -> (result: bool) {
+    if m.identity.len == 0 || m.current.closure_fileset.len == 0 { return false; }
+    iterate i over m.patterns carrying names: bool = true {
+        next names = names && m.patterns[i].len > 0;
+    }
+    iterate j over m.inventory carrying ids: bool = true {
+        next ids = ids && m.inventory[j].len > 0;
+    }
+    return names && ids;
+}
+
+fn read(path: [byte; up_to 1024]) -> (result: Batch)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // Old receipts have no closure fields. Never infer trust from the current measurement.
+    let batch: Batch = structured_project(path, [109,110,99,115,46,116,101,115,116,45,109,101,97,115,117,114,101,100,45,99,111,104,101,114,101,110,99,101,47,49],
+        [123,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,112,97,116,116,101,114,110,115,34,58,91,93,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,97,100,109,105,115,115,105,111,110,115,34,58,91,93,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,99,108,111,115,117,114,101,95,105,100,101,110,116,105,116,121,34,58,91,93,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,99,108,111,115,117,114,101,95,116,114,117,115,116,101,100,34,58,102,97,108,115,101,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,99,108,111,115,117,114,101,95,102,105,108,101,115,101,116,34,58,91,93,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,100,101,102,105,110,105,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,115,117,98,106,101,99,116,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,101,120,101,99,117,116,111,114,95,105,100,101,110,116,105,116,121,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,105,110,118,97,108,105,100,97,116,105,111,110,95,105,100,101,110,116,105,116,121,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,116,111,111,108,99,104,97,105,110,95,105,100,101,110,116,105,116,121,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,105,110,118,101,110,116,111,114,121,95,105,100,101,110,116,105,116,121,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,114,101,112,111,115,105,116,111,114,121,95,114,101,118,105,115,105,111,110,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,98,111,117,110,100,46,114,101,112,111,115,105,116,111,114,121,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,91,93,125,44,34,111,98,108,105,103,97,116,105,111,110,115,46,42,46,114,101,99,101,105,112,116,115,46,42,46,118,101,114,105,102,105,101,114,95,105,100,101,110,116,105,116,121,34,58,91,93,125]);
+    return batch;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !app.context_is_bounded(context) || context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116], 2); }
+    let input: Batch = read(context.argv[0]);
+    if input.obligations.len == 0 { return app.failure([109,105,115,115,105,110,103,32,111,98,108,105,103,97,116,105,111,110,115], 2); }
+    let first: policy.CoherenceObligationV2 = row(input.obligations[0]);
+    iterate i over input.obligations carrying rows: [policy.CoherenceObligationV2; 32] = [first; 32] {
+        if !valid(input.obligations[i]) { return app.failure([105,110,118,97,108,105,100,32,109,101,97,115,117,114,101,109,101,110,116], 2); }
+        next rows = replace(rows, i, row(input.obligations[i]));
+    }
+    let report: policy.CoherenceResultV2 = policy.build_result(policy.CoherenceRequestV2 {
+        schema_version: policy.request_schema(), max_executions: input.max_executions,
+        obligations: rows[0..input.obligations.len]
+    });
+    if structured_write(context.argv[1], policy.result_schema(), report) == 0 { return app.failure([99,111,104,101,114,101,110,99,101,32,112,117,98,108,105,115,104,32,102,97,105,108,101,100], 3); }
+    return app.success([]);
+}

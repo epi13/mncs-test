@@ -23,7 +23,6 @@ from mncs_test_native import run_native_app  # noqa: E402
 from mncs_test_verify import (  # noqa: E402
     VERIFY_VERSION,
     RunStores,
-    build_coherence_row,
     evidence_envelope,
     evidence_id_for,
     measure_closure,
@@ -323,18 +322,6 @@ def test_stdlib_root_authority_tristate(tmp_path: Path, monkeypatch) -> None:
     assert unpinned != pinned
 
 
-def _obligation() -> dict:
-    return {
-        "identity": "ob-closure",
-        "lifecycle": "permanent",
-        "executor": {
-            "kind": "native_first_class_test",
-            "source_paths": ["src/suite.mncs"],
-            "declaration_identities": ["*"],
-        },
-    }
-
-
 def _bound(**overrides: object) -> dict:
     bound = {
         "definition_identity": "d",
@@ -352,44 +339,6 @@ def _bound(**overrides: object) -> dict:
     }
     bound.update(overrides)
     return bound
-
-
-def test_coherence_row_v2_carries_closure_both_sides() -> None:
-    receipt = {
-        "bound": _bound(closure_identity="old"),
-        "verifier_identity": "ver",
-        "verdict": "PASS",
-        "evidence_id": "ev",
-    }
-    row = build_coherence_row(
-        _obligation(), _bound(), ["t1"], False, receipt, True,
-    )
-    assert row["current"]["closure_identity"] == "c" * 64
-    assert row["current"]["closure_trusted"] is True
-    assert row["current"]["closure_fileset"] == "mncs+manifests/1"
-    assert row["evidence"]["closure_identity"] == "old"
-    assert row["evidence"]["closure_trusted"] is True
-    assert row["evidence"]["closure_fileset"] == "mncs+manifests/1"
-    assert row["evidence"]["verdict"] == "PASS"
-
-
-def test_coherence_row_v2_defaults_legacy_receipt_untrusted() -> None:
-    stored = _bound()
-    del stored["closure_identity"]
-    del stored["closure_trusted"]
-    del stored["closure_fileset"]
-    receipt = {
-        "bound": stored,
-        "verifier_identity": "ver",
-        "verdict": "PASS",
-        "evidence_id": "ev",
-    }
-    row = build_coherence_row(
-        _obligation(), _bound(), ["t1"], False, receipt, True,
-    )
-    assert row["evidence"]["closure_identity"] == ""
-    assert row["evidence"]["closure_trusted"] is False
-    assert row["evidence"]["closure_fileset"] == ""
 
 
 def _receipt() -> dict:

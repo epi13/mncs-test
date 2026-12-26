@@ -62,8 +62,8 @@ VERIFY_VERSION = "mncs-test-verify/0.3.0"
 OBLIGATION_INVENTORY_SCHEMA = "mncs-family.verification-obligation-inventory/v1"
 COHERENCE_REQUEST_SCHEMA = "mncs.test-verification-coherence-request/1"
 COHERENCE_RESULT_SCHEMA = "mncs.test-verification-coherence/1"
-COHERENCE_DESCRIPTOR_V2 = "test-verification-coherence-v2.json"
-COHERENCE_REQUEST_SCHEMA_V2 = "mncs.test-verification-coherence-request/2"
+MEASURED_DESCRIPTOR = "test-measured-coherence.json"
+MEASURED_SCHEMA = "mncs.test-measured-coherence/1"
 RECALL_DESCRIPTOR = "test-evidence-recall.json"
 RECALL_REQUEST_SCHEMA = "mncs.test.evidence-recall/1"
 RECALL_RESULT_SCHEMA = "mncs.test.recall-indices/1"
@@ -257,6 +257,7 @@ def verifier_key() -> str:
         "native/mncs/test/digest.mncs",
         "native/mncs/test/verification_coherence.mncs",
         "native/mncs/test/verification_coherence_v2.mncs",
+        "native/mncs/test/measured_coherence.mncs",
         "native/mncs/test/verification_recall_v1.mncs",
         "native/mncs/test/evidence_recall.mncs",
         "native/mncs/test/verification_selection_v1.mncs",
@@ -265,6 +266,7 @@ def verifier_key() -> str:
         "native-applications/test-digest.json",
         "native-applications/test-verification-coherence.json",
         "native-applications/test-verification-coherence-v2.json",
+        "native-applications/test-measured-coherence.json",
         "native-applications/test-evidence-recall.json",
         "native-applications/test-receipt-selection.json",
         "native-applications/test-evidence-lineage.json",
@@ -1246,103 +1248,23 @@ def resolve_obligation_evidence(store_dir: Path, identity: str, *, stores: RunSt
 # ---------------------------------------------------------------------------
 
 
-def empty_evidence() -> dict:
-    return {
-        "definition_identity": "",
-        "subject_identity": "",
-        "subject_fingerprint": "",
-        "executor_identity": "",
-        "verifier_identity": "",
-        "invalidation_identity": "",
-        "toolchain_identity": "",
-        "inventory_identity": "",
-        "repository_revision": "",
-        "repository_fingerprint": "",
-        "closure_identity": "",
-        "closure_trusted": False,
-        "closure_fileset": "",
-        "verdict": "UNKNOWN",
-        "evidence_id": "",
-    }
-
-
-def empty_external_evidence() -> dict:
-    return {"obligation": "", "subject_digest": "", "verdict": "UNKNOWN", "evidence_id": ""}
-
-
-def build_coherence_row(
-    obligation: dict,
-    bound: dict[str, str],
-    inventory_identities: list[str],
-    inventory_truncated: bool,
-    receipt: dict | None,
-    provider_available: bool,
-) -> dict:
-    lifecycle = obligation.get("lifecycle")
-    if lifecycle not in LIFECYCLES:
-        raise VerifyError(f"obligation has an unknown lifecycle: {lifecycle!r}")
-    executor = obligation.get("executor", {})
-    kind = executor.get("kind") if isinstance(executor, dict) else None
-    if kind not in EXECUTOR_KINDS:
-        raise VerifyError(f"obligation has an unknown executor kind: {kind!r}")
-    patterns = executor.get("declaration_identities", ["*"]) if isinstance(executor, dict) else ["*"]
-    if not isinstance(patterns, list) or not patterns:
-        patterns = ["*"]
-    if len(patterns) > MAX_PATTERNS:
-        raise VerifyError("obligation declares more patterns than the native bound")
-    for pattern in patterns:
-        bound_text(pattern, "declared pattern", MAX_IDENTITY_BYTES)
-    if len(inventory_identities) > MAX_IDENTITIES:
-        raise VerifyError("obligation inventory exceeds the native identity bound")
-    for identity in inventory_identities:
-        bound_text(identity, "inventory test identity", MAX_IDENTITY_BYTES)
-    evidence = empty_evidence()
-    evidence_present = False
-    if receipt is not None:
-        stored = receipt.get("bound", {})
-        for key in (
-            "definition_identity",
-            "subject_identity",
-            "subject_fingerprint",
-            "executor_identity",
-            "invalidation_identity",
-            "toolchain_identity",
-            "inventory_identity",
-            "repository_revision",
-            "repository_fingerprint",
-            "closure_identity",
-            "closure_fileset",
-        ):
-            evidence[key] = stored.get(key, "")
-        evidence["closure_trusted"] = stored.get("closure_trusted", False) is True
-        evidence["verifier_identity"] = receipt.get("verifier_identity", "")
-        evidence["verdict"] = receipt.get("verdict", "UNKNOWN")
-        evidence["evidence_id"] = receipt.get("evidence_id", "")
-        evidence_present = True
-    runnable_native = kind == NATIVE_KIND and len(
-        (executor.get("source_paths", []) if isinstance(executor, dict) else [])
-    ) == 1
-    closure_identity = bound.get("closure_identity", "")
-    if not isinstance(closure_identity, str):
-        raise VerifyError("closure identity must be a string")
-    bound_text(closure_identity, "closure identity", MAX_FINGERPRINT_BYTES, allow_empty=True)
-    if not isinstance(bound.get("closure_trusted"), bool):
-        raise VerifyError("closure trust must be a boolean")
-    bound_text(bound.get("closure_fileset"), "closure fileset", MAX_FINGERPRINT_BYTES)
+def measurement(world: dict, receipt: dict | None, provider_available: bool) -> dict:
+    """Transport measured inputs without embedding the receipt's result document."""
+    obligation = world["obligation"]
+    executor = obligation["executor"]
+    patterns = executor.get("declaration_identities")
     return {
         "identity": obligation["identity"],
-        "lifecycle": lifecycle,
-        "executor_kind": kind,
-        "runnable_native": runnable_native,
-        "external_evidence_present": False,
-        "external_evidence": empty_external_evidence(),
-        "current": dict(bound),
-        "declared_patterns": list(patterns),
-        "inventory_test_identities": list(inventory_identities),
-        "inventory_truncated": inventory_truncated,
-        "evidence_present": evidence_present,
-        "evidence": evidence,
-        "evidence_conflict": False,
+        "lifecycle": obligation["lifecycle"],
+        "executor_kind": executor["kind"],
+        "source_count": len(executor.get("source_paths", [])),
+        "current": world["bound"],
+        "patterns": patterns if isinstance(patterns, list) else [],
+        "inventory": world["inventory_identities"],
+        "truncated": world["inventory_truncated"],
+        "receipts": [] if receipt is None else [{
+            key: receipt.get(key) for key in ("bound", "verifier_identity", "verdict", "evidence_id")
+        }],
         "provider_available": provider_available,
     }
 
@@ -1358,13 +1280,13 @@ def evaluate_coherence(
 ) -> dict:
     try:
         return run_native_app(
-            COHERENCE_DESCRIPTOR_V2,
+            MEASURED_DESCRIPTOR,
             {
-                "schema_version": COHERENCE_REQUEST_SCHEMA_V2,
+                "schema_version": MEASURED_SCHEMA,
                 "max_executions": max_executions,
                 "obligations": rows,
             },
-            request_schema=COHERENCE_REQUEST_SCHEMA_V2,
+            request_schema=MEASURED_SCHEMA,
             result_schema=COHERENCE_RESULT_SCHEMA,
             mncs=mncs,
             cwd=cwd,
@@ -1775,6 +1697,15 @@ def _verify_repository_inner(
         try:
             if git_note is not None:
                 raise VerifyError(git_note)
+            if obligation.get("lifecycle") not in LIFECYCLES:
+                raise VerifyError("obligation has an unknown lifecycle")
+            executor = obligation.get("executor")
+            patterns = executor.get("declaration_identities") if isinstance(executor, dict) else None
+            if isinstance(patterns, list):
+                if len(patterns) > MAX_PATTERNS:
+                    raise VerifyError("obligation declares more patterns than the native bound")
+                for pattern in patterns:
+                    bound_text(pattern, "declared pattern", MAX_IDENTITY_BYTES)
             measured[identity] = measure_obligation(
                 obligation,
                 repo,
@@ -1808,30 +1739,9 @@ def _verify_repository_inner(
         for world in measured.values():
             world["receipt"] = world["presented"] = world["authority"]["head"]
 
-    rows: list[dict] = []
-    row_order: list[str] = []
-    for identity, world in measured.items():
-        try:
-            rows.append(
-                build_coherence_row(
-                    world["obligation"],
-                    world["bound"],
-                    world["inventory_identities"],
-                    world["inventory_truncated"],
-                    world["presented"],
-                    provider_available,
-                )
-            )
-            row_order.append(identity)
-        except VerifyError as error:
-            entries[identity] = {
-                "identity": identity,
-                "status": "measurement_failed",
-                "reason": str(error),
-                "action": "unresolved",
-                "verdict": None,
-            }
-            del measured[identity]
+    row_order = list(measured)
+    rows = [measurement(world, world["presented"], provider_available)
+            for world in measured.values()]
 
     coherence: dict = {"verdicts": [], "run_queue": [], "summary": {}}
     if rows:
@@ -1891,21 +1801,8 @@ def _verify_repository_inner(
     for identity, candidate in zip(stale_identities, selected_candidates, strict=True):
         if candidate is None:
             continue
-        try:
-            world = measured[identity]
-            recall_rows.append(
-                build_coherence_row(
-                    world["obligation"],
-                    world["bound"],
-                    world["inventory_identities"],
-                    world["inventory_truncated"],
-                    candidate,
-                    provider_available,
-                )
-            )
-            recall_candidates[identity] = candidate
-        except VerifyError:
-            continue
+        recall_rows.append(measurement(measured[identity], candidate, provider_available))
+        recall_candidates[identity] = candidate
     if recall_rows:
         stats["subprocesses"] += 1
         stats["coherence_runs"] += 1
@@ -1955,7 +1852,7 @@ def _verify_repository_inner(
                 capture_output=True, timeout=min(180, suite_timeout), check=True,
             )
             row = dict(rows[row_order.index(external)])
-            row.update(external_evidence_present=True, external_evidence=json.loads(child.stdout))
+            row["admissions"] = [json.loads(child.stdout)]
             stats["subprocesses"] += 1
             stats["coherence_runs"] += 1
             evaluated = evaluate_coherence(
@@ -2200,7 +2097,7 @@ def _action_row(world: dict, verdict: dict, queued: bool) -> dict:
         "single_source": isinstance(sources, list) and len(sources) == 1 and isinstance(sources[0], str),
         "resolved_count": len([item for item in verdict.get("resolved_test_identities", []) if item]),
         "required_count": len(required or []),
-        "head": [{**empty_evidence(), **head["bound"]}] if head else [],
+        "head": [head["bound"]] if head else [],
         "current": world["bound"],
     }
 

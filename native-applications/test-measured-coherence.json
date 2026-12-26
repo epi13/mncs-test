@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.measured-coherence",
+  "source": "../native/mncs/test/measured_coherence.mncs",
+  "module": "mncs.test.measured_coherence",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "117a67b5c1a70f9e2b12f2b347e1e3ec1fb92f8a24c3af8883f6a5afb7c1de0a",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}
