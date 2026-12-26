@@ -7,18 +7,22 @@ use mncs.core.sequences.v1 as seq;
 // These projections deliberately read independent build and execution fields.
 record Build { compiler_sha256: [byte; up_to 64], artifact_id: [byte; up_to 128] }
 record Receipt { artifact_id: [byte; up_to 128] }
-record Execution { record: Receipt }
+record Relay { artifact_identity: [byte; up_to 128], status: [byte; up_to 64] }
+record Execution { record: Receipt, execution: Relay }
 record Product { build: Build, execution: Execution }
 record Plan { offset: u64, build: Build, execution: Execution }
 record Declaration { name: [byte; up_to 128] }
 record Case { declaration: Declaration, build: Build, execution: Execution }
 record Report {
+    invocation: Product,
     plans: [Plan; up_to 4], cases: [Case; up_to 64], folds: [Product; up_to 4],
     build: Build, execution: Execution
 }
 
 fn bound(build: Build, execution: Execution) -> (result: bool) {
-    return build.artifact_id.len > 0 && seq.equals_byte_view(build.artifact_id, execution.record.artifact_id);
+    return build.artifact_id.len > 0 && seq.equals_byte_view(build.artifact_id, execution.record.artifact_id)
+        && seq.equals_byte_view(build.artifact_id, execution.execution.artifact_identity)
+        && seq.equals_byte_view(execution.execution.status, [114,101,116,117,114,110,101,100]);
 }
 
 fn all_bound(report: Report) -> (result: bool) {
@@ -31,7 +35,8 @@ fn all_bound(report: Report) -> (result: bool) {
     iterate k over report.folds carrying folds_ok: bool = true {
         next folds_ok = folds_ok && bound(report.folds[k].build, report.folds[k].execution);
     }
-    return plans_ok && cases_ok && folds_ok && bound(report.build, report.execution);
+    return plans_ok && cases_ok && folds_ok && bound(report.build, report.execution)
+        && bound(report.invocation.build, report.invocation.execution);
 }
 
 fn request(context: ApplicationContext, args: [[byte; up_to 1024]; up_to 256]) -> (result: ProcessRequest) {
@@ -193,6 +198,16 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     if !rejected(invalid2) { return app.failure([105,110,118,97,108,105,100,32,98,117,100,103,101,116,32,49,48,48,48,48,48,49], 1); }
     let invalid3: ProcessCapture = process_run(request(context, [verb, flag, [117,110,98,111,117,110,100,101,100]]));
     if !rejected(invalid3) { return app.failure([105,110,118,97,108,105,100,32,98,117,100,103,101,116,32,117,110,98,111,117,110,100,101,100], 1); }
+    let help: ProcessCapture = process_run(request(context, [verb, [45,45,104,101,108,112]]));
+    if !exited(help, 0) || help.stdout.len != 1 || !contains(help.stdout[0], [45,45,100,101,112,101,110,100,101,110,99,121]) {
+        return app.failure([104,101,108,112], 1);
+    }
+    let missing: ProcessCapture = process_run(request(context, [verb, [45,45,100,101,112,101,110,100,101,110,99,121]]));
+    if !exited(missing, 2) || missing.stdout.len != 0 { return app.failure([109,105,115,115,105,110,103,32,112,97,116,104], 1); }
+    let inline: ProcessCapture = process_run(request(context, [verb, [45,45,115,116,101,112,45,98,117,100,103,101,116,61,49,48,48,48,48,48,48], [45,45], source]));
+    if !exited(inline, 0) { return app.failure([105,110,108,105,110,101,32,98,117,100,103,101,116], 1); }
+    let accepted: Report = structured_decode(inline.stdout, []);
+    if !all_bound(accepted) || accepted.cases.len != 1 { return app.failure([105,110,108,105,110,101,32,114,101,99,101,105,112,116], 1); }
     return app.success([114,117,110,110,101,114,32,112,97,115,115,101,100]);
 }
 
@@ -217,7 +232,8 @@ fn compiler_matches(report: Report, expected: [byte; up_to 64]) -> (result: bool
     iterate k over report.folds carrying folds_ok: bool = true {
         next folds_ok = folds_ok && seq.equals_byte_view(report.folds[k].build.compiler_sha256, expected);
     }
-    return plans_ok && cases_ok && folds_ok && seq.equals_byte_view(report.build.compiler_sha256, expected);
+    return plans_ok && cases_ok && folds_ok && seq.equals_byte_view(report.build.compiler_sha256, expected)
+        && seq.equals_byte_view(report.invocation.build.compiler_sha256, expected);
 }
 
 fn valid_group(group: Group) -> (result: bool) {

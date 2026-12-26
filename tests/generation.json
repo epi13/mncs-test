@@ -1,6 +1,6 @@
 {
   "schema_version": "mncs.test-generation-batch/1",
-  "compiler_sha256": "51480389ac226f0b09f7c5eb701605d9c626cb3d3eec0e329f46670daaac8638",
+  "compiler_sha256": "2d5cafde157349630f77c4b1b6e13f4ffc6b091ce4c897bb43668b6bb4e37c6c",
   "jobs": [
     {
       "args": [
@@ -185,6 +185,22 @@
       ],
       "plans": 1,
       "passed": 4,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency=../mncs-stdlib/library/core/bytes.mncs",
+        "--dependency",
+        "../mncs-stdlib/library/std/decimal.mncs",
+        "--dependency",
+        "native/mncs/test/gen9_plan.mncs",
+        "--dependency",
+        "native/mncs/test/generation_options.mncs",
+        "tests/generation_options.mncs"
+      ],
+      "plans": 1,
+      "passed": 7,
       "skipped": 0
     }
   ]

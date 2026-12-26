@@ -12,6 +12,11 @@ and folds run on the selected compiler.
 
 ```bash
 export MNCS_COMPILER_GENERATION=10
+bin/mncs-test gen9 --dependency ../mncs-stdlib/library/core/bytes.mncs \
+  --dependency ../mncs-stdlib/library/std/decimal.mncs \
+  --dependency native/mncs/test/gen9_plan.mncs \
+  --dependency native/mncs/test/generation_options.mncs tests/generation_options.mncs
+bin/mncs-test gen9 --dependency native/mncs/test/manifest_paths.mncs tests/manifest_paths.mncs
 bin/mncs-test gen9 --dependency ../MNCS-Commons/src/mncs_commons/mesh/mncs/commons/family/obligations.mncs --dependency native/mncs/test/verification_coherence.mncs --dependency native/mncs/test/verification_coherence_v2.mncs --dependency native/mncs/test/verification_recall_v1.mncs tests/recall_contracts.mncs
 bin/mncs-test gen9 --dependency native/mncs/test/inventory_filter_v2.mncs tests/inventory_filter.mncs
 bin/mncs-test gen9 --dependency native/mncs/test/exact_identity_selection_v2.mncs tests/identity_windows.mncs
@@ -48,10 +53,10 @@ of the Python integration checks that still cover transport. The 4096-byte
 repeat in capture_contracts requires the updated Gen 10 emitter.
 
 The three selection suites add 27 declarations covering costs, admission
-and page boundaries. The nine entrypoint applications in the project
-manifest require Language 802d56a or later and explicit grants.
+and page boundaries. The eleven entrypoint applications in the project
+manifest require Language 0378206 or later and explicit grants.
 They check status, launcher behavior, compatibility, structured commands and
-Gen 10 execution receipts across the integration fixtures and all 20 suites.
+Gen 10 execution receipts across the integration fixtures and all 22 suites.
 Two entries check family selectors against the current inventory and a fixture.
 The coherence suite covers reuse, conflicts, external admissions, selection
 and queue limits in twelve native tests.
@@ -170,3 +175,18 @@ The long-identity verifier case previously exhausted that ceiling during
 comparison. Profile 0.19 compares equal-typed byte sequences directly using
 unsigned lexical order. The selection admission suite exercises twelve
 scans containing 800-byte and 930-byte identities with mixed receipt coverage.
+
+## Argument and fold transport
+
+The runner passes bounded byte prefixes and lengths to the selected
+compiler's option parser. Gen 9 can receive these nested views from the VM
+session. It rejects construction of the nested argument literals in
+`tests/generation_options.mncs` at vm_emit with error code 4. Gen 10
+executes all seven declarations, including slot 255. The original four
+Gen 9 suites still run with 37 passes and one intentional skip.
+
+The batch pin follows the two matching stage hashes in Compiler 535ce92.
+The runner checks the artifact identity on both the execution record and
+the session response. The VM supplies wire values for subsequent folds.
+The integration test crosses a 16-case fold boundary and checks the
+reported compiler and invocation identities without a Language fallback.

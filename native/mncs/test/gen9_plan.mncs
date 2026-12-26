@@ -25,9 +25,15 @@ fn select_kind(state: Selection, index: u64, kind: u64) -> (result: Selection) {
 
 // A zero budget in the response refuses execution. The caller distinguishes
 // omitted budgets from an explicit zero, which must never widen to default.
+fn step_budget(specified: u64, requested: u64) -> (result: u64) {
+    let limit: u64 = select(specified == 0, 200000, requested);
+    if limit == 0 || limit > 1000000 || specified > 1 { return 0; }
+    return limit;
+}
+
 fn plan(kinds: [u64; up_to 256], specified: u64, requested: u64) -> (result: RunPlan) {
-    let budget: u64 = select(specified == 0, 200000, requested);
-    if budget == 0 || budget > 1000000 || specified > 1 {
+    let budget: u64 = step_budget(specified, requested);
+    if budget == 0 {
         return RunPlan { indices: [], step_budget: 0, fold_width: 0 };
     }
     iterate i over kinds carrying chosen: Selection = Selection { slots: [0; 256], count: 0 } {

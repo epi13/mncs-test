@@ -36,6 +36,28 @@ the adapter carries those values through `mncs.test.suite::empty` and
 summary authority. Legacy adapter projections remain only for compatibility
 manifests and external failures.
 
+## Generation runner
+
+The selected compiler builds `mncs.test.generation_options` independently
+of the test source closure. The VM receives the argument lengths and
+bounded prefixes. MNCS returns ordered source and dependency positions,
+byte offsets for inline paths, the admitted budget and diagnostics.
+The transport resolves positions against the original operating-system
+arguments. The invocation receipt and declaration plans remain separate.
+
+Each compiler artifact runs through the VM session protocol. Test cases
+supply all four callable binding identities and the artifact identity.
+Every successful response includes the VM's typed return values. A fold
+receives those values unchanged, including the previous summary when a
+second fold is needed. This avoids reconstructing records and variants
+from the diagnostic representation. Each artifact still opens a separate
+VM process.
+
+The bootstrap integration application checks the compatibility command
+with a missing manifest and a missing compiler checkout. It verifies both
+the process exit and the UNKNOWN result document. The structured policy
+entry separately checks the assertion classification and exit code.
+
 ## Manifest and discovery
 
 The native discovery application uses the Profile 0.19 `fs_list_files`

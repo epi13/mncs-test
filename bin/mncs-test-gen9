@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Run discovered Gen 9 declarations through the VM and the native suite fold."""
-import argparse
 import json
 import os
 from pathlib import Path
@@ -25,64 +24,33 @@ class BudgetExhausted(Exception):
         self.diagnostic = diagnostic
 
 
-def step_budget_argument(value):
-    try:
-        budget = int(value)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError("step budget must be an integer") from error
-    if not 0 <= budget < 2**64:
-        raise argparse.ArgumentTypeError("step budget must be an unsigned 64-bit integer")
-    return budget
-
-
-def argument(value):
-    """Lossless VM record-to-request transport for the TestResult ABI."""
-    if len(value) != 1:
-        raise ValueError("invalid VM value")
-    kind, data = next(iter(value.items()))
-    if kind == "Integer":
-        return {"integer": {"value": data["value"],
-                            "type": {"bits": data["bits"], "signed": data["signed"]}}}
-    if kind == "Finite":
-        return {"finite": {"type_identity": data["type_id"], "variant_identity": data["variant_id"],
-                           "discriminant": data["discriminant"],
-                           "payload": [[k, argument(v)] for k, v in data["payload"]]}}
-    if kind == "Record":
-        return {"record": {"type_identity": data["type_id"], "name": data["name"],
-                           "fields": [[k, argument(v)] for k, v in data["fields"]]}}
-    raise ValueError("unsupported VM value " + kind)
-
-
-def call_test(artifact, build, step_budget):
-    binding = build["test_binding"]
-    ref = {k: binding[k] for k in ("callable_identity", "declaration_identity",
-                                    "test_case_identity", "signature_identity")}
-    ref["artifact_identity"] = build["artifact_id"]
+def call(artifact, build, args, step_budget):
+    module, function = build["target"].split(":function:", 1)[1].split("::")
+    ref = None
+    if "test_binding" in build:
+        binding = build["test_binding"]
+        ref = {k: binding[k] for k in ("callable_identity", "declaration_identity",
+                                        "test_case_identity", "signature_identity")}
+        ref["artifact_identity"] = build["artifact_id"]
     request = dict(schema_version="mncs.vm.session/1", id=1, callable_reference=ref,
-                   request=dict(schema_version="0.1", arguments=[], step_budget=step_budget,
-                                target=dict(module=binding["module"], function=binding["function"])))
+                   request=dict(schema_version="0.1", arguments=args, step_budget=step_budget,
+                                target=dict(module=module, function=function)))
     proc = subprocess.run([VM, "serve", "--artifact", artifact], input=json.dumps(request)+"\n",
                           stdout=subprocess.PIPE, text=True, check=True, timeout=120)
     ready, reply = map(json.loads, proc.stdout.splitlines())
     if (ready.get("status") != "ready" or ready.get("artifact_id") != build["artifact_id"]
             or reply.get("id") != 1 or not reply.get("ok")
+            or reply["result"]["execution"]["artifact_identity"] != build["artifact_id"]
             or reply["result"]["execution"]["invoked_callable"] != ref):
-        raise ValueError("VM refused test identity " + str(reply.get("reason", "")))
+        raise ValueError("VM refused invocation " + str(reply.get("reason", "")))
     return reply["result"]
 
 
-def execute(folder, sources, target, args=(), declaration=None, step_budget=None):
+def execute(folder, sources, target, args=(), declaration=None, step_budget=1000000):
     artifact = folder / "program.json"
     build = frontend.gen9.build(sources, target, frontend.SEED, VM, artifact,
                                test_declaration=declaration)
-    if declaration is not None:
-        record = call_test(artifact, build, step_budget)
-    else:
-        request = folder / "request.json"
-        request.write_text(json.dumps(args))
-        record = json.loads(subprocess.check_output(
-            [VM, "run", "--artifact", artifact, "--callable", target.split(":function:")[1],
-             "--args", request], timeout=120))
+    record = call(artifact, build, args, step_budget)
     execution_record = record["record"]
     if execution_record["artifact_id"] != build["artifact_id"]:
         raise ValueError("artifact mismatch")
@@ -98,10 +66,14 @@ def execute(folder, sources, target, args=(), declaration=None, step_budget=None
             resource_limits=execution_record["resource_limits"],
             usage=execution_record["usage"]))
     if (record["outcome"]["kind"] != "completed"
+            or record["execution"]["status"] != "returned"
+            or len(record["execution"]["returned"]) != 1
             or len(execution_record["returned"]) != 1):
         raise ValueError("incomplete execution")
     artifact.unlink()
-    return dict(build=build, execution=record), record["record"]["returned"][0]
+    # The VM already emits lossless request values. Pass them straight into
+    # subsequent calls instead of rebuilding nominal records and variants.
+    return dict(build=build, execution=record), record["execution"]["returned"][0]
 
 
 def integer(value):
@@ -110,30 +82,53 @@ def integer(value):
 
 def plan_page(folder, planner, page, requested):
     kinds = [integer(item["kind"]) for item in page]
-    args = [{"sequence": {"values": kinds}}, integer(int(requested is not None)),
-            integer(requested or 0)]
+    args = [{"sequence": {"values": kinds}}, integer(1), integer(requested)]
     product, result = execute(folder, planner, PLAN, args)
-    fields = dict(result["Record"]["fields"])
-    budget = fields["step_budget"]["Integer"]["value"]
-    if not budget:
-        raise argparse.ArgumentTypeError("step budget must be between 1 and 1000000")
-    width = fields["fold_width"]["Integer"]["value"]
-    indices = [item["Integer"]["value"] for item in fields["indices"]["Sequence"]["elements"]]
+    fields = dict(result["record"]["fields"])
+    budget = fields["step_budget"]["integer"]["value"]
+    if budget != requested or not budget:
+        raise ValueError("invalid native step budget")
+    width = fields["fold_width"]["integer"]["value"]
+    indices = [item["integer"]["value"] for item in fields["indices"]["sequence"]["values"]]
     if not width or indices != sorted(set(indices)) or any(i < 0 or i >= len(page) for i in indices):
         raise ValueError("invalid native declaration plan")
     return product, [page[i] for i in indices], budget, width
 
 
-def run(paths, extra, step_budget=None):
+def run(argv):
     library = ROOT / "native/mncs/test"
+    scanner = frontend.materialize(VM, STD)
+    _, planner = frontend.snapshot([library / "gen9_plan.mncs"], scanner)
+    _, cli = frontend.snapshot([STD.parent / "core/bytes.mncs", STD / "decimal.mncs",
+                                library / "gen9_plan.mncs", library / "generation_options.mncs"], scanner)
+    raw = list(map(os.fsencode, argv))
+    if len(raw) > 256:
+        print("at most 256 arguments", file=sys.stderr)
+        return 2
+    prefixes = [{"sequence": {"values": [{"byte": {"value": b}} for b in arg[:64]]}}
+                for arg in raw]
+    args = [{"sequence": {"values": prefixes}},
+            {"sequence": {"values": [integer(len(arg)) for arg in raw]}}]
+    with tempfile.TemporaryDirectory() as tmp:
+        invocation, options = execute(Path(tmp), cli, "mncs:0.2:function:mncs.test.generation_options::parse", args)
+    fields = dict(options["record"]["fields"])
+    message = bytes(v["byte"]["value"] for v in fields["message"]["sequence"]["values"])
+    if message:
+        code = fields["exit_code"]["integer"]["value"]
+        print(message.decode(), file=sys.stderr if code else sys.stdout)
+        return code
+
+    def positions(name):
+        return [v["integer"]["value"] for v in fields[name]["sequence"]["values"]]
+
+    step_budget = fields["budget"]["integer"]["value"]
+    paths = [Path(argv[i]) for i in positions("sources")] or [ROOT / "tests/self_suite.mncs"]
+    extra = [Path(os.fsdecode(raw[i][start:])) for i, start in
+             zip(positions("dependencies"), positions("offsets"), strict=True)]
     deps = [STD / "application.mncs", STD / "task.mncs"]
     deps += [library / (name + ".mncs") for name in
              ("assertions", "suite", "generative", "snapshot", "runner")]
-    scanner = frontend.materialize(VM, STD)
     inputs, closure = frontend.snapshot(deps + extra, scanner)
-    # Keep the plan out of each test closure so transport changes cannot
-    # alter a previously sealed declaration or consume a dependency slot.
-    _, planner = frontend.snapshot([library / "gen9_plan.mncs"], scanner)
     cases, values, folds, plans = [], [], [], []
     seen = {row["module"] for row in inputs}
     with tempfile.TemporaryDirectory() as tmp:
@@ -159,7 +154,7 @@ def run(paths, extra, step_budget=None):
                                          declaration=item, step_budget=budget)
                 cases.append(dict(module=root["module"], source_sha256=root["source_sha256"],
                                   declaration=item, **product))
-                values.append(argument(value))
+                values.append(value)
         summary = None
         for offset in range(0, len(values), width):
             args = [{"sequence": {"values": values[offset:offset+width]}}]
@@ -168,28 +163,20 @@ def run(paths, extra, step_budget=None):
                 target += "fold_many"
             else:
                 target += "observe_many"
-                args.insert(0, argument(summary))
+                args.insert(0, summary)
             product, summary = execute(folder, closure[2:4], target, args)
             folds.append(product)
-        fields = dict(summary["Record"]["fields"])
-        code = fields["verdict_code"]["Integer"]["value"]
-        if fields["total"]["Integer"]["value"] != len(cases) or code not in (0, 1, 3):
+        fields = dict(summary["record"]["fields"])
+        code = fields["verdict_code"]["integer"]["value"]
+        if fields["total"]["integer"]["value"] != len(cases) or code not in (0, 1, 3):
             raise ValueError("invalid suite response")
-        print(json.dumps(dict(plans=plans, cases=cases, folds=folds[:-1], **folds[-1])))
+        print(json.dumps(dict(invocation=invocation, plans=plans, cases=cases, folds=folds[:-1], **folds[-1])))
         return code
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sources", type=Path, nargs="*", default=[ROOT / "tests/self_suite.mncs"])
-    parser.add_argument("--dependency", type=Path, action="append", default=[])
-    parser.add_argument("--step-budget", type=step_budget_argument, default=None,
-                        help="VM steps per test (1..1000000; default 200000)")
-    options = parser.parse_args()
     try:
-        sys.exit(run(options.sources, options.dependency, options.step_budget))
-    except argparse.ArgumentTypeError as error:
-        parser.error(str(error))
+        sys.exit(run(sys.argv[1:]))
     except BudgetExhausted as error:
         print(json.dumps(error.diagnostic, sort_keys=True), file=sys.stderr)
         sys.exit(3)

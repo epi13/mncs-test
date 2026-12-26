@@ -1687,7 +1687,7 @@ def test_native_check_result_projection_uses_string_scope_for_minimal_result(
     tmp_path: Path,
 ) -> None:
     result = mncs_test.minimal_result(
-        classification="unsupported",
+        classification="unsupported", exit_code=mncs_test.EXIT_UNSUPPORTED,
         message="native capability is unavailable",
         cwd=tmp_path,
     )

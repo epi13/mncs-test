@@ -1,0 +1,58 @@
+mncs 0.19;
+module tests.bootstrap_policy;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+// Exercise the early result path before any test can execute. Neither
+// failure may manufacture a failing test verdict or admit a test artifact.
+record EarlyResult {
+    classification: [byte; up_to 64], exit_code: u64, verdict: [byte; up_to 64]
+}
+
+fn request(context: ApplicationContext, args: [[byte; up_to 1024]; up_to 256]) -> (result: ProcessRequest) {
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: [98,105,110,47,109,110,99,115,45,116,101,115,116,45,99,111,109,112,97,116], current_dir: context.current_dir,
+        argv: args, argv_count: args.len, environment: [], environment_count: 0,
+        resources: resources, stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 65536, stderr_limit: 4096, deadline_ms: 180000
+    };
+}
+
+fn exited(obs: ProcessCapture, code: i64) -> (result: bool) {
+    return obs.has_exit_code && obs.exit_code == code && !obs.timed_out
+        && !obs.stdout_truncated && !obs.stderr_truncated && obs.stdout.len > 0;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compat
+    capability receipts
+    effect process_run authorized_by compat
+    effect structured_read authorized_by receipts
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let none: [byte; up_to 1024] = [];
+    let invalid: ProcessCapture = process_run(request(context, [[114,117,110], [45,45,109,110,99,115], context.argv[0],
+        [45,45,114,101,115,117,108,116], none, [45,45,99,104,101,99,107,45,114,101,115,117,108,116], none, [45,45,97,114,116,105,102,97,99,116,115], [46,109,110,99,115,47,112,111,108,105,99,121,45,97,114,116,105,102,97,99,116,115],
+        [45,45,109,97,110,105,102,101,115,116], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,103,101,110,101,114,97,116,105,111,110,47,109,105,115,115,105,110,103,46,116,111,109,108]]));
+    if !exited(invalid, 2) { return app.failure([105,110,118,97,108,105,100,32,105,110,118,111,99,97,116,105,111,110,32,101,120,105,116], 1); }
+    let rejected: EarlyResult = structured_decode(invalid.stdout, []);
+    let unknown: [byte; up_to 64] = [85,78,75,78,79,87,78];
+    let bad: [byte; up_to 64] = [105,110,118,97,108,105,100,95,105,110,118,111,99,97,116,105,111,110];
+    if rejected.exit_code != 2 || rejected.classification != bad || rejected.verdict != unknown {
+        return app.failure([105,110,118,97,108,105,100,32,105,110,118,111,99,97,116,105,111,110,32,114,101,99,101,105,112,116], 1);
+    }
+    let unavailable: ProcessCapture = process_run(request(context, [[114,117,110], [45,45,109,110,99,115], context.argv[0],
+        [45,45,114,101,115,117,108,116], none, [45,45,99,104,101,99,107,45,114,101,115,117,108,116], none, [45,45,97,114,116,105,102,97,99,116,115], [46,109,110,99,115,47,112,111,108,105,99,121,45,97,114,116,105,102,97,99,116,115],
+        [45,45,101,120,101,99,117,116,105,111,110], [99,97,110,111,110,105,99,97,108,45,118,109], [45,45,99,111,109,112,105,108,101,114,45,99,104,101,99,107,111,117,116], [47,97,98,115,101,110,116], [45,45,118,109,45,99,104,101,99,107,111,117,116], [47,97,98,115,101,110,116],
+        [45,45,118,109,45,101,120,101,99,117,116,97,98,108,101], [47,97,98,115,101,110,116], [45,45,118,109,45,99,97,99,104,101], [46,109,110,99,115,47,112,111,108,105,99,121,45,99,97,99,104,101]]));
+    if !exited(unavailable, 3) { return app.failure([105,110,102,114,97,115,116,114,117,99,116,117,114,101,32,101,120,105,116], 1); }
+    let failure: EarlyResult = structured_decode(unavailable.stdout, []);
+    let infrastructure: [byte; up_to 64] = [105,110,102,114,97,115,116,114,117,99,116,117,114,101,95,102,97,105,108,117,114,101];
+    if failure.exit_code != 3 || failure.classification != infrastructure || failure.verdict != unknown {
+        return app.failure([105,110,102,114,97,115,116,114,117,99,116,117,114,101,32,114,101,99,101,105,112,116], 1);
+    }
+    return app.success([98,111,111,116,115,116,114,97,112,32,112,111,108,105,99,121,32,112,97,115,115,101,100]);
+}

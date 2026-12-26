@@ -7063,25 +7063,6 @@ def classification_for_failure(
     return classification
 
 
-def bootstrap_exit_code_for(classification: str, *, allow_unsupported: bool = False) -> int:
-    """Map only early failures that occur before the native policy can run."""
-    if classification == "success":
-        return EXIT_SUCCESS
-    if classification == "test_failure" or classification in {"runtime_failure", "setup_failure"}:
-        return EXIT_TEST_FAILURE
-    if classification == "invalid_invocation":
-        return EXIT_INVALID_INVOCATION
-    if classification == "infrastructure_failure":
-        return EXIT_INFRASTRUCTURE_FAILURE
-    if classification == "compile_failure":
-        return EXIT_COMPILE_FAILURE
-    if classification == "timeout":
-        return EXIT_TIMEOUT
-    if classification == "unsupported":
-        return EXIT_SUCCESS if allow_unsupported else EXIT_UNSUPPORTED
-    return EXIT_INFRASTRUCTURE_FAILURE
-
-
 def manifest_provenance(
     manifest: dict[str, Any],
     source_text: str,
@@ -8707,16 +8688,16 @@ def make_result(
     return result
 
 
-def minimal_result(*, classification: str, message: str, cwd: Path) -> dict[str, Any]:
+def minimal_result(*, classification: str, exit_code: int, message: str, cwd: Path) -> dict[str, Any]:
     return {
         "schema_version": RESULT_SCHEMA,
         "protocol_version": 1,
         "id": "mncs-test",
         "provider": "mncs-test",
-        "verdict": "UNKNOWN" if classification in {"invalid_invocation", "unsupported", "infrastructure_failure"} else "FAIL",
+        "verdict": "UNKNOWN",
         "classification": classification,
         "failure_class": classification,
-        "exit_code": bootstrap_exit_code_for(classification),
+        "exit_code": exit_code,
         "run_id": sha256_bytes(message.encode()),
         "scope": {"manifest": None, "cwd": str(cwd)},
         "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "unsupported": 0, "authority": "adapter"},
@@ -11040,11 +11021,13 @@ def run_manifest(args: argparse.Namespace) -> int:
     except ManifestError as error:
         # Minimal error documents do not contain markers from discarded test results.
         raw_result_fragments.clear()
-        result = minimal_result(classification="invalid_invocation", message=str(error), cwd=cwd)
+        result = minimal_result(classification="invalid_invocation",
+                                exit_code=EXIT_INVALID_INVOCATION, message=str(error), cwd=cwd)
     except AdapterError as error:
         # Minimal error documents do not contain markers from discarded test results.
         raw_result_fragments.clear()
-        result = minimal_result(classification="infrastructure_failure", message=str(error), cwd=cwd)
+        result = minimal_result(classification="infrastructure_failure",
+                                exit_code=EXIT_INFRASTRUCTURE_FAILURE, message=str(error), cwd=cwd)
     finally:
         if artifacts is not None:
             artifacts.close()

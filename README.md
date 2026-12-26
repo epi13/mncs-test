@@ -23,10 +23,10 @@ Git common-directory cache for older compilers.
 
 ## Native verification
 
-Run the Project entry commands from the repository root. Twenty-one suites
-exercise 143 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Ten MNCS applications
-check status, launcher failures, compatibility, manifest discovery, structured commands,
+Run the Project entry commands from the repository root. Twenty-two suites
+exercise 150 declarations, including the self-suite's intentional
+skip. Each suite retains its own native result in `.mncs/`. Eleven MNCS applications
+check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
 the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
@@ -38,7 +38,7 @@ The structured command tests send empty, single-case and full 256-case
 adjudication requests. They check that an inconsistent count fails and that
 a 257-case request leaves the last valid output intact.
 
-The generation batch reads `tests/generation.json`. It checks each plan,
+The generation batch reads `tests/generation.json`. It checks each invocation, plan,
 case and fold against the installed stage-three compiler digest and the
 VM artifact identity. It also checks the expected pass and skip counts
 for every group. After qualifying a new compiler, update the pinned digest
@@ -63,8 +63,8 @@ suites, compiler requirements and remaining host dependencies.
 ## Running the suite batch
 
 From the Test root, grant the release compiler and run the MNCS batch application.
-The file `tests/suites.json` lists the same 20 suites as Project entry.
-Keep both lists in sync when registering a suite. The four integration
+The file `tests/suites.json` lists the same 22 suites as Project entry.
+Keep both lists in sync when registering a suite. The integration
 applications run separately with their own grants.
 
 ```bash
@@ -113,7 +113,9 @@ includes the standard application and task modules and the Test core.
 Bootstrap Gen 9 in the sibling compiler checkout first. Set
 `MNCS_COMPILER_CHECKOUT`, `MNCS_STDLIB_ROOT` or `MNCS_VM` for a different
 layout. The first run builds the discovery executable with GCC. Python
-transports snapshots, build records and VM values. MNCS selects test
+transports snapshots, build records and VM values. The selected compiler
+builds the MNCS option parser separately from each test closure. The
+`invocation` receipt records its build and execution. MNCS selects test
 declarations, admits step budgets and sets the fold width. The
 `plans` array records the planner build and VM execution for each
 256-declaration page, including pages with no tests. Indices are
@@ -123,6 +125,13 @@ slot in a test closure. The native suite folds up to 16 results at a time. Each 
 its original source and declaration digests, byte offsets, callable,
 build and execution record. Exit 0 means success, 1 a failed check and 3
 an unsupported or incomplete run. A source without tests is an error.
+
+The runner accepts up to 256 arguments. Use `--` before a source name that
+starts with a dash. Both `--dependency=FILE` and `--step-budget=N` also work.
+Option names must be spelled in full and budgets use unsigned ASCII decimal
+digits. The VM inspects the first 64 bytes and byte length of each argument.
+A decimal value must fit entirely in that prefix. File paths use their full
+original bytes, even when an inline dependency exceeds the prefix.
 
 This entry supports pure, zero-argument tests returning the native TestResult.
 Use `--step-budget N` to select the VM step budget per test, from 1 through
@@ -155,6 +164,7 @@ Native testing, verification, and conformance framework for MNCS and the broader
 
 ```bash
 ../mncs-language/target/release/mncs test tests/gen9_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/gen9_contracts.json --format json
+../mncs-language/target/release/mncs test tests/generation_options.mncs --library native --library ../mncs-stdlib/library --result .mncs/generation_options.json --format json
 ```
 
 ```bash

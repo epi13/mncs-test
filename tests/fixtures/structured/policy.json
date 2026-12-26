@@ -1,0 +1,7 @@
+{
+  "schema_version": "mncs.test.runner-policy-request/1",
+  "failure_class": "assertion",
+  "classification": "",
+  "classification_override": false,
+  "allow_unsupported": false
+}

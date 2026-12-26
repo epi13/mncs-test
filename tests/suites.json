@@ -105,6 +105,11 @@
       "source": "tests/manifest_paths.mncs",
       "output": ".mncs/manifest_paths.capture.json",
       "commons": false
+    },
+    {
+      "source": "tests/generation_options.mncs",
+      "output": ".mncs/generation_options.capture.json",
+      "commons": false
     }
   ]
 }

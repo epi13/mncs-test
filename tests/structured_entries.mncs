@@ -94,6 +94,7 @@ record BatchProbe {
     cases: [ExecutionCaseV1; up_to 257]
 }
 
+record PolicyReply { classification: [byte; up_to 64], exit_code: u64 }
 record Decision { decision: [byte; up_to 64] }
 record Decisions { outcome_count: u64, outcomes: [Decision; up_to 256] }
 
@@ -200,6 +201,13 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     let linked_input: ProcessCapture = process_run(invoke(context, entry, link, dest, []));
     let linked_output: ProcessCapture = process_run(invoke(context, entry, source, link, []));
     if !link_refused(linked_input) || !link_refused(linked_output) { return app.failure([115,121,109,108,105,110,107], 1); }
+    let policy_path: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,112,111,108,105,99,121,46,106,115,111,110];
+    let policy_call: ProcessCapture = process_run(invoke(context, [98,105,110,47,109,110,99,115,45,116,101,115,116,45,112,111,108,105,99,121],
+        [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,112,111,108,105,99,121,46,106,115,111,110], policy_path, []));
+    if !returned(policy_call, 0) { return app.failure([114,117,110,110,101,114,32,112,111,108,105,99,121], 1); }
+    let policy: PolicyReply = structured_read(policy_path, [109,110,99,115,46,116,101,115,116,46,114,117,110,110,101,114,45,112,111,108,105,99,121,47,49]);
+    let expected: [byte; up_to 64] = [116,101,115,116,95,102,97,105,108,117,114,101];
+    if policy.classification != expected || policy.exit_code != 1 { return app.failure([97,115,115,101,114,116,105,111,110,32,112,111,108,105,99,121], 1); }
     let judge: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,97,100,106,117,100,105,99,97,116,101];
     let answer: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,97,100,106,117,100,105,99,97,116,105,111,110,46,106,115,111,110];
     let no_cases: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,101,109,112,116,121,46,106,115,111,110];

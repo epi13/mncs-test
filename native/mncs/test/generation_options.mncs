@@ -1,0 +1,97 @@
+mncs 0.18;
+module mncs.test.generation_options;
+use mncs.std.decimal.v1 as decimal;
+use mncs.test.gen9_plan.v1 as planner;
+
+// Paths stay byte-for-byte in argv. Only option prefixes and decimal
+// values need inspection. Offsets below are byte offsets in those paths.
+record Positions { indices: [u64; 256], offsets: [u64; 256], count: u64 }
+record Options {
+    sources: [u64; up_to 256], dependencies: [u64; up_to 256], offsets: [u64; up_to 256],
+    budget: u64, exit_code: u64, message: [byte; up_to 256]
+}
+record Scan {
+    sources: Positions, dependencies: Positions, specified: u64, budget: u64,
+    pending: u64, literal: bool, done: bool, exit_code: u64, message: [byte; up_to 256]
+}
+
+fn add(items: Positions, index: u64, offset: u64) -> (result: Positions) {
+    return Positions {
+        indices: replace(items.indices, items.count, index),
+        offsets: replace(items.offsets, items.count, offset), count: items.count + 1
+    };
+}
+fn starts(token: [byte; up_to 64], flag: [byte; up_to 64]) -> (result: bool) {
+    if token.len < flag.len { return false; }
+    iterate i over flag carrying same: bool = true {
+        next same = same && token[i] == flag[i];
+    }
+    return same;
+}
+fn refuse(state: Scan, reason: [byte; up_to 256]) -> (result: Scan) {
+    return Scan { ..state, done: true, exit_code: 2, message: reason };
+}
+fn budget(state: Scan, token: [byte; up_to 64], start: u64, length: u64) -> (result: Scan) {
+    if length != token.len || start >= length {
+        return refuse(state, [115,116,101,112,32,98,117,100,103,101,116,32,109,117,115,116,32,98,101,32,97,110,32,105,110,116,101,103,101,114,32,98,101,116,119,101,101,110,32,49,32,97,110,100,32,49,48,48,48,48,48,48]);
+    }
+    let digits: [byte; up_to 64] = token[start..length];
+    iterate i over digits carrying parsed: DecimalState = decimal.begin() {
+        next parsed = decimal.push(parsed, digits[i]);
+    }
+    if !decimal.accepted(parsed) || planner.step_budget(1, parsed.value) == 0 {
+        return refuse(state, [115,116,101,112,32,98,117,100,103,101,116,32,109,117,115,116,32,98,101,32,97,110,32,105,110,116,101,103,101,114,32,98,101,116,119,101,101,110,32,49,32,97,110,100,32,49,48,48,48,48,48,48]);
+    }
+    return Scan { ..state, pending: 0, specified: 1, budget: parsed.value };
+}
+fn dependency(state: Scan, index: u64, offset: u64, length: u64) -> (result: Scan) {
+    if length <= offset { return refuse(state, [45,45,100,101,112,101,110,100,101,110,99,121,32,114,101,113,117,105,114,101,115,32,97,32,112,97,116,104]); }
+    return Scan { ..state, pending: 0, dependencies: add(state.dependencies, index, offset) };
+}
+fn read(state: Scan, index: u64, token: [byte; up_to 64], length: u64) -> (result: Scan) {
+    if state.done { return state; }
+    if token.len != select(length < 64, length, 64) { return refuse(state, [105,110,118,97,108,105,100,32,97,114,103,117,109,101,110,116,32,112,114,101,102,105,120]); }
+    if state.pending == 1 { return budget(state, token, 0, length); }
+    if state.pending == 2 {
+        if starts(token, [45,45]) { return refuse(state, [45,45,100,101,112,101,110,100,101,110,99,121,32,114,101,113,117,105,114,101,115,32,97,32,112,97,116,104]); }
+        return dependency(state, index, 0, length);
+    }
+    if !state.literal {
+        if length == 2 && starts(token, [45,45]) { return Scan { ..state, literal: true }; }
+        if (length == 2 && starts(token, [45,104])) || (length == 6 && starts(token, [45,45,104,101,108,112])) {
+            return Scan { ..state, done: true, message: [117,115,97,103,101,58,32,109,110,99,115,45,116,101,115,116,32,103,101,110,57,32,91,45,45,100,101,112,101,110,100,101,110,99,121,32,80,65,84,72,93,46,46,46,32,91,45,45,115,116,101,112,45,98,117,100,103,101,116,32,49,46,46,49,48,48,48,48,48,48,93,32,91,45,45,93,32,91,83,79,85,82,67,69,32,46,46,46,93] };
+        }
+        if length == 13 && starts(token, [45,45,115,116,101,112,45,98,117,100,103,101,116]) { return Scan { ..state, pending: 1 }; }
+        if length == 12 && starts(token, [45,45,100,101,112,101,110,100,101,110,99,121]) { return Scan { ..state, pending: 2 }; }
+        if starts(token, [45,45,115,116,101,112,45,98,117,100,103,101,116,61]) { return budget(state, token, 14, length); }
+        if starts(token, [45,45,100,101,112,101,110,100,101,110,99,121,61]) { return dependency(state, index, 13, length); }
+        if length > 1 && token[0] == 45 { return refuse(state, [117,110,107,110,111,119,110,32,111,112,116,105,111,110]); }
+    }
+    return Scan { ..state, sources: add(state.sources, index, 0) };
+}
+fn finish(state: Scan) -> (result: Scan) {
+    if state.done { return state; }
+    if state.pending == 1 { return refuse(state, [115,116,101,112,32,98,117,100,103,101,116,32,109,117,115,116,32,98,101,32,115,112,101,99,105,102,105,101,100]); }
+    if state.pending == 2 { return refuse(state, [45,45,100,101,112,101,110,100,101,110,99,121,32,114,101,113,117,105,114,101,115,32,97,32,112,97,116,104]); }
+    return state;
+}
+fn parse(tokens: [[byte; up_to 64]; up_to 256], lengths: [u64; up_to 256]) -> (result: Options) {
+    let empty: Positions = Positions { indices: [0; 256], offsets: [0; 256], count: 0 };
+    let initial: Scan = Scan { sources: empty, dependencies: empty, specified: 0, budget: 0,
+        pending: 0, literal: false, done: false, exit_code: 0, message: [] };
+    if lengths.len != tokens.len {
+        return Options { sources: [], dependencies: [], offsets: [],
+            budget: 0, exit_code: 2, message: [105,110,99,111,110,115,105,115,116,101,110,116,32,97,114,103,117,109,101,110,116,32,99,111,117,110,116] };
+    }
+    iterate i over tokens carrying current: Scan = initial {
+        next current = read(current, i, tokens[i], lengths[i]);
+    }
+    let final: Scan = finish(current);
+    let src: Positions = final.sources;
+    let dep: Positions = final.dependencies;
+    return Options {
+        sources: src.indices[0..src.count], dependencies: dep.indices[0..dep.count],
+        offsets: dep.offsets[0..dep.count], budget: planner.step_budget(final.specified, final.budget),
+        exit_code: final.exit_code, message: final.message
+    };
+}

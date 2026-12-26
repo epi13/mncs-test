@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.bootstrap-policy",
+  "source": "../tests/bootstrap_policy.mncs",
+  "module": "tests.bootstrap_policy",
+  "entry_function": "run",
+  "profile": "0.19",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "compat",
+    "receipts"
+  ],
+  "interface_identity": "bfd934c0180a9cbc4ad8d36040c1180d41fd09d5840a87325b345f58d566270e"
+}
