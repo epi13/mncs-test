@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.lineage-pages",
+  "source": "../native/mncs/test/identity_pages.mncs",
+  "module": "mncs.test.identity_pages",
+  "entry_function": "lineage",
+  "profile": "0.19",
+  "interface_identity": "7a24c8f82d62008269074d04040e9c08f65284816c34ec1d49918378db216749",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["test_artifact"]
+}

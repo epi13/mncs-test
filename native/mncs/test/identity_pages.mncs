@@ -1,0 +1,146 @@
+mncs 0.19;
+module mncs.test.identity_pages;
+use mncs.std.application.v1 as app;
+use mncs.std.json_emit.v1 as json;
+
+// A page can contain an entire field or just punctuation. Page boundaries
+// are invisible to SHA-256. Never hash a truncated prefix.
+record Stream { parts: [[byte; up_to 4096]; 1024], count: u64, complete: bool }
+fn empty() -> (result: Stream) {
+    let blank: [byte; up_to 4096] = [];
+    return Stream { parts: [blank; 1024], count: 0, complete: true };
+}
+fn put(stream: Stream, page: [byte; up_to 4096]) -> (result: Stream) {
+    if stream.count == 1024 { return Stream { ..stream, complete: false }; }
+    return Stream { ..stream, parts: replace(stream.parts, stream.count, page), count: stream.count + 1 };
+}
+fn append(stream: Stream, pages: [[byte; up_to 4096]; up_to 1024]) -> (result: Stream) {
+    iterate i over pages carrying acc: Stream = stream {
+        next acc = put(acc, pages[i]);
+    }
+    return acc;
+}
+fn member(stream: Stream, prefix: [byte; up_to 4096],
+    pages: [[byte; up_to 4096]; up_to 1024]) -> (result: Stream) {
+    return append(put(stream, prefix), pages);
+}
+fn hex(digest: [byte; 32]) -> (result: [byte; up_to 64]) {
+    let zero: [byte; 64] = [0; 64];
+    iterate i over digest carrying text: [byte; 64] = zero {
+        let n: u64 = digest[i] as u64;
+        let hi: [byte; 64] = replace(text, i * 2, json.hexchar(n / 16));
+        next text = replace(hi, i * 2 + 1, json.hexchar(n % 16));
+    }
+    return text;
+}
+
+record Provenance { compiler: [[byte; up_to 4096]; up_to 1024], manifest: [[byte; up_to 4096]; up_to 1024], source: [[byte; up_to 4096]; up_to 1024] }
+record Execution { artifact_identity: [[byte; up_to 4096]; up_to 1024], artifact_sha256: [[byte; up_to 4096]; up_to 1024], batch_size: [[byte; up_to 4096]; up_to 1024], mode: [[byte; up_to 4096]; up_to 1024] }
+record Inventory { subject_fingerprint: [[byte; up_to 4096]; up_to 1024], subject_identity: [[byte; up_to 4096]; up_to 1024] }
+record Plan { plan_id: [[byte; up_to 4096]; up_to 1024] }
+record Obligations { obligation_plan_id: [[byte; up_to 4096]; up_to 1024] }
+record TestRow { id: [[byte; up_to 4096]; up_to 1024] }
+record Run {
+    provenance: Provenance, profile: [[byte; up_to 4096]; up_to 1024], test_results: [TestRow; up_to 256],
+    execution: Execution, test_inventory: Inventory, verification_plan: Plan, obligation_plan: Obligations
+}
+record Digest { digest: [byte; 32] }
+record RunResult { schema_version: [byte; up_to 64], digest: [byte; 32] }
+
+// Required values retain all producer-owned fields. Missing optional IDs
+// have the same JSON spelling as explicit nulls.
+// {"provenance.compiler":{"json_pages":true},"provenance.source":{"json_pages":true},"provenance.manifest":{"json_pages":true},"profile":{"json_pages":true},"test_results.*.id":{"json_pages":true},"execution":{"object":true},"execution.artifact_identity":{"nullable_json_pages":true},"execution.artifact_sha256":{"nullable_json_pages":true},"execution.batch_size":{"nullable_json_pages":true},"execution.mode":{"nullable_json_pages":true},"test_inventory":{"object":true},"test_inventory.subject_identity":{"nullable_json_pages":true},"test_inventory.subject_fingerprint":{"nullable_json_pages":true},"verification_plan":{"object":true},"verification_plan.plan_id":{"nullable_json_pages":true},"obligation_plan":{"object":true},"obligation_plan.obligation_plan_id":{"nullable_json_pages":true}}
+fn run_policy() -> (result: [byte; up_to 1024]) {
+    return [123,34,112,114,111,118,101,110,97,110,99,101,46,99,111,109,112,105,108,101,114,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,112,114,111,118,101,110,97,110,99,101,46,115,111,117,114,99,101,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,112,114,111,118,101,110,97,110,99,101,46,109,97,110,105,102,101,115,116,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,112,114,111,102,105,108,101,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,116,101,115,116,95,114,101,115,117,108,116,115,46,42,46,105,100,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,101,120,101,99,117,116,105,111,110,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,101,120,101,99,117,116,105,111,110,46,97,114,116,105,102,97,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,110,117,108,108,97,98,108,101,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,101,120,101,99,117,116,105,111,110,46,97,114,116,105,102,97,99,116,95,115,104,97,50,53,54,34,58,123,34,110,117,108,108,97,98,108,101,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,101,120,101,99,117,116,105,111,110,46,98,97,116,99,104,95,115,105,122,101,34,58,123,34,110,117,108,108,97,98,108,101,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,101,120,101,99,117,116,105,111,110,46,109,111,100,101,34,58,123,34,110,117,108,108,97,98,108,101,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,116,101,115,116,95,105,110,118,101,110,116,111,114,121,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,116,101,115,116,95,105,110,118,101,110,116,111,114,121,46,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121,34,58,123,34,110,117,108,108,97,98,108,101,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,116,101,115,116,95,105,110,118,101,110,116,111,114,121,46,115,117,98,106,101,99,116,95,102,105,110,103,101,114,112,114,105,110,116,34,58,123,34,110,117,108,108,97,98,108,101,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,118,101,114,105,102,105,99,97,116,105,111,110,95,112,108,97,110,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,118,101,114,105,102,105,99,97,116,105,111,110,95,112,108,97,110,46,112,108,97,110,95,105,100,34,58,123,34,110,117,108,108,97,98,108,101,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,95,112,108,97,110,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,111,98,108,105,103,97,116,105,111,110,95,112,108,97,110,46,111,98,108,105,103,97,116,105,111,110,95,112,108,97,110,95,105,100,34,58,123,34,110,117,108,108,97,98,108,101,95,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125];
+}
+
+fn append_id(stream: Stream, item: TestRow, index: u64) -> (result: Stream) {
+    if index == 0 { return append(stream, item.id); }
+    return member(stream, [44], item.id);
+}
+
+fn material(input: Run) -> (result: Stream) {
+    let part0: Stream = member(empty(), [123,34,99,111,109,112,105,108,101,114,34,58], input.provenance.compiler);
+    let part1: Stream = member(part0, [44,34,101,120,101,99,117,116,105,111,110,34,58,123,34,97,114,116,105,102,97,99,116,95,105,100,101,110,116,105,116,121,34,58], input.execution.artifact_identity);
+    let part2: Stream = member(part1, [44,34,97,114,116,105,102,97,99,116,95,115,104,97,50,53,54,34,58], input.execution.artifact_sha256);
+    let part3: Stream = member(part2, [44,34,98,97,116,99,104,95,115,105,122,101,34,58], input.execution.batch_size);
+    let part4: Stream = member(part3, [44,34,109,111,100,101,34,58], input.execution.mode);
+    let part5: Stream = member(part4, [125,44,34,109,97,110,105,102,101,115,116,34,58], input.provenance.manifest);
+    let part6: Stream = member(part5, [44,34,111,98,108,105,103,97,116,105,111,110,95,112,108,97,110,34,58], input.obligation_plan.obligation_plan_id);
+    let part7: Stream = member(part6, [44,34,112,114,111,102,105,108,101,34,58], input.profile);
+    let part8: Stream = member(part7, [44,34,115,111,117,114,99,101,34,58], input.provenance.source);
+    let part9: Stream = member(part8, [44,34,115,117,98,106,101,99,116,95,102,105,110,103,101,114,112,114,105,110,116,34,58], input.test_inventory.subject_fingerprint);
+    let part10: Stream = member(part9, [44,34,115,117,98,106,101,99,116,95,105,100,101,110,116,105,116,121,34,58], input.test_inventory.subject_identity);
+    let start: Stream = put(part10, [44,34,116,101,115,116,115,34,58,91]);
+    iterate i over input.test_results carrying ids: Stream = start {
+        next ids = append_id(ids, input.test_results[i], i);
+    }
+    let body: Stream = member(ids, [93,44,34,118,101,114,105,102,105,99,97,116,105,111,110,95,112,108,97,110,34,58], input.verification_plan.plan_id);
+    return put(body, [125]);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    let input: Run = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,114,117,110,45,105,110,112,117,116,47,49], run_policy());
+    let stream: Stream = material(input);
+    if !stream.complete { return app.failure([114,117,110,32,109,97,116,101,114,105,97,108,32,101,120,99,101,101,100,115,32,112,97,103,101,32,99,97,112,97,99,105,116,121], 4); }
+    let digest: [byte; 32] = sha256_pages(stream.parts[0..stream.count]);
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,114,117,110,45,105,100,101,110,116,105,116,121,47,49];
+    let written: u64 = structured_write(context.argv[1], schema, RunResult { schema_version: schema, digest: digest });
+    if written == 0 { return app.failure([114,117,110,32,105,100,101,110,116,105,116,121,32,112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 3); }
+    return app.success([]);
+}
+
+record Row { index: [[byte; up_to 4096]; up_to 1024], run: [[byte; up_to 4096]; up_to 1024], test_case: [[byte; up_to 4096]; up_to 1024], status: [[byte; up_to 4096]; up_to 1024], verdict: [[byte; up_to 4096]; up_to 1024] }
+record Rows { rows: [Row; up_to 256] }
+record Pair { execution: Digest, observation: Digest }
+record Batch { pairs: [Pair; 256], complete: bool }
+record Lineage { schema_version: [byte; up_to 64], row_count: u64, digests: [Pair; up_to 256] }
+
+// {"rows.*.index":{"json_pages":true},"rows.*.run":{"json_pages":true},"rows.*.test_case":{"json_pages":true},"rows.*.status":{"json_pages":true},"rows.*.verdict":{"json_pages":true}}
+fn row_policy() -> (result: [byte; up_to 1024]) { return [123,34,114,111,119,115,46,42,46,105,110,100,101,120,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,111,119,115,46,42,46,114,117,110,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,111,119,115,46,42,46,116,101,115,116,95,99,97,115,101,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,111,119,115,46,42,46,115,116,97,116,117,115,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,114,111,119,115,46,42,46,118,101,114,100,105,99,116,34,58,123,34,106,115,111,110,95,112,97,103,101,115,34,58,116,114,117,101,125,125]; }
+
+fn add(state: Batch, row: Row, index: u64) -> (result: Batch)
+    capability test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    let start: Stream = member(empty(), [123,34,105,110,100,101,120,34,58], row.index);
+    let run_part: Stream = member(start, [44,34,114,117,110,34,58], row.run);
+    let first: Stream = put(member(run_part, [44,34,116,101,115,116,95,99,97,115,101,34,58], row.test_case), [125]);
+    if !first.complete { return Batch { ..state, complete: false }; }
+    let execution: [byte; 32] = sha256_pages(first.parts[0..first.count]);
+    let prefix: Stream = put(put(empty(), [123,34,101,120,101,99,117,116,105,111,110,34,58,34]), hex(execution));
+    let status: Stream = member(prefix, [34,44,34,115,116,97,116,117,115,34,58], row.status);
+    let second: Stream = put(member(status, [44,34,118,101,114,100,105,99,116,34,58], row.verdict), [125]);
+    if !second.complete { return Batch { ..state, complete: false }; }
+    let observation: [byte; 32] = sha256_pages(second.parts[0..second.count]);
+    let pair: Pair = Pair { execution: Digest { digest: execution }, observation: Digest { digest: observation } };
+    return Batch { ..state, pairs: replace(state.pairs, index, pair) };
+}
+
+fn lineage(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+    effect sha256_digest authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    let input: Rows = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,108,105,110,101,97,103,101,45,105,110,112,117,116,47,49], row_policy());
+    let zero: Digest = Digest { digest: [0; 32] };
+    let blank: Pair = Pair { execution: zero, observation: zero };
+    let initial: Batch = Batch { pairs: [blank; 256], complete: true };
+    iterate i over input.rows carrying state: Batch = initial {
+        next state = add(state, input.rows[i], i);
+    }
+    if !state.complete { return app.failure([108,105,110,101,97,103,101,32,109,97,116,101,114,105,97,108,32,101,120,99,101,101,100,115,32,112,97,103,101,32,99,97,112,97,99,105,116,121], 4); }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,108,105,110,101,97,103,101,45,105,100,101,110,116,105,116,121,47,49];
+    let result: Lineage = Lineage { schema_version: schema, row_count: input.rows.len, digests: state.pairs[0..input.rows.len] };
+    let written: u64 = structured_write(context.argv[1], schema, result);
+    if written == 0 { return app.failure([108,105,110,101,97,103,101,32,112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 3); }
+    return app.success([]);
+}

@@ -210,3 +210,11 @@ checks numeric counts in `native/mncs/test/summary_rows.mncs`. The
 compatibility runner no longer recovers a declined summary by interpreting
 fields in Python. `tests/structured_entries.mncs` checks publication and
 refusal at the same command boundary used by direct MNCS callers.
+
+## Run and lineage identities
+
+Language adf8b81 adds compact JSON page projection and streaming SHA-256
+in both execution engines. Test now sends the source records directly.
+The identity integration covers Unicode, escaping, missing fields, nulls,
+legacy object statuses, long fields, ordered batches and failure atomicity.
+The separate artifact hashing and runner transport work remains open.

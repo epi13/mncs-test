@@ -1,0 +1,25 @@
+{
+  "schema_version": "mncs.test.run-input/1",
+  "provenance": {
+    "compiler": {
+      "requested": "mncs --research-mode",
+      "path": "/opt/MNCS Compiler/bin/mncs",
+      "sha256": null,
+      "version": "MNCS 0.18 — Lúna 東京"
+    },
+    "manifest": {
+      "path": "/work/MNCS tests/測試.toml",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "source": {
+      "path": "/work/MNCS tests/cases/東京.mncs",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "profile": "0.18",
+  "test_results": [],
+  "test_inventory": null,
+  "verification_plan": null,
+  "obligation_plan": null,
+  "execution": null
+}

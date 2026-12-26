@@ -1,0 +1,324 @@
+{
+  "schema_version": "mncs.test.run-input/1",
+  "provenance": {
+    "compiler": {
+      "requested": "mncs --research-mode",
+      "path": "/opt/MNCS Compiler/bin/mncs",
+      "sha256": null,
+      "version": "MNCS 0.18 — Lúna 東京",
+      "extra": {
+        "z": 2,
+        "a": true
+      }
+    },
+    "manifest": {
+      "path": "/work/MNCS tests/測試.toml",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "source": {
+      "path": "/work/MNCS tests/cases/東京.mncs",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "profile": "0.18",
+  "test_results": [
+    {
+      "id": "case-0",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-1",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-2",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-3",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-4",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-5",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-6",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-7",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-8",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-9",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-10",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-11",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-12",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-13",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-14",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-15",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-16",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-17",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-18",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-19",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-20",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-21",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-22",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-23",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-24",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-25",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-26",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-27",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-28",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-29",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-30",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-31",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-32",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-33",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-34",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-35",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-36",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-37",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-38",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-39",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-40",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-41",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-42",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-43",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-44",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-45",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-46",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-47",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-48",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-49",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-50",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-51",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-52",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-53",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-54",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-55",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-56",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-57",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-58",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-59",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-60",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-61",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-62",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-63",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-64",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-65",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-66",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-67",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-68",
+      "comment": "ignored"
+    },
+    {
+      "id": "case-69",
+      "comment": "ignored"
+    }
+  ],
+  "test_inventory": {
+    "subject_identity": "mncs:test:subject:case-1",
+    "subject_fingerprint": null
+  },
+  "verification_plan": {
+    "plan_id": "p",
+    "extra": "ignored"
+  },
+  "obligation_plan": {
+    "obligation_plan_id": "mncs:test:obligation:plan-7"
+  },
+  "execution": {
+    "mode": "native-batch",
+    "artifact_identity": null,
+    "artifact_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "batch_size": 17,
+    "unrelated": "ignored"
+  }
+}

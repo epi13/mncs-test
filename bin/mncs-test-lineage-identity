@@ -1,0 +1,8 @@
+#!/usr/bin/env -S -- "${MNCS}" run-structured
+{
+  "schema_version": "mncs.structured-entry/1",
+  "descriptor": "../native-applications/test-lineage-pages.json",
+  "arguments": ["INPUT.json", "IDENTITY.json"],
+  "structured_grants": ["test_artifact"],
+  "step_budget": 8000000
+}

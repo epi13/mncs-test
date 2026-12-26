@@ -26,14 +26,20 @@ Git common-directory cache for older compilers.
 
 Run the Project entry commands from the repository root. Twenty-two suites
 exercise 150 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Thirteen MNCS applications
+skip. Each suite retains its own native result in `.mncs/`. Fourteen MNCS applications
 check status, launcher failures, compatibility, bootstrap failures, manifest discovery, structured commands,
-result projection, retained VM sessions, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
+result projection, run and lineage identities, retained VM sessions, the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
 build and execution identities, paging, folds, refusal paths and VM step
 limits using typed projections from captured output. The transport under
 test still uses the Python compiler bridge.
+
+With `MNCS` set to the release Language binary at adf8b81 or later,
+`bin/mncs-test-run-identity INPUT.json IDENTITY.json` and
+`bin/mncs-test-lineage-identity INPUT.json IDENTITY.json` accept the
+run and lineage inputs in `tests/fixtures/identity/`. The integration
+test checks four run digests and 21 execution and observation pairs.
 
 The structured command tests send empty, single-case and full 256-case
 adjudication requests. They check that an inconsistent count fails and that

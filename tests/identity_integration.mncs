@@ -1,0 +1,80 @@
+mncs 0.19;
+module tests.identity_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.core.sequences.v1 as seq;
+
+record Digest { digest: [byte; up_to 64] }
+record Pair { execution: Digest, observation: Digest }
+record Results { row_count: u64, digests: [Pair; up_to 256] }
+record Known { run: [byte; up_to 64], empty: [byte; up_to 64], extended: [byte; up_to 64], long: [byte; up_to 64], digests: [Pair; up_to 256] }
+
+fn invoke(context: ApplicationContext, entry: [byte; up_to 1024], input: [byte; up_to 1024],
+    output: [byte; up_to 1024]) -> (result: ProcessRequest) {
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: [[114,117,110,45,115,116,114,117,99,116,117,114,101,100], entry, input, output], argv_count: 4,
+        environment: [], environment_count: 0, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4096, stderr_limit: 4096, deadline_ms: 120000
+    };
+}
+
+fn completed(obs: ProcessCapture) -> (result: bool) {
+    return obs.has_exit_code && obs.exit_code == 0 && !obs.timed_out && !obs.stderr_truncated && !obs.stdout_truncated;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler
+    capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let known: Known = structured_read([116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,100,101,110,116,105,116,121,47,101,120,112,101,99,116,101,100,46,106,115,111,110], [109,110,99,115,46,116,101,115,116,46,105,100,101,110,116,105,116,121,45,118,101,99,116,111,114,115,47,49]);
+    let entry: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,114,117,110,45,105,100,101,110,116,105,116,121];
+    let output: [byte; up_to 1024] = [46,109,110,99,115,47,105,100,101,110,116,105,116,121,45,114,117,110,46,106,115,111,110];
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,114,117,110,45,105,100,101,110,116,105,116,121,47,49];
+    let call0: ProcessCapture = process_run(invoke(context, entry, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,100,101,110,116,105,116,121,47,114,117,110,46,106,115,111,110], output));
+    if !completed(call0) { return app.failure([114,117,110,32,105,110,118,111,99,97,116,105,111,110], 1); }
+    let value0: Digest = structured_read(output, schema);
+    if !seq.equals_byte_view(value0.digest, known.run) { return app.failure([114,117,110,32,100,105,103,101,115,116], 1); }
+    let call1: ProcessCapture = process_run(invoke(context, entry, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,100,101,110,116,105,116,121,47,101,109,112,116,121,46,106,115,111,110], output));
+    if !completed(call1) { return app.failure([101,109,112,116,121,32,105,110,118,111,99,97,116,105,111,110], 1); }
+    let value1: Digest = structured_read(output, schema);
+    if !seq.equals_byte_view(value1.digest, known.empty) { return app.failure([101,109,112,116,121,32,100,105,103,101,115,116], 1); }
+    let call2: ProcessCapture = process_run(invoke(context, entry, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,100,101,110,116,105,116,121,47,101,120,116,101,110,100,101,100,46,106,115,111,110], output));
+    if !completed(call2) { return app.failure([101,120,116,101,110,100,101,100,32,105,110,118,111,99,97,116,105,111,110], 1); }
+    let value2: Digest = structured_read(output, schema);
+    if !seq.equals_byte_view(value2.digest, known.extended) { return app.failure([101,120,116,101,110,100,101,100,32,100,105,103,101,115,116], 1); }
+    let call3: ProcessCapture = process_run(invoke(context, entry, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,100,101,110,116,105,116,121,47,108,111,110,103,46,106,115,111,110], output));
+    if !completed(call3) { return app.failure([108,111,110,103,32,105,110,118,111,99,97,116,105,111,110], 1); }
+    let value3: Digest = structured_read(output, schema);
+    if !seq.equals_byte_view(value3.digest, known.long) { return app.failure([108,111,110,103,32,100,105,103,101,115,116], 1); }
+    let invalid: ProcessRequest = invoke(context, entry, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,100,101,110,116,105,116,121,47,109,105,115,115,105,110,103,46,106,115,111,110], output);
+    let refused: ProcessCapture = process_run(invalid);
+    if !refused.has_exit_code || refused.exit_code == 0 || refused.timed_out { return app.failure([109,105,115,115,105,110,103,32,73,68], 1); }
+    let limited: ProcessRequest = ProcessRequest { ..invalid,
+        argv: [[114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,114,117,110,45,112,97,103,101,115,46,106,115,111,110], [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116],
+            [45,45,115,116,101,112,45,98,117,100,103,101,116], [49], [45,45], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,100,101,110,116,105,116,121,47,114,117,110,46,106,115,111,110], output], argv_count: 9 };
+    let exhausted: ProcessCapture = process_run(limited);
+    if !exhausted.has_exit_code || exhausted.exit_code == 0 || exhausted.timed_out { return app.failure([98,117,100,103,101,116], 1); }
+    let retained: Digest = structured_read(output, schema);
+    if !seq.equals_byte_view(retained.digest, known.long) { return app.failure([111,117,116,112,117,116,32,99,104,97,110,103,101,100,32,111,110,32,102,97,105,108,117,114,101], 1); }
+    let dest: [byte; up_to 1024] = [46,109,110,99,115,47,105,100,101,110,116,105,116,121,45,108,105,110,101,97,103,101,46,106,115,111,110];
+    let obs: ProcessCapture = process_run(invoke(context, [98,105,110,47,109,110,99,115,45,116,101,115,116,45,108,105,110,101,97,103,101,45,105,100,101,110,116,105,116,121], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,105,100,101,110,116,105,116,121,47,108,105,110,101,97,103,101,46,106,115,111,110], dest));
+    if !completed(obs) { return app.failure([108,105,110,101,97,103,101,32,105,110,118,111,99,97,116,105,111,110], 1); }
+    let actual: Results = structured_read(dest, [109,110,99,115,46,116,101,115,116,46,108,105,110,101,97,103,101,45,105,100,101,110,116,105,116,121,47,49]);
+    if actual.row_count != known.digests.len || actual.digests.len != known.digests.len || actual.row_count != 21 {
+        return app.failure([108,105,110,101,97,103,101,32,99,111,117,110,116], 1);
+    }
+    iterate i over actual.digests carrying exact: bool = true {
+        next exact = exact && seq.equals_byte_view(actual.digests[i].execution.digest, known.digests[i].execution.digest)
+            && seq.equals_byte_view(actual.digests[i].observation.digest, known.digests[i].observation.digest);
+    }
+    if !exact { return app.failure([108,105,110,101,97,103,101,32,100,105,103,101,115,116], 1); }
+    return app.success([110,97,116,105,118,101,32,114,117,110,32,97,110,100,32,108,105,110,101,97,103,101,32,105,100,101,110,116,105,116,105,101,115,32,112,97,115,115,101,100]);
+}

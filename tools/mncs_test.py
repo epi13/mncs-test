@@ -168,17 +168,10 @@ TEST_PROVENANCE_FILE_ADAPTER_MAX_BYTES = TEST_RESULT_IDENTITY_EMBED_FILE_MAX_BYT
 # The first few artifact hashes measure the native-app compatibility path
 # without paying the one-time backend compile and retained-session open cost.
 TEST_RESULT_IDENTITY_EMBED_SESSION_AFTER_ARTIFACTS = 3
-TEST_LINEAGE_IDENTITY_REQUEST_SCHEMA = "mncs.test.lineage-identity-request/1"
+TEST_LINEAGE_IDENTITY_REQUEST_SCHEMA = "mncs.test.lineage-input/1"
 TEST_LINEAGE_IDENTITY_RESULT_SCHEMA = "mncs.test.lineage-identity/1"
-TEST_LINEAGE_IDENTITY_MAX_ROWS = 16
-TEST_LINEAGE_IDENTITY_MAX_BYTES = 16384
-TEST_LINEAGE_IDENTITY_MAX_STEP_BUDGET = 8_000_000
-TEST_RUN_IDENTITY_REQUEST_SCHEMA = "mncs.test.run-identity-request/1"
+TEST_RUN_IDENTITY_REQUEST_SCHEMA = "mncs.test.run-input/1"
 TEST_RUN_IDENTITY_RESULT_SCHEMA = "mncs.test.run-identity/1"
-TEST_RUN_IDENTITY_MAX_TESTS = 64
-TEST_RUN_IDENTITY_MAX_TEXT_BYTES = 1024
-TEST_RUN_IDENTITY_MAX_BYTES = 8192
-TEST_RUN_IDENTITY_MAX_STEP_BUDGET = 8_000_000
 COMPILE_VERDICT_EXPECTED_BATCH = 16
 COMPILE_VERDICT_ACTUAL_BATCH = 32
 MAX_DIAGNOSTIC_CODE_BYTES = 512
@@ -3154,186 +3147,6 @@ def result_identity_sha256_many(
     return digests
 
 
-def _native_run_text(value: Any, *, nullable: bool = False) -> dict[str, Any] | None:
-    """Project one bounded string without expanding UTF-8 into JSON integers."""
-    if value is None and nullable:
-        return {"value": "", "length": 0, "is_null": True}
-    if not isinstance(value, str):
-        return None
-    try:
-        encoded = value.encode("utf-8")
-    except UnicodeEncodeError:
-        return None
-    if len(encoded) > TEST_RUN_IDENTITY_MAX_TEXT_BYTES:
-        return None
-    return {"value": value, "length": len(encoded), "is_null": False}
-
-
-def _native_run_identity_request(
-    *,
-    provenance: dict[str, Any],
-    profile: Any,
-    test_results: list[dict[str, Any]],
-    test_inventory: dict[str, Any] | None,
-    verification_plan: dict[str, Any] | None,
-    obligation_plan: dict[str, Any] | None,
-    execution: dict[str, Any] | None,
-) -> tuple[dict[str, Any], int] | None:
-    """Build typed app inputs; return None when compatibility handling is needed."""
-    if not isinstance(provenance, dict) or not isinstance(test_results, list):
-        return None
-    compiler = provenance.get("compiler")
-    manifest = provenance.get("manifest")
-    source = provenance.get("source")
-    if (
-        not isinstance(compiler, dict)
-        or set(compiler) != {"requested", "path", "sha256", "version"}
-        or not isinstance(manifest, dict)
-        or set(manifest) != {"path", "sha256"}
-        or not isinstance(source, dict)
-        or set(source) != {"path", "sha256"}
-    ):
-        return None
-
-    compiler_wire = {
-        "path": _native_run_text(compiler["path"]),
-        "requested": _native_run_text(compiler["requested"]),
-        "sha256": _native_run_text(compiler["sha256"], nullable=True),
-        "version": _native_run_text(compiler["version"]),
-    }
-    manifest_wire = {
-        "path": _native_run_text(manifest["path"]),
-        "sha256": _native_run_text(manifest["sha256"]),
-    }
-    source_wire = {
-        "path": _native_run_text(source["path"]),
-        "sha256": _native_run_text(source["sha256"]),
-    }
-    inventory = test_inventory or {}
-    verification = verification_plan or {}
-    obligations = obligation_plan or {}
-    execution_values = {
-        key: (execution or {}).get(key)
-        for key in ("mode", "artifact_identity", "artifact_sha256", "batch_size")
-    }
-    execution_wire = {
-        "artifact_identity": _native_run_text(
-            execution_values["artifact_identity"], nullable=True
-        ),
-        "artifact_sha256": _native_run_text(
-            execution_values["artifact_sha256"], nullable=True
-        ),
-        "batch_size": 0,
-        "batch_size_is_null": execution_values["batch_size"] is None,
-        "mode": _native_run_text(execution_values["mode"], nullable=True),
-    }
-    batch_size = execution_values["batch_size"]
-    if batch_size is not None:
-        if type(batch_size) is not int or not 0 <= batch_size <= (1 << 64) - 1:
-            return None
-        execution_wire["batch_size"] = batch_size
-
-    if len(test_results) > TEST_RUN_IDENTITY_MAX_TESTS:
-        return None
-    test_ids: list[dict[str, Any]] = []
-    for item in test_results:
-        if not isinstance(item, dict) or "id" not in item:
-            return None
-        projected = _native_run_text(item["id"])
-        if projected is None:
-            return None
-        test_ids.append(projected)
-
-    profile_wire = _native_run_text(profile)
-    obligation_wire = _native_run_text(
-        obligations.get("obligation_plan_id"), nullable=True
-    )
-    subject_identity_wire = _native_run_text(
-        inventory.get("subject_identity"), nullable=True
-    )
-    subject_fingerprint_wire = _native_run_text(
-        inventory.get("subject_fingerprint"), nullable=True
-    )
-    verification_wire = _native_run_text(
-        verification.get("plan_id"), nullable=True
-    )
-    all_text = [
-        *compiler_wire.values(),
-        *manifest_wire.values(),
-        *source_wire.values(),
-        *execution_wire.values(),
-        profile_wire,
-        obligation_wire,
-        subject_identity_wire,
-        subject_fingerprint_wire,
-        verification_wire,
-        *test_ids,
-    ]
-    if (
-        profile_wire is None
-        or any(value is None for value in all_text)
-    ):
-        return None
-    text_records = [value for value in all_text if isinstance(value, dict)]
-    total_bytes = sum(value["length"] for value in text_records)
-    if total_bytes > TEST_RUN_IDENTITY_MAX_BYTES:
-        return None
-
-    escaped_bytes_bound = sum(
-        value["length"] * 6 + 2 for value in text_records if not value["is_null"]
-    ) + 512 + len(test_ids) * 16
-    blocks = (escaped_bytes_bound + 63) // 64 + 64
-    step_budget = max(2_097_152, 100_000 + blocks * 32_768)
-    if step_budget > TEST_RUN_IDENTITY_MAX_STEP_BUDGET:
-        return None
-
-    return (
-        {
-            "schema_version": TEST_RUN_IDENTITY_REQUEST_SCHEMA,
-            "compiler": compiler_wire,
-            "execution": execution_wire,
-            "manifest": manifest_wire,
-            "obligation_plan": obligation_wire,
-            "profile": profile_wire,
-            "source": source_wire,
-            "subject_fingerprint": subject_fingerprint_wire,
-            "subject_identity": subject_identity_wire,
-            "test_count": len(test_ids),
-            "tests": test_ids,
-            "verification_plan": verification_wire,
-        },
-        step_budget,
-    )
-
-
-def _compatibility_run_identity_material(
-    *,
-    provenance: dict[str, Any],
-    profile: Any,
-    test_results: list[dict[str, Any]],
-    test_inventory: dict[str, Any] | None,
-    verification_plan: dict[str, Any] | None,
-    obligation_plan: dict[str, Any] | None,
-    execution: dict[str, Any] | None,
-) -> dict[str, Any]:
-    """Retain the previous JSON projection for unrepresentable values only."""
-    return {
-        "manifest": provenance["manifest"],
-        "source": provenance["source"],
-        "compiler": provenance["compiler"],
-        "profile": profile,
-        "tests": [item["id"] for item in test_results],
-        "subject_identity": (test_inventory or {}).get("subject_identity"),
-        "subject_fingerprint": (test_inventory or {}).get("subject_fingerprint"),
-        "verification_plan": (verification_plan or {}).get("plan_id"),
-        "obligation_plan": (obligation_plan or {}).get("obligation_plan_id"),
-        "execution": {
-            key: (execution or {}).get(key)
-            for key in ("mode", "artifact_identity", "artifact_sha256", "batch_size")
-        },
-    }
-
-
 def build_run_identity_sha256(
     *,
     provenance: dict[str, Any],
@@ -3347,153 +3160,38 @@ def build_run_identity_sha256(
     cwd: Path,
     environment: dict[str, str],
 ) -> str:
-    """Build ordinary run identities in MNCS, preserving bounded host fallback."""
-    prepared = _native_run_identity_request(
-        provenance=provenance,
-        profile=profile,
-        test_results=test_results,
-        test_inventory=test_inventory,
-        verification_plan=verification_plan,
-        obligation_plan=obligation_plan,
-        execution=execution,
-    )
-    if prepared is not None:
-        request, step_budget = prepared
-        result: dict[str, Any] | None = None
-        try:
-            result = run_native_app(
-                "test-run-identity.json",
-                request,
-                request_schema=TEST_RUN_IDENTITY_REQUEST_SCHEMA,
-                result_schema=TEST_RUN_IDENTITY_RESULT_SCHEMA,
-                mncs=mncs,
-                cwd=cwd,
-                environment=environment,
-                step_budget=step_budget,
-            )
-        except (NativeBudgetExhaustedError, NativeInputBoundError):
-            pass
-        except NativeTransportError as error:
-            raise AdapterError(f"native Test run identity failed: {error}") from error
-        if result is not None:
-            digest = result.get("digest")
-            if not isinstance(digest, str) or not SHA256_HEX.fullmatch(digest):
-                raise AdapterError("MNCS run-identity app returned a malformed SHA-256 digest")
-            return digest
-
-    material = _compatibility_run_identity_material(
-        provenance=provenance,
-        profile=profile,
-        test_results=test_results,
-        test_inventory=test_inventory,
-        verification_plan=verification_plan,
-        obligation_plan=obligation_plan,
-        execution=execution,
-    )
-    return result_identity_sha256(
-        compact_json(material).encode("utf-8"),
-        mncs=mncs,
-        cwd=cwd,
-        environment=environment,
-    )
-
-
-def _native_lineage_identity_row(
-    index: int,
-    run_identity: Any,
-    test_case_identity: Any,
-    status: Any,
-    verdict: Any,
-) -> dict[str, Any] | None:
-    """Project ordinary lineage fields into the bounded MNCS request shape."""
-    if (
-        isinstance(index, bool)
-        or not isinstance(index, int)
-        or index < 0
-        or not isinstance(run_identity, str)
-        or not isinstance(test_case_identity, str)
-        or (status is not None and not isinstance(status, str))
-        or (verdict is not None and not isinstance(verdict, str))
-    ):
-        return None
-
-    run_bytes = run_identity.encode("utf-8")
-    case_bytes = test_case_identity.encode("utf-8")
-    status_bytes = status.encode("utf-8") if status is not None else b""
-    verdict_bytes = verdict.encode("utf-8") if verdict is not None else b""
-    if (
-        len(run_bytes) > 256
-        or len(case_bytes) > 512
-        or len(status_bytes) > 64
-        or len(verdict_bytes) > 32
-    ):
-        return None
-
-    return {
-        "run_identity": list(run_bytes),
-        "run_identity_length": len(run_bytes),
-        "index": index,
-        "test_case_identity": list(case_bytes),
-        "test_case_identity_length": len(case_bytes),
-        "status": list(status_bytes),
-        "status_length": len(status_bytes),
-        "status_is_null": status is None,
-        "verdict": list(verdict_bytes),
-        "verdict_length": len(verdict_bytes),
-        "verdict_is_null": verdict is None,
+    request = {
+        "schema_version": TEST_RUN_IDENTITY_REQUEST_SCHEMA,
+        "provenance": provenance,
+        "profile": profile,
+        "test_results": test_results,
+        "test_inventory": test_inventory,
+        "verification_plan": verification_plan,
+        "obligation_plan": obligation_plan,
+        "execution": execution,
     }
-
-
-def lineage_identity_step_budget(rows: list[dict[str, Any]]) -> int:
-    """Conservatively bound streamed JSON and SHA work for native rows."""
-    escaped_bytes = sum(
-        6 * (
-            row["run_identity_length"]
-            + row["test_case_identity_length"]
-            + row["status_length"]
-            + row["verdict_length"]
+    try:
+        result = run_native_app(
+            "test-run-pages.json",
+            request,
+            request_schema=TEST_RUN_IDENTITY_REQUEST_SCHEMA,
+            result_schema=TEST_RUN_IDENTITY_RESULT_SCHEMA,
+            mncs=mncs,
+            cwd=cwd,
+            environment=environment,
+            step_budget=8_000_000,
         )
-        + 192
-        for row in rows
-    )
-    blocks = (escaped_bytes + 63) // 64 + len(rows) * 4 + 2
-    return max(2_097_152, 100_000 + blocks * 32_768)
+    except NativeTransportError as error:
+        raise AdapterError(f"native Test run identity failed: {error}") from error
+    digest = result.get("digest")
+    if not isinstance(digest, str) or not SHA256_HEX.fullmatch(digest):
+        raise AdapterError("MNCS run-identity app returned a malformed digest")
+    return digest
 
 
-def lineage_identity_sha256_batch(
-    rows: list[dict[str, Any]],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
+def _lineage_batch(
+    rows: list[dict[str, Any]], *, mncs: str, cwd: Path, environment: dict[str, str]
 ) -> list[tuple[str, str]]:
-    """Hash one bounded set of typed per-test lineage rows in MNCS."""
-    if not isinstance(rows, list) or len(rows) > TEST_LINEAGE_IDENTITY_MAX_ROWS:
-        raise NativeInputBoundError(
-            "lineage identity batch exceeds its 16-row native bound",
-            reason="lineage_identity_row_count",
-        )
-    if any(not isinstance(row, dict) for row in rows):
-        raise AdapterError("Test lineage identity rows must be objects")
-    total_bytes = sum(
-        row.get("run_identity_length", 0)
-        + row.get("test_case_identity_length", 0)
-        + row.get("status_length", 0)
-        + row.get("verdict_length", 0)
-        for row in rows
-    )
-    if total_bytes > TEST_LINEAGE_IDENTITY_MAX_BYTES:
-        raise NativeInputBoundError(
-            "lineage identity batch exceeds its 16,384-byte native bound",
-            reason="lineage_identity_bytes",
-        )
-
-    step_budget = lineage_identity_step_budget(rows)
-    if step_budget > TEST_LINEAGE_IDENTITY_MAX_STEP_BUDGET:
-        raise NativeInputBoundError(
-            "lineage identity batch exceeds the 8,000,000-step native bound",
-            reason="lineage_identity_step_budget",
-        )
     request = {
         "schema_version": TEST_LINEAGE_IDENTITY_REQUEST_SCHEMA,
         "row_count": len(rows),
@@ -3501,14 +3199,14 @@ def lineage_identity_sha256_batch(
     }
     try:
         result = run_native_app(
-            "test-lineage-identity.json",
+            "test-lineage-pages.json",
             request,
             request_schema=TEST_LINEAGE_IDENTITY_REQUEST_SCHEMA,
             result_schema=TEST_LINEAGE_IDENTITY_RESULT_SCHEMA,
             mncs=mncs,
             cwd=cwd,
             environment=environment,
-            step_budget=step_budget,
+            step_budget=8_000_000,
         )
     except NativeTransportError as error:
         raise AdapterError(f"native Test lineage identity failed: {error}") from error
@@ -3542,98 +3240,14 @@ def lineage_identity_sha256_many(
     cwd: Path,
     environment: dict[str, str],
 ) -> list[tuple[str, str]]:
-    """Hash ordinary per-test identities in MNCS with bounded compatibility fallbacks.
-
-    The application constructs and hashes the canonical execution and
-    observation JSON for ordinary string/null fields. Values outside its
-    fixed field bounds or vocabulary keep the previous compact-JSON path.
-    """
     if not isinstance(rows, list):
         raise AdapterError("Test lineage identity inputs must be a list")
-    results: list[tuple[str, str] | None] = [None] * len(rows)
-    native_batches: list[list[tuple[int, dict[str, Any]]]] = []
-    pending: list[tuple[int, dict[str, Any]]] = []
-    fallback: list[tuple[int, int, str, str, Any, Any]] = []
-
-    def batch_too_large(candidate: list[tuple[int, dict[str, Any]]]) -> bool:
-        wire_rows = [wire for _, wire in candidate]
-        return (
-            len(wire_rows) > TEST_LINEAGE_IDENTITY_MAX_ROWS
-            or sum(
-                wire["run_identity_length"]
-                + wire["test_case_identity_length"]
-                + wire["status_length"]
-                + wire["verdict_length"]
-                for wire in wire_rows
-            ) > TEST_LINEAGE_IDENTITY_MAX_BYTES
-            or lineage_identity_step_budget(wire_rows)
-            > TEST_LINEAGE_IDENTITY_MAX_STEP_BUDGET
-        )
-
-    for position, (index, run_identity, case_identity, status, verdict) in enumerate(rows):
-        wire = _native_lineage_identity_row(
-            index, run_identity, case_identity, status, verdict
-        )
-        if wire is None:
-            fallback.append((position, index, run_identity, case_identity, status, verdict))
-            continue
-        candidate = [*pending, (position, wire)]
-        if pending and batch_too_large(candidate):
-            native_batches.append(pending)
-            pending = []
-            candidate = [(position, wire)]
-        if batch_too_large(candidate):
-            fallback.append((position, index, run_identity, case_identity, status, verdict))
-        else:
-            pending = candidate
-    if pending:
-        native_batches.append(pending)
-
-    for batch in native_batches:
-        digests = lineage_identity_sha256_batch(
-            [wire for _, wire in batch],
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-        )
-        for (position, _), digest_pair in zip(batch, digests):
-            results[position] = digest_pair
-
-    fallback_payloads: list[bytes] = []
-    for _, index, run_identity, case_identity, _, _ in fallback:
-        execution = {
-            "index": index,
-            "run": run_identity,
-            "test_case": case_identity,
-        }
-        fallback_payloads.append(compact_json(execution).encode("utf-8"))
-
-    if fallback_payloads:
-        # The observation payload depends on the execution digest. Hash the
-        # execution rows first, then construct and hash the exact old JSON.
-        execution_digests = result_identity_sha256_many(
-            fallback_payloads, mncs=mncs, cwd=cwd, environment=environment
-        )
-        observation_payloads: list[bytes] = []
-        for fallback_row, execution_digest in zip(fallback, execution_digests):
-            _, _, _, _, status, verdict = fallback_row
-            observation_payloads.append(compact_json({
-                "execution": execution_digest,
-                "status": status,
-                "verdict": verdict,
-            }).encode("utf-8"))
-        observation_digests = result_identity_sha256_many(
-            observation_payloads, mncs=mncs, cwd=cwd, environment=environment
-        )
-        for fallback_row, execution_digest, observation_digest in zip(
-            fallback, execution_digests, observation_digests
-        ):
-            position = fallback_row[0]
-            results[position] = (execution_digest, observation_digest)
-
-    if any(result is None for result in results):
-        raise AdapterError("MNCS lineage-identity batching left an unbound row")
-    return [result for result in results if result is not None]
+    fields = ("index", "run", "test_case", "status", "verdict")
+    output: list[tuple[str, str]] = []
+    for start in range(0, len(rows), 256):
+        batch = [dict(zip(fields, row, strict=True)) for row in rows[start:start + 256]]
+        output.extend(_lineage_batch(batch, mncs=mncs, cwd=cwd, environment=environment))
+    return output
 
 
 def result_identity_step_budget(payloads: list[bytes]) -> int:

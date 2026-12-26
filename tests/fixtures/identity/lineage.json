@@ -1,0 +1,154 @@
+{
+  "schema_version": "mncs.test.lineage-input/1",
+  "rows": [
+    {
+      "index": 0,
+      "run": "mncs:run:\u0001",
+      "test_case": "case:\"\\\u0000\tLúna 東京",
+      "status": "\b\t\n\f\r\u0000\u0001",
+      "verdict": "PASS"
+    },
+    {
+      "index": 19,
+      "run": "mncs:run:東京",
+      "test_case": "case:backslash\\quote\"",
+      "status": null,
+      "verdict": null
+    },
+    {
+      "index": 2,
+      "run": "mncs:run:empty",
+      "test_case": "case:empty",
+      "status": "",
+      "verdict": "UNKNOWN"
+    },
+    {
+      "index": 1,
+      "run": "mncs:run:wide",
+      "test_case": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "status": {
+        "legacy": true
+      },
+      "verdict": "UNKNOWN"
+    },
+    {
+      "index": 0,
+      "run": "mncs:run:0",
+      "test_case": "test:case:0",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 1,
+      "run": "mncs:run:1",
+      "test_case": "test:case:1",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 2,
+      "run": "mncs:run:2",
+      "test_case": "test:case:2",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 3,
+      "run": "mncs:run:3",
+      "test_case": "test:case:3",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 4,
+      "run": "mncs:run:4",
+      "test_case": "test:case:4",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 5,
+      "run": "mncs:run:5",
+      "test_case": "test:case:5",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 6,
+      "run": "mncs:run:6",
+      "test_case": "test:case:6",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 7,
+      "run": "mncs:run:7",
+      "test_case": "test:case:7",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 8,
+      "run": "mncs:run:8",
+      "test_case": "test:case:8",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 9,
+      "run": "mncs:run:9",
+      "test_case": "test:case:9",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 10,
+      "run": "mncs:run:10",
+      "test_case": "test:case:10",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 11,
+      "run": "mncs:run:11",
+      "test_case": "test:case:11",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 12,
+      "run": "mncs:run:12",
+      "test_case": "test:case:12",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 13,
+      "run": "mncs:run:13",
+      "test_case": "test:case:13",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 14,
+      "run": "mncs:run:14",
+      "test_case": "test:case:14",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 15,
+      "run": "mncs:run:15",
+      "test_case": "test:case:15",
+      "status": "returned",
+      "verdict": "PASS"
+    },
+    {
+      "index": 16,
+      "run": "mncs:run:16",
+      "test_case": "test:case:16",
+      "status": "returned",
+      "verdict": "PASS"
+    }
+  ]
+}

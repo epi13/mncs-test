@@ -631,14 +631,15 @@ and the `validate-manifest` CLI regression. It selected the integrated Stdlib
 provider at `3d9e077`; the local Stdlib root at `c606f8` predates the JSON
 cursor API used by these applications.
 
-`mncs.test.run_identity_v1` constructs canonical JSON and hashes it with
-`mncs.std.sha256.v1` for bounded run identities. The adapter sends bounded
-UTF-8 fields as strings in the existing typed request, avoiding one JSON
-integer node per byte while MNCS retains field validation, escaping, ordering,
-and hashing. Independent compact-JSON digest fixtures include Unicode and
-control characters; the `make_result` consumer uses the same native path.
-Values outside the existing 64-test, 1,024-byte-per-text, 8,192-byte aggregate,
-and 8,000,000-step bounds retain the compatibility hash. The batch identity
+`mncs.test.identity_pages` builds the run ID from the original provenance,
+profile, plans, inventory, execution and ordered test IDs. Profile 0.19
+projects selected values as compact, sorted JSON in UTF-8 pages. MNCS
+assembles the fields in canonical order and hashes the stream with
+`sha256_pages`. A run accepts up to 256 test IDs and 1024 pages including
+punctuation. Structured document and execution limits still apply.
+A failed request does not publish a partial digest or retry in Python.
+
+The batch identity
 application accepts up to 16 payloads, 64 chunks, 65,536 bytes, and the
 toolchain's 8,000,000-step ceiling per request. `ArtifactStore` uses the
 streaming identity application when a payload or file exceeds the batch's
@@ -707,17 +708,12 @@ writes files, supplies bounded typed values,
 enumerates library directories, and preserves explicit host fallback for
 unavailable or out-of-bound leaf, tree, and source hashes.
 
-`mncs.test.lineage_identity_v1` now constructs and hashes per-test execution
-and observation identity JSON from typed index, run, test-case, status, and
-verdict fields. It uses the shared `mncs.std.json_emit.v1` quoting and integer
-operations with Python-compatible short escapes, then streams bytes through
-`mncs.std.sha256.v1` in 64-byte pages. Each request accepts at most 16 rows and
-16,384 aggregate input bytes; run, test-case, status, and verdict strings are
-bounded to 256, 512, 64, and 32 UTF-8 bytes. The adapter batches within these
-limits and retains the prior compact-JSON hash path for other value types or
-over-bound fields. Differential tests compare both digests to Python's
-independent `json.dumps` and `hashlib` behavior, and the runner self-suite
-verifies the integrated lineage values.
+The lineage entry in `mncs.test.identity_pages` computes execution and
+observation hashes in order for batches of up to 256 rows. It uses the
+lowercase execution digest in the observation JSON. Nulls, escaped strings
+and object-valued statuses retain their JSON types. The integration test
+checks both digests against independent compact JSON reference vectors.
+The original versioned applications remain available to existing callers.
 
 `mncs.test.inventory_filter_v2` owns substring filtering over the Test
 inventory. The adapter prepares the runner's existing searchable fields and
