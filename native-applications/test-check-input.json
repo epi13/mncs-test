@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.check-input",
+  "source": "../native/mncs/test/check_input.mncs",
+  "module": "mncs.test.check_input",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "d42c848e70c56473b6d225e578abcc2ba12650d6eabe241ee99dfa0e776d349e",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

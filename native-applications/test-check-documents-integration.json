@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.check-documents-integration",
+  "source": "../tests/check_documents_integration.mncs",
+  "module": "tests.check_documents_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "556e4a9224afe6e5ff1d589d5a9eb9678703bcd2ba3a100164ed259e76cea680",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}

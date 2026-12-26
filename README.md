@@ -58,6 +58,27 @@ invalid requests. The missing-file case deliberately names an absent path.
   --grant-process compiler="$MNCS" --grant-structured results --step-budget 8000000 -- "$MNCS"
 ```
 
+## CheckResult inputs
+
+Use Language 6f95f97 or newer. The document reader accepts retained JSON
+text in `mncs.test.check-documents/1`. Its result includes the projection,
+selection spans and comparison metadata. The object reader accepts a
+TestResult under `result` in `mncs.test.check-input/1`. It produces the
+same typed policy projection when retained bytes are unavailable or the
+cursor cannot handle the source document.
+
+```sh
+bin/mncs-test-check-documents tests/fixtures/check-documents/disagreeing-verdict.json .mncs/check-metadata.json
+bin/mncs-test-check-input tests/fixtures/check-documents/object-mixed-rows.json .mncs/check-projection.json
+"$MNCS" run-app native-applications/test-check-documents-integration.json \
+  --grant-process compiler="$MNCS" --grant-structured results --step-budget 8000000 -- "$MNCS"
+```
+
+The integration runs 44 cases. It compares serialized results and public
+artifacts against hashes captured from the previous verified interfaces.
+Invalid requests must preserve the previous successful output. The packed
+entry remains available for existing callers.
+
 ## Inventory search
 
 With Language 95465e1 or newer, run the selector directly from this checkout.

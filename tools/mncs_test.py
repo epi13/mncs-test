@@ -55,9 +55,9 @@ from mncs_test_native import (
 
 RESULT_SCHEMA = "mncs.test-result/1"
 CHECK_SCHEMA = "mncs.check-result/1"
-CHECK_RESULT_PROJECTION_REQUEST_SCHEMA = "mncs.test-check-result-projection-request/1"
+CHECK_RESULT_PROJECTION_REQUEST_SCHEMA = "mncs.test.check-input/1"
 CHECK_RESULT_PROJECTION_RESULT_SCHEMA = "mncs.test-check-result-projection/1"
-CHECK_RESULT_JSON_NATIVE_REQUEST_SCHEMA = "mncs.test-check-result-json-native-request/5"
+CHECK_RESULT_JSON_NATIVE_REQUEST_SCHEMA = "mncs.test.check-documents/1"
 CHECK_RESULT_JSON_NATIVE_RESULT_SCHEMA = "mncs.test-check-result-json-native/5"
 PUBLIC_RESULT_JSON_REQUEST_SCHEMA = "mncs.test.public-json-token-start/3"
 PUBLIC_RESULT_TEXT_REQUEST_SCHEMA = "mncs.test.public-result-text-request/3"
@@ -6179,73 +6179,17 @@ def _native_check_result_json_response(
 ) -> dict[str, Any] | None:
     if len(document) > CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES:
         return None
-    prepared_document = _native_public_result_document_request(document)
-    if prepared_document is None:
-        return None
-    prepared_check_document = None
-    if (
-        check_document is not None
-        and len(check_document) <= CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES
-    ):
-        prepared_check_document = _native_public_result_document_request(check_document)
-    native_expected_test_identities: list[str] = []
-    selection_expectation_present = False
-    if expected_test_identities is not None and len(expected_test_identities) <= 256:
-        try:
-            identity_lengths = [
-                len(identity.encode("utf-8")) for identity in expected_test_identities
-            ]
-        except (AttributeError, UnicodeEncodeError):
-            identity_lengths = []
-        if len(identity_lengths) == len(expected_test_identities) and all(
-            length <= 512 for length in identity_lengths
-        ):
-            native_expected_test_identities = expected_test_identities
-            selection_expectation_present = True
-    native_expected_test_identities_digest = ""
-    selection_digest_expectation_present = False
-    if expected_test_identities_digest is not None:
-        try:
-            digest_bytes = expected_test_identities_digest.encode("ascii")
-        except (AttributeError, UnicodeEncodeError):
-            return None
-        if len(digest_bytes) != 64 or not SHA256_HEX.fullmatch(expected_test_identities_digest):
-            return None
-        if selection_expectation_present:
-            return None
-        native_expected_test_identities_digest = expected_test_identities_digest
-        selection_digest_expectation_present = True
-    native_expected_inventory_identity = ""
-    inventory_expectation_present = False
-    if expected_inventory_identity is not None:
-        try:
-            inventory_identity_length = len(expected_inventory_identity.encode("utf-8"))
-        except (AttributeError, UnicodeEncodeError):
-            inventory_identity_length = 65
-        if inventory_identity_length <= 64:
-            native_expected_inventory_identity = expected_inventory_identity
-            inventory_expectation_present = True
+    if check_document is not None and len(check_document) > CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES:
+        check_document = None
     native_request = {
         "schema_version": CHECK_RESULT_JSON_NATIVE_REQUEST_SCHEMA,
-        "document": prepared_document[0]["document"],
-        "input_sha256": prepared_document[0]["input_sha256"],
-        "check_document_present": prepared_check_document is not None,
-        "check_document": (
-            prepared_check_document[0]["document"]
-            if prepared_check_document is not None
-            else {"chunks": [], "byte_length": 0}
-        ),
-        "check_input_sha256": (
-            prepared_check_document[0]["input_sha256"]
-            if prepared_check_document is not None
-            else ""
-        ),
-        "selection_expectation_present": selection_expectation_present,
-        "expected_test_identities": native_expected_test_identities,
-        "selection_digest_expectation_present": selection_digest_expectation_present,
-        "expected_test_identities_digest": native_expected_test_identities_digest,
-        "inventory_expectation_present": inventory_expectation_present,
-        "expected_inventory_identity": native_expected_inventory_identity,
+        "document": document.decode("utf-8"),
+        "check_document_present": check_document is not None,
+        "check_document": (check_document or b"").decode("utf-8"),
+        "selection_expectation_present": expected_test_identities is not None,
+        "expected_test_identities": expected_test_identities or [],
+        "expected_test_identities_digest": expected_test_identities_digest,
+        "expected_inventory_identity": expected_inventory_identity,
         "projection_document_only": preserve_public_projection_document,
         "check_id": check_id or "",
         "claim": claim or "",
@@ -6253,7 +6197,7 @@ def _native_check_result_json_response(
     }
     try:
         native_response = run_native_app(
-            "test-check-result-json-native.json",
+            "test-check-documents.json",
             native_request,
             request_schema=CHECK_RESULT_JSON_NATIVE_REQUEST_SCHEMA,
             result_schema=CHECK_RESULT_JSON_NATIVE_RESULT_SCHEMA,
@@ -6481,19 +6425,6 @@ def check_result(
     if result is not None and not isinstance(result, dict):
         raise AdapterError("Test result for CheckResult projection must be an object")
 
-    def bounded_text(value: Any, field: str, maximum: int) -> str:
-        if not isinstance(value, str):
-            raise AdapterError(f"Test result {field} must be text")
-        try:
-            encoded = value.encode("utf-8")
-        except UnicodeEncodeError as error:
-            raise AdapterError(f"Test result {field} must be valid UTF-8") from error
-        if len(encoded) > maximum:
-            raise AdapterError(f"Test result {field} exceeds the {maximum}-byte native bound")
-        return value
-
-    maximum_u64 = (1 << 64) - 1
-
     if test_result_document is not None:
         if not native_json_response_prepared:
             native_json_response = _native_check_result_json_response(
@@ -6515,118 +6446,19 @@ def check_result(
 
     if result is None:
         raise AdapterError(
-            "Native CheckResult projection declined; Python TestResult compatibility data is required"
+            "CheckResult projection requires the source TestResult object when the document is unsupported"
         )
-
-    def summary_count(summary: dict[str, Any], field: str) -> int:
-        value = summary.get(field, 0)
-        if type(value) is not int or not 0 <= value <= maximum_u64:
-            raise AdapterError(f"Test result summary {field} is outside the u64 range")
-        return value
-
-    def bounded_chunks(value: str, field: str) -> list[str]:
-        chunks: list[str] = []
-        current: list[str] = []
-        current_bytes = 0
-        total_bytes = 0
-        for character in value:
-            character_bytes = len(character.encode("utf-8"))
-            total_bytes += character_bytes
-            if total_bytes > 256 * 1024:
-                raise AdapterError(f"Test result {field} exceeds the 262144-byte native bound")
-            if current and current_bytes + character_bytes > 1024:
-                chunks.append("".join(current))
-                current = []
-                current_bytes = 0
-            current.append(character)
-            current_bytes += character_bytes
-        if current:
-            chunks.append("".join(current))
-        return chunks
-
-    verdict = bounded_text(result.get("verdict"), "verdict", 16)
-    raw_scope = result.get("scope", {})
-    if not isinstance(raw_scope, dict):
-        raise AdapterError("Test result scope must be an object")
-    raw_scope_manifest = raw_scope.get("manifest")
-    scope_manifest_present = "manifest" in raw_scope and raw_scope_manifest is not None
-    scope_manifest = (
-        bounded_text(raw_scope_manifest, "scope manifest", 1024)
-        if raw_scope_manifest is not None
-        else "mncs-test"
-    )
-    raw_summary = result.get("summary", {})
-    if not isinstance(raw_summary, dict):
-        raise AdapterError("Test result summary must be an object")
-    raw_tests = result.get("tests", [])
-    if not isinstance(raw_tests, list):
-        raise AdapterError("Test result tests must be an array")
-    test_rows: list[dict[str, str]] = []
-    for item in raw_tests:
-        if not isinstance(item, dict):
-            continue
-        raw_identity = item.get("id")
-        # The former f-string omitted falsy identities and stringified other
-        # truthy values. Keep that projection at the adapter boundary.
-        identity = str(raw_identity) if raw_identity else ""
-        test_rows.append({
-            "id": bounded_text(identity, "test identity", 512),
-            "verdict": bounded_text(
-                item.get("verdict") if isinstance(item.get("verdict"), str) else "",
-                "test verdict",
-                16,
-            ),
-        })
-    if len(test_rows) > 256:
-        raise AdapterError("Test result CheckResult projection exceeds the 256-row native bound")
-
-    raw_failure = result.get("failure", {})
-    failure_message_present = isinstance(raw_failure, dict) and "message" in raw_failure
-    failure_message = raw_failure.get("message") if failure_message_present else ""
-    if failure_message_present:
-        failure_message = bounded_text(failure_message, "failure message", 256 * 1024)
-        failure_message_chunks = bounded_chunks(failure_message, "failure message")
-    else:
-        failure_message = ""
-        failure_message_chunks = []
-    raw_provenance = result.get("provenance", {})
-    if not isinstance(raw_provenance, dict):
-        raw_provenance = {}
-    raw_runner = raw_provenance.get("runner", {})
-    if not isinstance(raw_runner, dict):
-        raw_runner = {}
 
     request = {
         "schema_version": CHECK_RESULT_PROJECTION_REQUEST_SCHEMA,
-        "id": bounded_text(check_id or result["id"], "id", 1024),
-        "provider": bounded_text(result.get("provider"), "provider", 256),
-        "verdict": verdict,
-        "scope_manifest": scope_manifest,
-        "scope_manifest_present": scope_manifest_present,
-        "claim": bounded_text(
-            claim or "", "claim", 1024
-        ),
-        "classification": bounded_text(result.get("classification"), "classification", 128),
-        "failure_class": bounded_text(result.get("failure_class"), "failure class", 128),
-        "result_digest": bounded_text(result_digest, "result digest", 64),
-        "source_sha256": bounded_text(
-            raw_runner.get("source_sha256", ""), "runner source digest", 64
-        ),
-        "summary": {
-            "passed": summary_count(raw_summary, "passed"),
-            "failed": summary_count(raw_summary, "failed"),
-            "skipped": summary_count(raw_summary, "skipped"),
-        },
-        "failure_message_present": failure_message_present,
-        "failure_message_count": len(failure_message_chunks),
-        "failure_message_chunks": failure_message_chunks,
-        "run_id": bounded_text(result.get("run_id", ""), "run id", 512),
-        "test_count": len(test_rows),
-        "tests": test_rows,
+        "result": result,
+        "check_id": check_id or "",
+        "claim": claim or "",
+        "result_digest": result_digest,
     }
     try:
         projected = run_native_app(
-            "test-check-result-projection.json",
+            "test-check-input.json",
             request,
             request_schema=CHECK_RESULT_PROJECTION_REQUEST_SCHEMA,
             result_schema=CHECK_RESULT_PROJECTION_RESULT_SCHEMA,

@@ -334,10 +334,10 @@ the original repository path depth.
 
 `mncs.test.check_result_projection_v1` owns the family-facing CheckResult
 policy: fallback claim/scope text, first failing identity selection, compact
-summary text, unresolved evidence, and digest-bound references. The adapter
-supplies bounded fields and preserves the opaque `selection` object. Failure
-messages cross the 1,024-byte native field bound as UTF-8-safe chunks; the
-adapter rejoins those chunks when it writes the public JSON document. The
+summary text, unresolved evidence, and digest-bound references. The adapter forwards retained UTF-8 documents
+or the TestResult object and preserves opaque selection data. The structured
+reader splits long messages at complete UTF-8 scalars. The compatibility
+adapter rejoins those chunks for public JSON. The
 compact count text reuses `mncs.std.json_emit.v1::put_u64`.
 `mncs.test.public_result_json_token_tape_v1` receives the compact JSON transport
 chunks and token spans produced by its MNCS cursor application. The Python
@@ -394,11 +394,13 @@ Over-bound inputs and exhausted native step budgets retain the host formatter. T
 infrastructure-failure envelope remains host-formatted so it can still be
 emitted when native setup or execution fails.
 
-The family CheckResult projection now consumes the retained TestResult JSON
-document through `mncs.test.check_result_json_native_v1`. MNCS parses the
-bounded token document, extracts the policy fields, and calls the existing
-`check_result_projection_v1` implementation; Python no longer builds the typed
-projection request for native-supported documents. The ordinary `--check-result`
+The family CheckResult projection receives the original TestResult and
+optional CheckResult as JSON strings. `mncs.test.check_documents` measures
+UTF-8 pages and hashes them in MNCS. It calls the same scanner and policy
+as the packed entry in `mncs.test.check_result_json_native_v1`. An optional
+`input_sha256` binds a previously recorded digest to the token scan.
+List and digest expectations are mutually exclusive. A missing digest
+requests no digest comparison. The ordinary `--check-result`
 path passes the same serialized result document when one is available. The
 family-check path uses the same cursor scan to validate the TestResult schema
 and verdict, extract selected test identities and inventory/run identities,
@@ -408,14 +410,18 @@ serializer inserts that span as raw JSON and MNCS validates and formats it, so
 native-supported checks do not decode the opaque selection into a Python value
 tree. Python materializes it only for compatibility when native extraction or
 bounded response serialization cannot accept the retained document.
-The existing host projection remains the compatibility path when the document
-or a required field is outside the native parser's limits. The shared native
-JSON document shape admits at most 65,536 input bytes in 64 UTF-8-safe chunks
-of up to 1,024 bytes.
-The adapter returns to the compatibility path if UTF-8 boundaries would
-require a 65th chunk. For CheckResult, the adapter also preflights native
-execution to 16,384 document bytes: the fixed 8,000,000-step application
-budget bounds the native token extraction path. Within that execution bound,
+
+The transport routes documents above 16,896 bytes to the object reader.
+For smaller documents the token reader has an 8,000,000-step budget.
+When the cursor declines a document, `mncs.test.check_input` projects
+the TestResult object through the compiler's structured reader. The
+`if_missing` rule supplies empty scope and summary objects and zero counts
+without converting explicit null to zero. The `object_items` rule keeps
+only object rows in source order. MNCS prepares up to 256 rows and up to
+256 failure message chunks of 1,024 bytes. The complete envelope must fit
+the compiler's structured limits. Test identities must be scalar values.
+
+Within the token reader's execution bound,
 the extractor supports 512 JSON
 values, depth 12, 64 object members, 256-byte decoded keys, 1,024 decoded
 bytes for ordinary text fields, and 256 test rows. Failure messages decode
@@ -423,7 +429,7 @@ raw spans up to 10,240 bytes in at most twelve UTF-8-safe windows and return
 chunks of up to 1,024 bytes. The decoder carries JSON escape and surrogate-pair
 state between windows and avoids splitting raw UTF-8 characters. Larger
 documents or message spans use the established compatibility projection.
-Differential tests cover the exact 16,384-byte execution bound, a 10,240-byte
+Differential tests cover the exact 16,896-byte execution bound, a 10,240-byte
 native message, fallback at 10,241 bytes, UTF-8-safe 65th-chunk preflight, a
 surrogate-pair escape across a raw-window boundary, and the compatibility path
 for larger documents. Existing Test JSON and CheckResult capabilities remain

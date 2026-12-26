@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.check-documents",
+  "source": "../native/mncs/test/check_documents.mncs",
+  "module": "mncs.test.check_documents",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "d3f2af5d87496171c0422dfa342dd64fa9379794dfaa7f3304d1f60bf1cdf384",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

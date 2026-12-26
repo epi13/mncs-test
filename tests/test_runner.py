@@ -931,7 +931,7 @@ class RunnerTests(unittest.TestCase):
                     native_key_order_requests.append(native_request)
                 if name == "test-public-document.json":
                     native_formatter_requests.append(native_request)
-                if name == "test-check-result-json-native.json":
+                if name == "test-check-documents.json":
                     # Exercise native policy success when the optional public
                     # CheckResult document cannot be retained by the app.
                     response["projection_document_supported"] = False
@@ -1007,7 +1007,7 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(family_manifest_results[0]["supported"])
         self.assertIn("test-family-manifest.json", native_applications)
         self.assertNotIn(checks_path.read_bytes(), decoded_json_documents)
-        self.assertIn("test-check-result-json-native.json", native_applications)
+        self.assertIn("test-check-documents.json", native_applications)
         self.assertEqual(len(family_metadata_results), 1)
         self.assertTrue(
             family_metadata_results[0]["supported"],
@@ -1087,25 +1087,15 @@ class RunnerTests(unittest.TestCase):
             any(raw_selection_inputs[0] in source for source in formatter_sources),
             "MNCS public formatting should receive the retained selection bytes",
         )
-        expected_native_document, _ = mncs_test._native_public_result_document_request(
-            expected_test_result_document
-        )
         self.assertEqual(
-            [request["document"] for request in native_json_requests],
-            [expected_native_document["document"]],
-            "family CheckResult projection should consume the retained TestResult document",
-        )
-        expected_check_document, _ = mncs_test._native_public_result_document_request(
-            check_document_bytes
+            [request["document"].encode() for request in native_json_requests],
+            [expected_test_result_document],
         )
         self.assertTrue(native_json_requests[0]["check_document_present"])
-        self.assertEqual(
-            native_json_requests[0]["check_document"],
-            expected_check_document["document"],
-            "the family validator should receive the exact produced CheckResult bytes",
-        )
+        self.assertEqual(native_json_requests[0]["check_document"].encode(), check_document_bytes)
+        self.assertNotIn("input_sha256", native_json_requests[0])
+        self.assertNotIn("check_input_sha256", native_json_requests[0])
         self.assertEqual(native_json_requests[0]["expected_test_identities"], [])
-        self.assertTrue(native_json_requests[0]["selection_digest_expectation_present"])
         self.assertEqual(
             native_json_requests[0]["expected_test_identities_digest"],
             _identity_set_digest(check["selector"]["test_identities"]),

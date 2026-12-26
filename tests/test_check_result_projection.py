@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import sys
 from pathlib import Path
@@ -33,213 +31,10 @@ def _environment() -> dict[str, str]:
     return environment
 
 
-def _identity_set_digest(identities: list[str]) -> str:
-    canonical = json.dumps(sorted(identities), ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(b"mncs.test.identity-set.v1\x00" + canonical.encode("utf-8")).hexdigest()
-
-
 pytestmark = pytest.mark.skipif(
     not MNCS.is_file() or not os.access(MNCS, os.X_OK),
     reason="a built sibling MNCS executable is required",
 )
-
-
-def test_check_result_family_selection_uses_shared_merge_sort(
-    tmp_path: Path,
-) -> None:
-    expected = [f"test-{index:03d}" for index in range(64)]
-    result = {
-        "schema_version": mncs_test.RESULT_SCHEMA,
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {},
-        "tests": [],
-        "selection": {"selected_test_identities": list(reversed(expected))},
-        "test_inventory": {"inventory_identity": "b" * 64},
-    }
-
-    response = mncs_test._native_check_result_json_response(
-        mncs_test.json_bytes(result),
-        expected_test_identities=expected,
-        expected_inventory_identity="b" * 64,
-        result_digest="d" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:shared-identity-sort",
-        claim="Verify native family selection comparison through the shared identity sorter",
-    )
-
-    assert response is not None
-    family = response["family_metadata"]
-    assert family["supported"] is True
-    assert family["selection_comparison_supported"] is True
-    assert family["selection_matches_expected"] is True
-
-
-def test_check_result_family_selection_list_comparison_supports_256_items_natively(
-    tmp_path: Path,
-) -> None:
-    expected = [f"test-{index:03d}" for index in range(256)]
-    result = {
-        "schema_version": mncs_test.RESULT_SCHEMA,
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {},
-        "tests": [],
-        "selection": {"selected_test_identities": expected},
-        "test_inventory": {"inventory_identity": "b" * 64},
-    }
-
-    response = mncs_test._native_check_result_json_response(
-        mncs_test.json_bytes(result),
-        expected_test_identities=expected,
-        expected_inventory_identity="b" * 64,
-        result_digest="d" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:sorted-identity-bound",
-        claim="Verify native family selection comparison at the 256-identity bound",
-    )
-
-    assert response is not None
-    assert response["supported"] is True
-    family = response["family_metadata"]
-    assert family["supported"] is True
-    assert family["selection_comparison_supported"] is True
-    assert family["selection_matches_expected"] is True
-    assert len(family["selected_test_identities"]) == 256
-
-
-def test_check_result_family_selection_uses_compact_digest_at_128_item_bound(
-    tmp_path: Path,
-) -> None:
-    expected = [f"test-{index:03d}" for index in range(124)] + [
-        'identity-quote-"-backslash-\\',
-        "identity-line\nbreak",
-        "identity-unicode-🛰️",
-        "identity-controls-\x01\x08\x09\x0b\x0c\r",
-    ]
-    expected.sort()
-    result = {
-        "schema_version": mncs_test.RESULT_SCHEMA,
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {},
-        "tests": [],
-        "selection": {"selected_test_identities": expected},
-        "test_inventory": {"inventory_identity": "b" * 64},
-    }
-
-    response = mncs_test._native_check_result_json_response(
-        mncs_test.json_bytes(result),
-        expected_test_identities_digest=_identity_set_digest(expected),
-        expected_inventory_identity="b" * 64,
-        result_digest="d" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:digest-identity-bound",
-        claim="Verify compact native family identity comparison at the 128-identity bound",
-    )
-
-    assert response is not None
-    family = response["family_metadata"]
-    assert family["supported"] is True
-    assert family["selection_comparison_supported"] is True
-    assert family["selection_matches_expected"] is True
-
-
-def test_check_result_family_digest_preserves_unsorted_selection_rejection(
-    tmp_path: Path,
-) -> None:
-    expected = ["mncs:test-case:a", "mncs:test-case:z"]
-    result = {
-        "schema_version": mncs_test.RESULT_SCHEMA,
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {},
-        "tests": [],
-        "selection": {"selected_test_identities": list(reversed(expected))},
-        "test_inventory": {"inventory_identity": "b" * 64},
-    }
-
-    response = mncs_test._native_check_result_json_response(
-        mncs_test.json_bytes(result),
-        expected_test_identities_digest=_identity_set_digest(expected),
-        expected_inventory_identity="b" * 64,
-        result_digest="d" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:digest-unsorted-identity-rejection",
-        claim="Verify native digest mode preserves strict identity ordering",
-    )
-
-    assert response is not None
-    family = response["family_metadata"]
-    assert family["supported"] is False
-    assert family["selection_comparison_supported"] is False
-    assert family["selection_matches_expected"] is False
-
-
-def test_check_result_family_selection_digest_supports_256_items_natively(
-    tmp_path: Path,
-) -> None:
-    expected = [f"test-{index:03d}" for index in range(252)] + [
-        'identity-quote-"-backslash-\\',
-        "identity-line\nbreak",
-        "identity-unicode-🛰️",
-        "identity-controls-\x01\x08\x09\x0b\x0c\r",
-    ]
-    expected.sort()
-    result = {
-        "schema_version": mncs_test.RESULT_SCHEMA,
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {},
-        "tests": [],
-        "selection": {"selected_test_identities": expected},
-        "test_inventory": {"inventory_identity": "b" * 64},
-    }
-
-    document = mncs_test.json_bytes(result)
-    response = mncs_test._native_check_result_json_response(
-        document,
-        expected_test_identities_digest=_identity_set_digest(expected),
-        expected_inventory_identity="b" * 64,
-        result_digest="d" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:digest-identity-bound",
-        claim="Verify native family selection digest at the complete 256-identity bound",
-    )
-
-    assert response is not None
-    assert response["supported"] is True
-    family = response["family_metadata"]
-    assert family["supported"] is True
-    assert family["selection_comparison_supported"] is True
-    assert family["selection_matches_expected"] is True
-    assert family["selected_test_identities"] == []
-    projected = mncs_test._family_check_metadata_from_native(response, document)
-    assert projected is not None
-    assert projected["selection_comparison_supported"] is True
-    assert projected["selection_matches_expected"] is True
-    assert projected["selected_test_identities"] == []
-    assert projected["selection_json"] is not None
 
 
 def test_native_check_result_projection_matches_family_contract(
@@ -283,7 +78,7 @@ def test_native_check_result_projection_matches_family_contract(
 
     def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
         response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
+        if name == "test-check-documents.json":
             native_responses.append(response)
         return response
 
@@ -361,164 +156,6 @@ def test_native_check_result_projection_matches_family_contract(
     assert family["selected_test_identities"] == ["mncs:test-case:execution"]
     assert family["selection_json"] == selection_bytes
     assert decoded_inputs == []
-
-
-def test_native_check_result_app_reports_invalid_family_check_schema(
-    tmp_path: Path,
-) -> None:
-    test_result_document = mncs_test.json_bytes(
-        {
-            "schema_version": mncs_test.RESULT_SCHEMA,
-            "provider": "mncs-test",
-            "verdict": "PASS",
-            "classification": "pass",
-            "failure_class": "none",
-            "summary": {},
-            "tests": [],
-            "selection": {
-                "selected_test_identities": [
-                    "mncs:test-case:z",
-                    "mncs:test-case:a",
-                ]
-            },
-            "test_inventory": {"inventory_identity": "b" * 64},
-        }
-    )
-    check_document = b'{"schema_version":"mncs.check-result/2","verdict":"PASS"}'
-
-    response = mncs_test._native_check_result_json_response(
-        test_result_document,
-        check_document=check_document,
-        expected_test_identities=["mncs:test-case:a", "mncs:test-case:z"],
-        expected_inventory_identity="a" * 64,
-        result_digest="d" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:invalid-check-schema",
-        claim="Exercise native CheckResult schema validation",
-    )
-
-    assert response is not None
-    assert response["check_artifact"] == {
-        "supported": True,
-        "schema_valid": False,
-        "verdict_valid": True,
-        "verdict": "PASS",
-        "verdict_comparison_supported": True,
-        "verdict_matches_test_result": True,
-    }
-    assert response["family_metadata"]["selection_comparison_supported"] is True
-    assert response["family_metadata"]["selection_matches_expected"] is True
-    assert response["family_metadata"]["inventory_comparison_supported"] is True
-    assert response["family_metadata"]["inventory_matches_expected"] is False
-
-    disagreeing_check_response = mncs_test._native_check_result_json_response(
-        test_result_document,
-        check_document=b'{"schema_version":"mncs.check-result/1","verdict":"FAIL"}',
-        expected_test_identities=["mncs:test-case:a", "mncs:test-case:z"],
-        expected_inventory_identity="a" * 64,
-        result_digest="d" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:verdict-mismatch",
-        claim="Exercise native CheckResult verdict agreement",
-    )
-
-    assert disagreeing_check_response is not None
-    assert disagreeing_check_response["check_artifact"] == {
-        "supported": True,
-        "schema_valid": True,
-        "verdict_valid": True,
-        "verdict": "FAIL",
-        "verdict_comparison_supported": True,
-        "verdict_matches_test_result": False,
-    }
-
-
-def test_native_check_result_public_document_matches_independent_golden(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    source_digest = "a" * 64
-    result_digest = "d" * 64
-    claim = "The declared family was executed by mncs-test"
-    result = {
-        "schema_version": mncs_test.RESULT_SCHEMA,
-        "id": "source-check-id",
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "scope": {"manifest": "mncs-test-family.toml"},
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {"passed": 1, "failed": 0, "skipped": 0},
-        "tests": [{"id": "mncs:test-case:public-doc", "verdict": "PASS"}],
-        "provenance": {"runner": {"source_sha256": source_digest}},
-        "run_id": "run-native-public-document",
-        "selection": {"selected_test_identities": ["mncs:test-case:public-doc"]},
-        "test_inventory": {"inventory_identity": "b" * 64},
-        "experiment": {"run_identity": "run-native-public-document"},
-    }
-    app_calls: list[tuple[dict, dict]] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
-        response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
-            app_calls.append((request, kwargs))
-        return response
-
-    monkeypatch.setattr(mncs_test, "run_native_app", observe_native_app)
-    response = mncs_test._native_check_result_json_response(
-        mncs_test.json_bytes(result),
-        result_digest=result_digest,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:public-document",
-        claim=claim,
-        preserve_public_projection_document=True,
-    )
-
-    assert response is not None
-    assert response["supported"] is True
-    assert response["projection_document_supported"] is True
-    assert response["projection"]["provider"] == ""
-    assert response["projection"]["unresolved_chunks"] == []
-    assert len(app_calls) == 1
-    request, kwargs = app_calls[0]
-    assert request["projection_document_only"] is True
-    assert kwargs["extra_result_filenames"] == ("check-result-public.json",)
-    public_document = response["_public_check_result_document"]
-    assert isinstance(public_document, bytes)
-    assert mncs_test.json.loads(public_document) == {
-        "schema_version": "mncs.check-result/1",
-        "id": "family:public-document",
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "scope": "mncs-test-family.toml",
-        "claim": claim,
-        "summary": "pass: 1 passed, 0 failed, 0 skipped",
-        "contract_revision": "mncs.test-result/1",
-        "producer_revision": f"sha256:{source_digest}",
-        "digest": f"sha256:{result_digest}",
-        "unresolved": [],
-        "references": [
-            {
-                "kind": "mncs-test-result",
-                "uri": "urn:mncs-test:run-native-public-document",
-                "digest": f"sha256:{result_digest}",
-            }
-        ],
-        "result_ref": {
-            "kind": "mncs-test-result",
-            "uri": "urn:mncs-test:run-native-public-document",
-            "digest": f"sha256:{result_digest}",
-            "detail": "retrieve the retained result artifact when per-test detail is required",
-        },
-        "classification": "pass",
-        "failure_class": "none",
-    }
 
 
 def test_native_run_check_result_payload_skips_python_result_tree(
@@ -937,129 +574,6 @@ def test_raw_selection_public_result_uses_compatible_host_fallback(
     assert digest == mncs_test.sha256_bytes(payload)
 
 
-def test_native_projection_uses_external_check_id_when_source_id_is_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result = {
-        "schema_version": "mncs.test-result/1",
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {},
-        "tests": [],
-    }
-    native_responses: list[dict] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
-        response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
-            native_responses.append(response)
-        return response
-
-    monkeypatch.setattr(mncs_test, "run_native_app", observe_native_app)
-    projected = mncs_test.check_result(
-        result,
-        "8" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:external-id",
-        test_result_document=mncs_test.json.dumps(result, separators=(",", ":")).encode(),
-    )
-
-    assert projected["id"] == "family:external-id"
-    assert len(native_responses) == 1
-    assert native_responses[0]["supported"] is True
-
-
-def test_native_projection_rejects_duplicate_unrecognized_json_keys(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result = {
-        "schema_version": "mncs.test-result/1",
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {},
-        "tests": [],
-    }
-    document = (
-        b'{"schema_version":"mncs.test-result/1","provider":"mncs-test",'
-        b'"verdict":"PASS","classification":"pass","failure_class":"none",'
-        b'"summary":{},"tests":[],"extra":1,"\\u0065xtra":2}'
-    )
-    native_responses: list[dict] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
-        response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
-            native_responses.append(response)
-        return response
-
-    monkeypatch.setattr(mncs_test, "run_native_app", observe_native_app)
-    mncs_test.check_result(
-        result,
-        "7" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:duplicate-key",
-        test_result_document=document,
-    )
-
-    assert len(native_responses) == 1
-    assert native_responses[0]["supported"] is False
-
-
-def test_native_projection_rejects_duplicate_key_at_object_member_bound(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result = {
-        "schema_version": "mncs.test-result/1",
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {},
-        "tests": [],
-    }
-    result.update({f"extra-{index:02d}": index for index in range(56)})
-    assert len(result) == 63
-    fields = [
-        f"{mncs_test.json.dumps(key)}:{mncs_test.json.dumps(value)}"
-        for key, value in result.items()
-    ]
-    fields.append('"extra-00":999')
-    document = ("{" + ",".join(fields) + "}").encode("utf-8")
-
-    native_responses: list[dict] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
-        response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
-            native_responses.append({"supported": response.get("supported")})
-        return response
-
-    monkeypatch.setattr(mncs_test, "run_native_app", observe_native_app)
-    mncs_test.check_result(
-        result,
-        "7" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        check_id="family:duplicate-key-at-member-bound",
-        test_result_document=document,
-    )
-
-    assert len(native_responses) == 1
-    assert native_responses[0]["supported"] is False
-
-
 def test_native_source_projection_decodes_escaped_values_and_utf8_failure_chunks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1088,7 +602,7 @@ def test_native_source_projection_decodes_escaped_values_and_utf8_failure_chunks
 
     def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
         response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
+        if name == "test-check-documents.json":
             native_responses.append(response)
         return response
 
@@ -1112,54 +626,6 @@ def test_native_source_projection_decodes_escaped_values_and_utf8_failure_chunks
     assert projected["selection"] == result["selection"]
     assert len(native_responses) == 1
     assert native_responses[0]["supported"] is True
-
-
-def test_native_message_decoder_carries_surrogate_escape_across_block_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    message = ("x" * 1020) + "🦆"
-    assert len(message.encode("utf-8")) == 1024
-    result = {
-        "schema_version": "mncs.test-result/1",
-        "id": "runner-check",
-        "provider": "mncs-test",
-        "verdict": "UNKNOWN",
-        "classification": "unsupported",
-        "failure_class": "unsupported_capability",
-        "failure": {"message": message},
-        "summary": {"passed": 0, "failed": 0, "skipped": 0},
-        "tests": [],
-        "run_id": "run-surrogate-boundary",
-    }
-    document = mncs_test.json.dumps(result, ensure_ascii=True, separators=(",", ":"))
-    assert "\\ud83e\\udd86" in document
-
-    native_responses: list[dict] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
-        response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
-            native_responses.append({
-                "supported": response.get("supported"),
-                "chunks": list(response.get("projection", {}).get("unresolved_chunks", [])),
-            })
-        return response
-
-    monkeypatch.setattr(mncs_test, "run_native_app", observe_native_app)
-    projected = mncs_test.check_result(
-        result,
-        "c" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        test_result_document=document.encode("utf-8"),
-    )
-
-    assert projected["unresolved"] == [message]
-    assert len(native_responses) == 1
-    assert native_responses[0]["supported"] is True
-    assert "".join(native_responses[0]["chunks"]) == message
 
 
 def test_native_check_result_projection_preserves_defaults_and_verdict_policy(
@@ -1238,7 +704,7 @@ def test_native_check_result_projection_reassembles_long_utf8_failure_message(
 
     def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
         response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
+        if name == "test-check-documents.json":
             native_responses.append({
                 "supported": response.get("supported"),
                 "projection": {
@@ -1271,62 +737,6 @@ def test_native_check_result_projection_reassembles_long_utf8_failure_message(
     assert all(0 < len(chunk.encode("utf-8")) <= 1024 for chunk in chunks)
 
 
-def test_native_check_result_projection_streams_failure_message_at_native_span_bound(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    pattern = "failure-🦆é"
-    message_bytes = 10240
-    message = pattern * (message_bytes // len(pattern.encode("utf-8")))
-    message += "x" * (message_bytes - len(message.encode("utf-8")))
-    assert len(message.encode("utf-8")) == message_bytes
-    result = {
-        "schema_version": "mncs.test-result/1",
-        "id": "runner-check",
-        "provider": "mncs-test",
-        "verdict": "UNKNOWN",
-        "classification": "unsupported",
-        "failure_class": "unsupported_capability",
-        "failure": {"message": message},
-        "summary": {"passed": 0, "failed": 0, "skipped": 0},
-        "tests": [],
-        "run_id": "run-message-span-bound",
-    }
-    document = mncs_test.json.dumps(
-        result, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
-    assert len(document) < 65536
-
-    native_responses: list[dict] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
-        response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
-            native_responses.append({
-                "supported": response.get("supported"),
-                "chunks": list(response.get("projection", {}).get("unresolved_chunks", [])),
-            })
-        return response
-
-    monkeypatch.setattr(mncs_test, "run_native_app", observe_native_app)
-    projected = mncs_test.check_result(
-        result,
-        "c" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        test_result_document=document,
-    )
-
-    assert projected["unresolved"] == [message]
-    assert len(native_responses) == 1
-    assert native_responses[0]["supported"] is True
-    chunks = native_responses[0]["chunks"]
-    assert len(chunks) > 8
-    assert "".join(chunks) == message
-    assert all(0 < len(chunk.encode("utf-8")) <= 1024 for chunk in chunks)
-
-
 def test_native_check_result_projection_falls_back_above_native_message_span_bound(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1353,7 +763,7 @@ def test_native_check_result_projection_falls_back_above_native_message_span_bou
 
     def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
         response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
+        if name == "test-check-documents.json":
             native_responses.append({"supported": response.get("supported")})
         return response
 
@@ -1369,160 +779,6 @@ def test_native_check_result_projection_falls_back_above_native_message_span_bou
 
     assert projected["unresolved"] == [message]
     assert native_responses == [{"supported": False}]
-
-
-def test_native_check_result_projection_uses_native_execution_size_bound(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result = {
-        "schema_version": "mncs.test-result/1",
-        "id": "runner-check",
-        "provider": "mncs-test",
-        "verdict": "UNKNOWN",
-        "classification": "unsupported",
-        "failure_class": "unsupported_capability",
-        "failure": {"message": "native bounded message"},
-        "summary": {"passed": 0, "failed": 0, "skipped": 0},
-        "tests": [],
-        "run_id": "run-document-bound",
-        "padding": "",
-    }
-    base_document = mncs_test.json.dumps(
-        result, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
-    padding_bytes = mncs_test.CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES - len(base_document)
-    pattern = "failure-🦆é"
-    pattern_bytes = len(pattern.encode("utf-8"))
-    padding = pattern * (padding_bytes // pattern_bytes)
-    padding += "x" * (padding_bytes - len(padding.encode("utf-8")))
-    result["padding"] = padding
-    document = mncs_test.json.dumps(
-        result, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
-    assert len(document) == mncs_test.CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES
-    assert len(mncs_test._public_result_input_chunks(document)) <= 64
-
-    native_responses: list[dict] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
-        response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
-            native_responses.append({"supported": response.get("supported")})
-        return response
-
-    monkeypatch.setattr(mncs_test, "run_native_app", observe_native_app)
-    projected = mncs_test.check_result(
-        result,
-        "c" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        test_result_document=document,
-    )
-
-    assert projected["unresolved"] == ["native bounded message"]
-    assert native_responses == [{"supported": True}]
-
-
-def test_native_check_result_projection_scans_32_test_rows_natively(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result = {
-        "schema_version": "mncs.test-result/1",
-        "id": "runner-check",
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {"passed": 32, "failed": 0, "skipped": 0},
-        "tests": [
-            {"id": f"native-case-{index:03d}", "verdict": "PASS"}
-            for index in range(32)
-        ],
-        "run_id": "run-native-32-test-rows",
-    }
-    document = mncs_test.json.dumps(
-        result, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
-    assert len(document) <= mncs_test.CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES
-
-    native_responses: list[dict] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
-        response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
-            native_responses.append(response)
-        return response
-
-    monkeypatch.setattr(mncs_test, "run_native_app", observe_native_app)
-    projected = mncs_test.check_result(
-        result,
-        "c" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        test_result_document=document,
-    )
-
-    assert projected["unresolved"] == []
-    assert len(native_responses) == 1
-    assert native_responses[0]["supported"] is True
-    family = native_responses[0]["family_metadata"]
-    assert family["supported"] is True
-    assert family["test_result_schema_valid"] is True
-    assert family["verdict"] == "PASS"
-
-
-def test_native_check_result_projection_scans_128_test_rows_within_step_budget(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result = {
-        "schema_version": "mncs.test-result/1",
-        "id": "runner-check",
-        "provider": "mncs-test",
-        "verdict": "PASS",
-        "classification": "pass",
-        "failure_class": "none",
-        "summary": {"passed": 128, "failed": 0, "skipped": 0},
-        "tests": [
-            {"id": f"row-{index:03d}", "verdict": "PASS"}
-            for index in range(128)
-        ],
-        "run_id": "run-native-128-test-rows",
-    }
-    document = mncs_test.json.dumps(
-        result, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
-    assert len(document) <= mncs_test.CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES
-
-    native_responses: list[dict] = []
-    original_run_native_app = mncs_test.run_native_app
-
-    def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
-        response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
-            native_responses.append(response)
-        return response
-
-    monkeypatch.setattr(mncs_test, "run_native_app", observe_native_app)
-    projected = mncs_test.check_result(
-        result,
-        "c" * 64,
-        mncs=str(MNCS),
-        cwd=tmp_path,
-        environment=_environment(),
-        test_result_document=document,
-    )
-
-    assert projected["unresolved"] == []
-    assert len(native_responses) == 1
-    assert native_responses[0]["supported"] is True
-    family = native_responses[0]["family_metadata"]
-    assert family["supported"] is True
-    assert family["test_result_schema_valid"] is True
-    assert family["verdict"] == "PASS"
 
 
 def test_native_check_result_projection_keeps_first_failure_for_128_rows(
@@ -1564,7 +820,7 @@ def test_native_check_result_projection_keeps_first_failure_for_128_rows(
 
     def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
         response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
+        if name == "test-check-documents.json":
             native_responses.append(response)
         return response
 
@@ -1620,7 +876,7 @@ def test_native_check_result_projection_falls_back_above_native_document_bound(
 
     def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
         response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
+        if name == "test-check-documents.json":
             native_responses.append(response)
         return response
 
@@ -1665,7 +921,7 @@ def test_native_check_result_projection_preserves_full_document_compatibility(
 
     def observe_native_app(name: str, request: dict, **kwargs: object) -> dict:
         response = original_run_native_app(name, request, **kwargs)
-        if name == "test-check-result-json-native.json":
+        if name == "test-check-documents.json":
             native_responses.append(response)
         return response
 
@@ -1725,7 +981,7 @@ def test_native_check_result_projection_rejects_a_tampered_source_digest(
     original_run_native_app = mncs_test.run_native_app
 
     def tamper_source_digest(name: str, request: dict, **kwargs: object) -> dict:
-        if name != "test-check-result-json-native.json":
+        if name != "test-check-documents.json":
             return original_run_native_app(name, request, **kwargs)
         changed_request = {**request, "input_sha256": "0" * 64}
         response = original_run_native_app(name, changed_request, **kwargs)

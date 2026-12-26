@@ -1,0 +1,87 @@
+mncs 0.19;
+module mncs.test.check_input;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.check_result_projection_v1 as policy;
+
+// Project the original object when no retained byte document is available
+// or the cursor declines it. Unknown result fields do not enter the policy.
+record Text { kind: [byte; up_to 16], text: [byte; up_to 1024] }
+record Short { kind: [byte; up_to 16], text: [byte; up_to 512] }
+record Digest { kind: [byte; up_to 16], text: [byte; up_to 64] }
+record Status { kind: [byte; up_to 16], text: [byte; up_to 16] }
+record Scope { manifest: Text }
+record Runner { source_sha256: Digest }
+record Provenance { runner: Runner }
+record Page { bytes: [byte; up_to 1024], length: u64 }
+record Pages { chunks: [Page; up_to 256], byte_length: u64 }
+record Message { kind: [byte; up_to 16], text: Pages }
+record Failure { message: Message }
+record Row { id: Short, verdict: Status }
+record Report {
+    id: Text, provider: [byte; up_to 256], verdict: [byte; up_to 16],
+    scope: Scope, classification: [byte; up_to 128], failure_class: [byte; up_to 128],
+    summary: policy.CheckSummaryV1, failure: Failure, run_id: Short,
+    provenance: Provenance, tests: [Row; up_to 256]
+}
+record Input {
+    result: Report, result_digest: [byte; up_to 64],
+    check_id: [byte; up_to 1024], claim: [byte; up_to 1024]
+}
+
+fn string_kind(kind: [byte; up_to 16]) -> (result: bool) { return seq.equals_byte_view(kind, [115,116,114,105,110,103]); }
+fn missing(kind: [byte; up_to 16]) -> (result: bool) { return seq.equals_byte_view(kind, [109,105,115,115,105,110,103]); }
+fn optional(kind: [byte; up_to 16]) -> (result: bool) { return missing(kind) || string_kind(kind); }
+
+fn identity(field: Short) -> (result: [byte; up_to 512]) {
+    if string_kind(field.kind) { return field.text; }
+    if seq.equals_byte_view(field.kind, [110,117,109,98,101,114]) && !seq.equals_byte_view(field.text, [48]) { return field.text; }
+    if seq.equals_byte_view(field.kind, [98,111,111,108,101,97,110]) && seq.equals_byte_view(field.text, [116,114,117,101]) {
+        return [84,114,117,101];
+    }
+    return [];
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    // {"result.id":{"scalar":true},"result.scope":{"if_missing":{}},"result.scope.manifest":{"scalar":true},"result.summary":{"if_missing":{}},"result.summary.passed":{"if_missing":0},"result.summary.failed":{"if_missing":0},"result.summary.skipped":{"if_missing":0},"result.tests":{"object_items":true},"result.tests.*.id":{"scalar":true},"result.tests.*.verdict":{"scalar":true},"result.failure":{"object":true},"result.failure.message":{"scalar":true},"result.failure.message.text":{"text_chunks":1024},"result.provenance":{"object":true},"result.provenance.runner":{"object":true},"result.provenance.runner.source_sha256":{"scalar":true},"result.run_id":{"scalar":true}}
+    let input: Input = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,99,104,101,99,107,45,105,110,112,117,116,47,49], [123,34,114,101,115,117,108,116,46,105,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,115,99,111,112,101,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,123,125,125,44,34,114,101,115,117,108,116,46,115,99,111,112,101,46,109,97,110,105,102,101,115,116,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,115,117,109,109,97,114,121,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,123,125,125,44,34,114,101,115,117,108,116,46,115,117,109,109,97,114,121,46,112,97,115,115,101,100,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,48,125,44,34,114,101,115,117,108,116,46,115,117,109,109,97,114,121,46,102,97,105,108,101,100,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,48,125,44,34,114,101,115,117,108,116,46,115,117,109,109,97,114,121,46,115,107,105,112,112,101,100,34,58,123,34,105,102,95,109,105,115,115,105,110,103,34,58,48,125,44,34,114,101,115,117,108,116,46,116,101,115,116,115,34,58,123,34,111,98,106,101,99,116,95,105,116,101,109,115,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,116,101,115,116,115,46,42,46,105,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,116,101,115,116,115,46,42,46,118,101,114,100,105,99,116,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,102,97,105,108,117,114,101,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,102,97,105,108,117,114,101,46,109,101,115,115,97,103,101,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,102,97,105,108,117,114,101,46,109,101,115,115,97,103,101,46,116,101,120,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,44,34,114,101,115,117,108,116,46,112,114,111,118,101,110,97,110,99,101,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,112,114,111,118,101,110,97,110,99,101,46,114,117,110,110,101,114,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,112,114,111,118,101,110,97,110,99,101,46,114,117,110,110,101,114,46,115,111,117,114,99,101,95,115,104,97,50,53,54,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,114,101,115,117,108,116,46,114,117,110,95,105,100,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,125]);
+    let report: Report = input.result;
+    let manifest: Text = report.scope.manifest;
+    let source: Digest = report.provenance.runner.source_sha256;
+    let message: Message = report.failure.message;
+    if (input.check_id.len == 0 && !string_kind(report.id.kind))
+        || (!optional(manifest.kind) && !seq.equals_byte_view(manifest.kind, [110,117,108,108]))
+        || !optional(source.kind) || !optional(report.run_id.kind) || !optional(message.kind) {
+        return app.failure([105,110,118,97,108,105,100,32,84,101,115,116,82,101,115,117,108,116,32,102,105,101,108,100,115], 3);
+    }
+    let empty: policy.CheckTestV1 = policy.CheckTestV1 { id: [], verdict: [] };
+    iterate i over report.tests carrying rows: [policy.CheckTestV1; 256] = [empty; 256] {
+        let item: Row = report.tests[i];
+        let blank: [byte; up_to 16] = [];
+        next rows = replace(rows, i, policy.CheckTestV1 { id: identity(item.id),
+            verdict: select(string_kind(item.verdict.kind), item.verdict.text, blank) });
+    }
+    let page: [byte; up_to 1024] = [];
+    iterate i over message.text.chunks carrying pages: [[byte; up_to 1024]; 256] = [page; 256] {
+        next pages = replace(pages, i, message.text.chunks[i].bytes);
+    }
+    let request: policy.CheckResultProjectionRequestV1 = policy.CheckResultProjectionRequestV1 {
+        schema_version: policy.request_schema(), id: select(input.check_id.len > 0, input.check_id, report.id.text),
+        provider: report.provider, verdict: report.verdict, scope_manifest: manifest.text,
+        scope_manifest_present: string_kind(manifest.kind), claim: input.claim,
+        classification: report.classification, failure_class: report.failure_class,
+        result_digest: input.result_digest, source_sha256: source.text, summary: report.summary,
+        failure_message_present: string_kind(message.kind), failure_message_count: message.text.chunks.len,
+        failure_message_chunks: pages[0..message.text.chunks.len], run_id: report.run_id.text,
+        test_count: report.tests.len, tests: rows[0..report.tests.len]
+    };
+    if !policy.valid_request(request) { return app.failure([105,110,118,97,108,105,100,32,84,101,115,116,82,101,115,117,108,116,32,102,105,101,108,100,115], 3); }
+    let published: u64 = structured_write(context.argv[1], policy.result_schema(), policy.build_result(request));
+    if published == 0 { return app.failure([99,111,117,108,100,32,110,111,116,32,112,117,98,108,105,115,104,32,67,104,101,99,107,82,101,115,117,108,116], 3); }
+    return app.success([]);
+}

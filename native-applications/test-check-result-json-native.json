@@ -5,7 +5,7 @@
   "module": "mncs.test.check_result_json_native_v1",
   "entry_function": "check_result_json_native_app_v1",
   "profile": "0.19",
-  "interface_identity": "3937c1f162897f8d89858d012e5cac9be6efc0db4671cfdedfa105e0390625c2",
+  "interface_identity": "3a90e078502c15464ad8f6c895c7d655818b5988de8f9cbc2d6a8d6eb587154b",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

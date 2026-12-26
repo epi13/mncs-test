@@ -1,0 +1,313 @@
+{
+  "schema_version": "mncs.test.check-document-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/check-documents/family-digest-preserves-unsorted-selection-rejection.json",
+      "digest": "7e4dbc7b36adcaf253b8b1228686ea606a512b9040f5833ca590bcbdada8220d",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/family-selection-digest-supports-256-items-natively.json",
+      "digest": "1ff640f35712aaf69b3a21ac25cea6e3245c522f4aada7909f325433050f01ea",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/family-selection-list-comparison-supports-256-items-natively.json",
+      "digest": "648680e595059db2bd7b07f5e407a168b22220948578851e1716ceb5dacd835c",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/family-selection-uses-compact-digest-at-128-item-bound.json",
+      "digest": "dabc352f3e26c59bb2819dcfba68933d0b0cd3022eee5141a46fba93ad0f6166",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/family-selection-uses-shared-merge-sort.json",
+      "digest": "08d8644e5012897b2dfd22781ed50c30d63e811fec489ef575d7dddf5862f50d",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/app-reports-invalid-family-check-schema.json",
+      "digest": "60a0370fcdade110a19fd3f2f107f6a652fd2294bf023e1e44f240f6b849d5a2",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/disagreeing-verdict.json",
+      "digest": "6210e68d1433d4d4c3e9b4b99646f5e347f5ae10931a76503a58c5907c120f0b",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/falls-back-above-native-message-span-bound.json",
+      "digest": "c8e88bc0062d61d5f309535babcc94924e40a2a4a189dd198d67353834c587af",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/keeps-first-failure-for-128-rows.json",
+      "digest": "e03a6c53d5da2e8c96e928027ac8e65e981af17a8b4c3c928b3cf68ff0c32a16",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/matches-family-contract.json",
+      "digest": "2aa7c176e9d21502c9a3f75d82d07fc3f60d66b45aaf6b8a42d659994918d24c",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/reassembles-long-utf8-failure-message.json",
+      "digest": "23b4b6152f7c053a6d5da1a46392cc296b3d91be20a43c291791843b7fe212b4",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/rejects-a-tampered-source-digest.json",
+      "digest": "7964763a88b8d30fc69ce178f46c86c8bfdd54629c4c2aee30d1f10adea47795",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/scans-128-test-rows-within-step-budget.json",
+      "digest": "dfb701039f6ba67e7a1d9779380bb0a26afb72bb09a3181816e5fc7818752a25",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/scans-32-test-rows-natively.json",
+      "digest": "70c846114adbc0fe507d103e144735ad08511899dfb378d539285eafa4b22689",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/streams-failure-message-at-native-span-bound.json",
+      "digest": "e99d5cca2aff23f5ebc039e2667a673ada42526cf12bb20b29848e2d2195bc20",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/uses-native-execution-size-bound.json",
+      "digest": "aea16ff10a51478355b9d9c125379f99598290e597306f05a0a0d92b720cd5f2",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/public-document-matches-independent-golden.json",
+      "digest": "75965bcb2fdfa47fe774e0c1756a9b33e61657a0d4828815c628079fcf01c88a",
+      "public_digest": "6da7daa234dd646ce9cbe6b03c1f9da62a4ead811fe711924fe90b8e4dcd6713",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/message-decoder-carries-surrogate-escape-across-block-boundary.json",
+      "digest": "d740ed0be4a19639547e0954b3f1c5a8ac62eafa6b38ec5370c02dd15230bdf2",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/rejects-duplicate-key-at-object-member-bound.json",
+      "digest": "0396ddc2de12535c090df978fe6f2a13be86017a6e8367b974b40dde2504f892",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/rejects-duplicate-unrecognized-json-keys.json",
+      "digest": "309c6e4b522cd24aae7d982f6f0ea28335e32055f241f157b5f0c3fb8e6929c2",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/uses-external-check-id-when-source-id-is-missing.json",
+      "digest": "6d90ad0f08047ac2368ee2cf032478bc1ea89636145142b902fc45aec094c40a",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/public-document-bound-keeps-full-multichunk-projection.json",
+      "digest": "2f3f90191895be156b754ede28fa85416bedd9ce71a4787d668ce4ec0e583796",
+      "public_digest": "0551a15a457bda3647281c56723e038e8f45ddfed8aadd78740319b41cdd8f18",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/public-document-overflow.json",
+      "digest": "98fd65929881c90d0c8e3ea49da8f65af2fe6fb5d4470d7c41b7fe91a208d2ad",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/run-check-result-payload-skips-python-result-tree.json",
+      "digest": "ddf528fbfebf6449fd9789442aae016fb34e185815cf5ed5cd05bd8babf4e10c",
+      "public_digest": "2bd8d47a21297451ec336ac442be760ddcab89d4426410535e086f4a29ed3ddd",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/source-projection-decodes-escaped-values-and-utf8-failure-chunks.json",
+      "digest": "ad061d8d34976ce8ea9704d03afd19eaf963033ef1863a823133840510aa9c85",
+      "public_digest": "",
+      "refused": false,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/conflicting-expectations.json",
+      "digest": "ad061d8d34976ce8ea9704d03afd19eaf963033ef1863a823133840510aa9c85",
+      "public_digest": "",
+      "refused": true,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/uppercase-digest.json",
+      "digest": "ad061d8d34976ce8ea9704d03afd19eaf963033ef1863a823133840510aa9c85",
+      "public_digest": "",
+      "refused": true,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/hidden-identities.json",
+      "digest": "ad061d8d34976ce8ea9704d03afd19eaf963033ef1863a823133840510aa9c85",
+      "public_digest": "",
+      "refused": true,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/hidden-check.json",
+      "digest": "ad061d8d34976ce8ea9704d03afd19eaf963033ef1863a823133840510aa9c85",
+      "public_digest": "",
+      "refused": true,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/non-string-inventory.json",
+      "digest": "ad061d8d34976ce8ea9704d03afd19eaf963033ef1863a823133840510aa9c85",
+      "public_digest": "",
+      "refused": true,
+      "object_input": false
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-first-failure.json",
+      "digest": "74bd535240701cd89ccfa4522fef0801427199283c8c4377ee9591729b36e8ed",
+      "public_digest": "",
+      "refused": false,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-mixed-rows.json",
+      "digest": "74bd535240701cd89ccfa4522fef0801427199283c8c4377ee9591729b36e8ed",
+      "public_digest": "",
+      "refused": false,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-external-id.json",
+      "digest": "d783c3d8197ae093da00666cd74bf0eea200dca92d88b74678566b57032b9ac7",
+      "public_digest": "",
+      "refused": false,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-wide.json",
+      "digest": "d1ae9469be36425d4becd1bc40683a92a16f5900b87d669b289053064b97cce6",
+      "public_digest": "",
+      "refused": false,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-empty.json",
+      "digest": "1a4b6865e6cd4a02c8057d7c6b384bc869e94d53ab25a17461bcf6b006a888f6",
+      "public_digest": "",
+      "refused": false,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-scope.json",
+      "digest": "2f0c87b240af14255f0120ade4ba39910bc44c54d8126855d3e64daaed7954b7",
+      "public_digest": "",
+      "refused": false,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-unicode.json",
+      "digest": "fe2cd63720522debff986c8ba4f415302ae24f4ed48917a0addc54f3a9b1102a",
+      "public_digest": "",
+      "refused": false,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-null-count.json",
+      "digest": "fe2cd63720522debff986c8ba4f415302ae24f4ed48917a0addc54f3a9b1102a",
+      "public_digest": "",
+      "refused": true,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-null-summary.json",
+      "digest": "fe2cd63720522debff986c8ba4f415302ae24f4ed48917a0addc54f3a9b1102a",
+      "public_digest": "",
+      "refused": true,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-null-tests.json",
+      "digest": "fe2cd63720522debff986c8ba4f415302ae24f4ed48917a0addc54f3a9b1102a",
+      "public_digest": "",
+      "refused": true,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-negative-count.json",
+      "digest": "fe2cd63720522debff986c8ba4f415302ae24f4ed48917a0addc54f3a9b1102a",
+      "public_digest": "",
+      "refused": true,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-null-scope.json",
+      "digest": "fe2cd63720522debff986c8ba4f415302ae24f4ed48917a0addc54f3a9b1102a",
+      "public_digest": "",
+      "refused": true,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-null-message.json",
+      "digest": "fe2cd63720522debff986c8ba4f415302ae24f4ed48917a0addc54f3a9b1102a",
+      "public_digest": "",
+      "refused": true,
+      "object_input": true
+    },
+    {
+      "path": "tests/fixtures/check-documents/object-excess-rows.json",
+      "digest": "fe2cd63720522debff986c8ba4f415302ae24f4ed48917a0addc54f3a9b1102a",
+      "public_digest": "",
+      "refused": true,
+      "object_input": true
+    }
+  ]
+}

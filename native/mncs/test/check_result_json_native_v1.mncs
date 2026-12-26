@@ -2379,6 +2379,13 @@ fn check_result_json_native_app_v1(context: ApplicationContext) -> (result: Appl
         return failure([97, 114, 103, 118, 32, 114, 101, 113, 117, 105, 114, 101, 115, 32, 50, 32, 67, 104, 101, 99, 107, 82, 101, 115, 117, 108, 116, 32, 74, 83, 79, 78, 32, 112, 97, 116, 104, 115], 2);
     }
     let request: CheckResultJsonNativeRequestV1 = structured_read(context.argv[0], request_schema());
+    return project_documents(context, request);
+}
+
+fn project_documents(context: ApplicationContext, request: CheckResultJsonNativeRequestV1) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_write authorized_by test_artifact
+{
     let shape: json_order.DocumentShapeV1 = json_order.document_shape(request.document);
     let transport_valid: bool = valid_order_header(
         request.document, request.input_sha256, shape

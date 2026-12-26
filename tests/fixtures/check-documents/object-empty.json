@@ -1,0 +1,1 @@
+{"check_id":"","claim":"","result":{"classification":"unsupported","failure":{"message":""},"failure_class":"unsupported_capability","id":"check","provider":"mncs-test","verdict":"UNKNOWN"},"result_digest":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","schema_version":"mncs.test.check-input/1"}

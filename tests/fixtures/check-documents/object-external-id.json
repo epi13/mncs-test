@@ -1,0 +1,1 @@
+{"check_id":"family:external-id","claim":"","result":{"classification":"pass","failure_class":"none","provider":"mncs-test","schema_version":"mncs.test-result/1","summary":{},"tests":[],"verdict":"PASS"},"result_digest":"8888888888888888888888888888888888888888888888888888888888888888","schema_version":"mncs.test.check-input/1"}
