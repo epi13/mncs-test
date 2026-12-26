@@ -10405,37 +10405,6 @@ def select_exact_test_identities(
             environment=environment,
             timeout_seconds=timeout_seconds,
         )
-    except NativeInputBoundError as error:
-        # Keep the previous behavior for inputs beyond the native record or
-        # step budget, and report that the host owns this exceptional result.
-        by_id = {str(test.get("id")): test for test in tests if test.get("id")}
-        missing = sorted(set(expected) - set(by_id))
-        if missing:
-            raise ManifestError(
-                "family check names tests absent from the current compiler inventory: "
-                + ", ".join(missing)
-            )
-        selected = [by_id[test_id] for test_id in expected]
-        selection_summary.update({
-            "authority": "mncs-test.python_identity_fallback",
-            "requested_native_authority": "mncs.test.exact_identity_selection_v2",
-            "mode": "exact_test_identity",
-            "status": (
-                "host_fallback_input_bound"
-                if error.reason == "input_exceeds_native_8192_byte_bound"
-                else (
-                    "host_fallback_call_limit"
-                    if error.reason == "native_batch_call_limit_exceeded"
-                    else "host_fallback_work_estimate"
-                )
-            ),
-            "fallback_reason": error.reason,
-            "calls": 0,
-            "case_count": len(candidate_pairs),
-            "identity_count": len(expected),
-            "selected_count": len(selected),
-        })
-        return selected
     except NativeTransportError as error:
         raise ManifestError(f"native Test identity selection failed: {error}") from error
 

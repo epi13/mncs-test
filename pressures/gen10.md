@@ -12,6 +12,7 @@ and folds run on the selected compiler.
 
 ```bash
 export MNCS_COMPILER_GENERATION=10
+bin/mncs-test gen9 --dependency native/mncs/test/exact_identity_selection_v2.mncs tests/identity_windows.mncs
 bin/mncs-test gen9 --dependency native/mncs/test/gen9_plan.mncs \
   tests/self_suite.mncs tests/provider_cross_module.mncs \
   tests/runner_policy.mncs tests/gen9_contracts.mncs
@@ -44,17 +45,16 @@ suites add 30 declarations. They exercise native decisions independently
 of the Python integration checks that still cover transport. The 4096-byte
 repeat in capture_contracts requires the updated Gen 10 emitter.
 
-The three selection suites add 20 declarations covering costs, admission
-and page boundaries. The eight entrypoint applications in the project
+The three selection suites add 27 declarations covering costs, admission
+and page boundaries. The nine entrypoint applications in the project
 manifest require Language 802d56a or later and explicit grants.
 They check status, launcher behavior, compatibility, structured commands and
-Gen 10 execution receipts across the integration fixtures and all 17 suites.
+Gen 10 execution receipts across the integration fixtures and all 18 suites.
 Two entries check family selectors against the current inventory and a fixture.
 The coherence suite covers reuse, conflicts, external admissions, selection
 and queue limits in twelve native tests.
 
-Both the release toolchain and Gen 10 passed 112 declarations across 17
-suites with one intentional skip. The new capture application preserved
+Five identity window tests cover last-row selection, prefix and suffix mismatches, full pages and empty inventories. The self-suite includes one intentional skip. The new capture application preserved
 67,202 stdout bytes from self_suite in 17 pages. This exercises a single
 child process. The retained VM session still uses the host transport.
 
@@ -139,3 +139,15 @@ wire aliases and optional locations. Paged application output and typed
 JSON encoding carry reports past the flat 1024-byte limit. The digest
 integration check exercises both formats, omitted failures, malformed
 vocabulary, old schemas and absent or null spans.
+
+## Receipt selection
+
+The verification consumer sends measured scan sizes to the native batch
+planner. Its eight-scan cursor carries the open comparison batch forward.
+The structured-entry regression checks all 520 assignments in a full window
+under the existing 1048576-step ceiling.
+
+The long-identity verifier case previously exhausted that ceiling during
+comparison. Profile 0.19 compares equal-typed byte sequences directly using
+unsigned lexical order. The selection admission suite exercises twelve
+scans containing 800-byte and 930-byte identities with mixed receipt coverage.

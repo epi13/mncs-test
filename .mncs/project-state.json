@@ -16,6 +16,7 @@
     "../mncs-language/target/release/mncs test tests/selection_work.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_work.json --format json",
     "../mncs-language/target/release/mncs test tests/selection_admission.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_admission.json --format json",
     "../mncs-language/target/release/mncs test tests/selection_pages.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_pages.json --format json",
+    "../mncs-language/target/release/mncs test tests/identity_windows.mncs --library native --library ../mncs-stdlib/library --result .mncs/identity_windows.json --format json",
     "../mncs-language/target/release/mncs test tests/batch_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/batch_contracts.json --format json",
     "../mncs-language/target/release/mncs test tests/digest_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/digest_contracts.json --format json",
     "../mncs-language/target/release/mncs test tests/coherence_contracts.mncs --library native --library ../mncs-stdlib/library --library ../MNCS-Commons/src/mncs_commons/mesh/mncs --result .mncs/coherence_contracts.json --format json",

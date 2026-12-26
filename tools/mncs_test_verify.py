@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import secrets
@@ -76,9 +77,7 @@ STORE_RECEIPT_SCHEMA = b"mncs.test-receipt/1"
 EVIDENCE_ENVELOPE_SCHEMA = "mncs.test-evidence/1"
 MAX_HISTORY_SCAN = 64
 MAX_RECALL_BATCH_CANDIDATES = 256
-MAX_SELECTION_BATCH_COMPARISONS = 256
 MAX_SELECTION_BATCH_SCANS = 32
-MAX_SELECTION_REQUEST_BYTES = 1024 * 1024
 MAX_SELECTION_BATCH_IDENTITY_WORK = 128 * 1024
 
 MAX_OBLIGATIONS = 32
@@ -263,7 +262,7 @@ def verifier_key() -> str:
         "native-applications/test-verification-coherence-v2.json",
         "native-applications/test-verification-recall.json",
         "native-applications/test-verification-selection.json",
-        "native-applications/test-selection-pages.json",
+        "native-applications/test-selection-batches.json",
     ]
     digest = hashlib.sha256(VERIFY_VERSION.encode())
     for member in members:
@@ -1562,7 +1561,7 @@ def _selection_request_size(scans: list[dict]) -> int:
     return len(json.dumps(request).encode("utf-8"))
 
 
-def _selection_pages(pending, include_heads, *, mncs, cwd, environment, stats):
+def _selection_pages(pending, include_heads, *, mncs, cwd, environment, stats, cursor):
     """Measure JSON and UTF-8 lengths, then materialize the native page layout."""
     def measured(record):
         return {
@@ -1584,14 +1583,16 @@ def _selection_pages(pending, include_heads, *, mncs, cwd, environment, stats):
         "empty_bytes": _selection_request_size([dict(scan, head=empty)]),
         "record_bytes": [len(json.dumps(record).encode("utf-8")) for record in records],
     } for index, scan, records in pending]
-    schema = "mncs.test-selection-pages-request/1"
+    schema = "mncs.test-selection-batches-request/1"
     if stats is not None:
         stats["subprocesses"] += 1
         stats["selection_work_runs"] = stats.get("selection_work_runs", 0) + 1
     try:
         result = run_native_app(
-            "test-selection-pages.json", {"schema_version": schema, "scans": scans},
-            request_schema=schema, result_schema="mncs.test-selection-pages/1",
+            "test-selection-batches.json",
+            {"schema_version": schema, "scans": scans, "cursor": cursor,
+             "envelope_bytes": _selection_request_size([])},
+            request_schema=schema, result_schema="mncs.test-selection-batches/1",
             mncs=mncs, cwd=cwd, environment=environment,
         )
     except NativeTransportError as error:
@@ -1600,7 +1601,13 @@ def _selection_pages(pending, include_heads, *, mncs, cwd, environment, stats):
             or not isinstance(result.get("scans"), list) or len(result["scans"]) != 8):
         raise VerifyError("native selection work preflight returned malformed scans")
     specs = []
-    for plan, (index, base, records) in zip(result["scans"][:len(scans)], pending, strict=True):
+    group = cursor["number"]
+    for packed, (index, base, records) in zip(result["scans"][:len(scans)], pending, strict=True):
+        if not isinstance(packed, dict):
+            raise VerifyError("malformed native selection batch")
+        plan, groups = packed.get("plan"), packed.get("groups")
+        if not isinstance(groups, list) or len(groups) != MAX_HISTORY_SCAN + 1:
+            raise VerifyError("malformed native batch assignments")
         if not isinstance(plan, dict) or type(plan.get("bounded")) is not bool:
             raise VerifyError("invalid native page admission")
         if not plan["bounded"]:
@@ -1619,13 +1626,22 @@ def _selection_pages(pending, include_heads, *, mncs, cwd, environment, stats):
             indexes = [i for i, page in enumerate(pages[:len(records)]) if page == number]
             if not head and not indexes:
                 raise VerifyError("empty native selection page")
+            assigned = groups[number - 1]
+            if type(assigned) is not int or assigned <= 0 or assigned not in (group, group + 1):
+                raise VerifyError("invalid native selection batch sequence")
+            group = assigned
             specs.append({
                 "world_index": index, "head_included": head, "candidate_indexes": indexes,
-                "estimated_identity_work": work[number - 1],
+                "batch": group,
                 "scan": dict(base, head=base["head"] if head else empty,
                              candidate_count=len(indexes), candidates=[records[i] for i in indexes]),
             })
-    return specs
+    updated = result.get("cursor")
+    if (not isinstance(updated, dict) or updated.keys() != cursor.keys()
+            or any(type(value) is not int or value < 0 for value in updated.values())
+            or updated["number"] != group):
+        raise VerifyError("invalid native selection continuation")
+    return specs, updated
 
 
 def evaluate_selection_admissions(
@@ -1673,46 +1689,16 @@ def evaluate_selection_admissions(
         ]
         pending_scans.append((index, base_scan, candidate_records))
 
+    cursor = dict(number=0, scans=0, comparisons=0, work=0, bytes=0)
     for offset in range(0, len(pending_scans), 8):
-        pending = pending_scans[offset:offset + 8]
-        specs.extend(_selection_pages(pending, include_heads, mncs=mncs, cwd=cwd,
-                                      environment=environment, stats=stats))
-
-    batches: list[list[dict]] = []
-    batch: list[dict] = []
-    comparisons = 0
-    identity_work = 0
-    for spec in specs:
-        scan = spec["scan"]
-        scan_comparisons = int(spec["head_included"]) + scan["candidate_count"]
-        scan_identity_work = spec["estimated_identity_work"]
-        trial = [*batch, spec]
-        too_many = (
-            len(trial) > MAX_SELECTION_BATCH_SCANS
-            or comparisons + scan_comparisons > MAX_SELECTION_BATCH_COMPARISONS
+        pages, cursor = _selection_pages(
+            pending_scans[offset:offset + 8], include_heads, mncs=mncs, cwd=cwd,
+            environment=environment, stats=stats, cursor=cursor,
         )
-        too_much_work = identity_work + scan_identity_work > MAX_SELECTION_BATCH_IDENTITY_WORK
-        too_large = _selection_request_size([item["scan"] for item in trial]) > MAX_SELECTION_REQUEST_BYTES
-        if batch and (too_many or too_much_work or too_large):
-            batches.append(batch)
-            batch = []
-            comparisons = 0
-            identity_work = 0
-            trial = [spec]
-        if (
-            len(trial) > MAX_SELECTION_BATCH_SCANS
-            or scan_comparisons > MAX_SELECTION_BATCH_COMPARISONS
-            or scan_identity_work > MAX_SELECTION_BATCH_IDENTITY_WORK
-            or _selection_request_size([item["scan"] for item in trial]) > MAX_SELECTION_REQUEST_BYTES
-        ):
-            raise VerifyError("native selection scan cannot fit its process bounds")
-        batch.append(spec)
-        comparisons += scan_comparisons
-        identity_work += scan_identity_work
-    if batch:
-        batches.append(batch)
+        specs.extend(pages)
 
-    for batch in batches:
+    for _, rows in itertools.groupby(specs, key=lambda item: item["batch"]):
+        batch = list(rows)
         scans = [item["scan"] for item in batch]
         request = {
             "schema_version": SELECTION_REQUEST_SCHEMA,

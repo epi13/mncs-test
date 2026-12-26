@@ -48,3 +48,72 @@ test inconsistent_measurements() -> (result: TestResult) {
     let p: PagePlan = pages.plan_pages(fixture(1, [candidate()], []));
     return from_assertion(equals_bool(true, !p.bounded && p.page_count == 0, 11606));
 }
+
+fn cursor() -> (result: BatchCursor) {
+    return BatchCursor { number: 0, scans: 0, comparisons: 0, work: 0, bytes: 0 };
+}
+fn request(c: BatchCursor, scans: [PageInput; up_to 8]) -> (result: BatchInput) {
+    return BatchInput { schema_version: [109,110,99,115,46,116,101,115,116,45,115,101,108,101,99,116,105,111,110,45,98,97,116,99,104,101,115,45,114,101,113,117,101,115,116,47,49],
+        cursor: c, envelope_bytes: 90, scans: scans };
+}
+test comparison_limit() -> (result: TestResult) {
+    let item: PageInput = fixture(100, [candidate(); 64], [10; 64]);
+    let output: BatchOutput = pages.plan_batches(request(cursor(), [item; 5]));
+    return from_assertion(equals_bool(true, output.scans[2].groups[0] == 1 && output.scans[3].groups[0] == 2
+        && output.cursor.number == 2 && output.cursor.comparisons == 130, 11607));
+}
+test cross_window_scan_limit() -> (result: TestResult) {
+    let item: PageInput = fixture(10, [], []);
+    let first: BatchOutput = pages.plan_batches(request(cursor(), [item; 8]));
+    let second: BatchOutput = pages.plan_batches(request(first.cursor, [item; 8]));
+    let third: BatchOutput = pages.plan_batches(request(second.cursor, [item; 8]));
+    let fourth: BatchOutput = pages.plan_batches(request(third.cursor, [item; 8]));
+    let next_group: BatchOutput = pages.plan_batches(request(fourth.cursor, [item]));
+    return from_assertion(equals_bool(true, second.scans[0].groups[0] == 1 && fourth.cursor.scans == 32
+        && fourth.cursor.number == 1 && next_group.cursor.number == 2 && next_group.cursor.scans == 1, 11608));
+}
+test batch_count_digit() -> (result: TestResult) {
+    let c: BatchCursor = BatchCursor { number: 1, scans: 9, comparisons: 9, work: 9, bytes: 1048463 };
+    let exact: BatchCursor = pages.append_page(c, 1, 1, 200, 90);
+    let excess: BatchCursor = pages.append_page(c, 1, 1, 201, 90);
+    return from_assertion(equals_bool(true, exact.bytes == 1048576 && exact.number == 1
+        && excess.bytes == 201 && excess.number == 2 && excess.work == 1, 11609));
+}
+test batch_work_edge() -> (result: TestResult) {
+    let first: BatchCursor = pages.append_page(cursor(), 1, 131071, 200, 90);
+    let exact: BatchCursor = pages.append_page(first, 1, 1, 200, 90);
+    let split: BatchCursor = pages.append_page(exact, 1, 1, 200, 90);
+    return from_assertion(equals_bool(true, exact.number == 1 && exact.work == 131072
+        && split.number == 2 && split.work == 1 && split.comparisons == 1, 11610));
+}
+test oversize_before_comparison() -> (result: TestResult) {
+    let pattern: SelectionPatternV1 = SelectionPatternV1 { is_text: true, identity: [120] };
+    let head: WorkRecordV1 = WorkRecordV1 { present: true, valid: true, byte_count: 65536 };
+    let scan: WorkScanV1 = WorkScanV1 { limit: 131072, patterns: [pattern; 64], inventory_lengths: [1024; 64],
+        head: head, candidates: [] };
+    let page: PageInput = PageInput { scan: scan, with_head: true, initial_bytes: 198000, empty_bytes: 132000, record_bytes: [] };
+    let output: BatchOutput = pages.plan_batches(request(cursor(), [page]));
+    return from_assertion(equals_bool(true, !output.scans[0].plan.bounded && output.cursor.number == 0
+        && output.scans[0].groups[0] == 0, 11611));
+}
+test mixed_receipt_coverage() -> (result: TestResult) {
+    let pattern: SelectionPatternV1 = SelectionPatternV1 { is_text: true, identity: [42] };
+    let meta: WorkRecordV1 = WorkRecordV1 { present: true, valid: true, byte_count: 6 };
+    let scan: WorkScanV1 = WorkScanV1 { limit: 131072, patterns: [pattern], inventory_lengths: [3,3],
+        head: meta, candidates: [] };
+    let page: PageInput = PageInput { scan: scan, with_head: true, initial_bytes: 400, empty_bytes: 380, record_bytes: [] };
+    let partial: WorkRecordV1 = WorkRecordV1 { ..meta, byte_count: 3 };
+    let other: PageInput = PageInput { ..page, scan: WorkScanV1 { ..scan, head: partial } };
+    let packed: BatchOutput = pages.plan_batches(request(cursor(), [page, other]));
+    let one: [byte; up_to 1024] = [111,110,101];
+    let two: [byte; up_to 1024] = [116,119,111];
+    let head: RecordedSelectionV1 = RecordedSelectionV1 { present: true, valid: true, count: 2, identities: [one, two] };
+    let full: SelectionScanV1 = SelectionScanV1 { patterns_bounded: true, pattern_count: 1, patterns: [pattern],
+        inventory_complete: true, inventory_count: 2, inventory: [two, one], inventory_sorted: [one, two],
+        head: head, candidate_count: 0, candidates: [] };
+    let short: RecordedSelectionV1 = RecordedSelectionV1 { ..head, count: 1, identities: [one] };
+    let a: SelectionDecisionV1 = selection.evaluate_scan(full);
+    let b: SelectionDecisionV1 = selection.evaluate_scan(SelectionScanV1 { ..full, head: short });
+    return from_assertion(equals_bool(true, packed.cursor.number == 1 && packed.cursor.scans == 2
+        && a.provable && b.provable && a.head_matches && !b.head_matches, 11612));
+}

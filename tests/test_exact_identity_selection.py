@@ -171,7 +171,7 @@ def test_identity_at_8192_byte_native_bound_executes_natively(tmp_path: Path) ->
     assert summary["calls"] == 1
 
 
-def test_adaptive_batches_keep_overbudget_identity_work_native(
+def test_dense_identity_work_needs_one_window(
     tmp_path: Path,
 ) -> None:
     identities = ["x" * 255 + f"{index:02d}" for index in range(16)]
@@ -182,29 +182,26 @@ def test_adaptive_batches_keep_overbudget_identity_work_native(
     assert selected == _reference(tests, identities)
     assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
     assert summary["status"] == "returned"
-    assert summary["calls"] == 2
+    assert summary["calls"] == 1
 
 
-def test_identity_over_8192_bytes_uses_reported_host_fallback(tmp_path: Path) -> None:
+def test_identity_over_8192_bytes_uses_native_continuation(tmp_path: Path) -> None:
     identity = "x" * 8193
     tests = [{"id": identity}]
 
     selected, summary = _select(tmp_path, tests, [identity])
 
     assert selected == tests
-    assert summary["authority"] == "mncs-test.python_identity_fallback"
-    assert summary["requested_native_authority"] == "mncs.test.exact_identity_selection_v2"
-    assert summary["status"] == "host_fallback_input_bound"
-    assert summary["fallback_reason"] == "input_exceeds_native_8192_byte_bound"
+    assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
+    assert summary["calls"] == 2
 
 
-def test_native_call_limit_uses_reported_host_fallback(tmp_path: Path) -> None:
+def test_inventory_over_64_windows_stays_native(tmp_path: Path) -> None:
     tests = [{"id": f"candidate-{index:04d}"} for index in range(1025)]
     requested = [str(tests[0]["id"])]
 
     selected, summary = _select(tmp_path, tests, requested)
 
     assert selected == [tests[0]]
-    assert summary["authority"] == "mncs-test.python_identity_fallback"
-    assert summary["status"] == "host_fallback_call_limit"
-    assert summary["fallback_reason"] == "native_batch_call_limit_exceeded"
+    assert summary["authority"] == "mncs.test.exact_identity_selection_v2"
+    assert summary["calls"] == 65

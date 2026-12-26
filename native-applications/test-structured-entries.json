@@ -6,12 +6,13 @@
   "entry_function": "run",
   "profile": "0.19",
   "libraries": [
-    "../../mncs-stdlib/library"
+    "../../mncs-stdlib/library",
+    "../native"
   ],
   "environment_keys": [],
   "required_capabilities": [
     "compiler",
     "results"
   ],
-  "interface_identity": "42f8f91fbe0f78a7c9733301a80dca855a4a1f4ec9e510ca937e9d6491561e2d"
+  "interface_identity": "295e6eb321098f23bec94f3ee25d36580c134469bac4cd832b2f0dbe8b3127fa"
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": "mncs.test-generation-batch/1",
-  "compiler_sha256": "cd06f22fd54148a6d950b3985ecd7258d76d73d3988b17b37ba4d56a186a98e4",
+  "compiler_sha256": "a6f806948b94287c154aa3ee5b32a9e54f845c6c4e6fe0cc35ad2d21960b65bf",
   "jobs": [
     {
       "args": [
@@ -63,7 +63,7 @@
         "tests/selection_pages.mncs"
       ],
       "plans": 3,
-      "passed": 20,
+      "passed": 27,
       "skipped": 0
     },
     {
@@ -135,6 +135,17 @@
       ],
       "plans": 1,
       "passed": 3,
+      "skipped": 0
+    },
+    {
+      "args": [
+        "gen9",
+        "--dependency",
+        "native/mncs/test/exact_identity_selection_v2.mncs",
+        "tests/identity_windows.mncs"
+      ],
+      "plans": 1,
+      "passed": 5,
       "skipped": 0
     }
   ]

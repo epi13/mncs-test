@@ -5,7 +5,7 @@
   "module": "mncs.test.selection_pages",
   "entry_function": "page_app",
   "profile": "0.19",
-  "interface_identity": "180695639b35f3d5f9fec81b659c29b80d939991423390441c33eeab1c3cfdd6",
+  "interface_identity": "b198791c74c18f2d194113b1bba4d928aa1727e834bef5263ba1ce3f0b6a9cec",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native"

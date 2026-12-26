@@ -1,0 +1,53 @@
+mncs 0.19;
+module tests.identity_windows;
+use mncs.test.suite;
+use mncs.test.assertions;
+use mncs.test.exact_identity_selection_v2 as exact;
+
+fn text(bytes: [byte; up_to 512]) -> (result: IdentityTextV2) {
+    return IdentityTextV2 { byte_count: bytes.len, part_count: 1, parts: [IdentityPartV2 { bytes: bytes }] };
+}
+
+fn candidate(index: u64, name: IdentityTextV2) -> (result: IdentityCandidateV2) {
+    return IdentityCandidateV2 { test_index: index, identity: name };
+}
+
+test duplicate_last_row() -> (result: TestResult) {
+    let name: IdentityTextV2 = text([65]);
+    let row: IdentityRow = exact.compare_row([candidate(99, name), candidate(3, text([65,66])), candidate(1, name)], name, exact.start_row());
+    return from_assertion(equals_bool(true, row.found && row.test_index == 1 && !row.possible[1], 11701));
+}
+
+test preserve_prefix_mismatch() -> (result: TestResult) {
+    let name: IdentityTextV2 = text([65]);
+    let a: IdentityRow = exact.compare_row([candidate(7, name), candidate(8, text([66]))], name, exact.start_row());
+    let b: IdentityRow = exact.compare_row([candidate(7, name), candidate(8, name)], name, a);
+    return from_assertion(equals_bool(true, b.found && b.test_index == 7 && !b.possible[1], 11702));
+}
+
+test mismatched_suffix_clears_match() -> (result: TestResult) {
+    let name: IdentityTextV2 = text([65]);
+    let a: IdentityRow = exact.compare_row([candidate(5, name)], name, exact.start_row());
+    let b: IdentityRow = exact.compare_row([candidate(5, name)], text([66]), a);
+    let earlier: IdentityRow = exact.compare_row([candidate(8, name)], name, exact.start_row());
+    let retained: IdentityRow = exact.latest_row(b, earlier);
+    let replaced: IdentityRow = exact.latest_row(a, earlier);
+    return from_assertion(equals_bool(true, !b.found && !retained.possible[0] && retained.found
+        && retained.test_index == 8 && replaced.test_index == 5, 11703));
+}
+
+test full_utf8_pages() -> (result: TestResult) {
+    let bytes: [byte; up_to 512] = [97; 512];
+    let part: IdentityPartV2 = IdentityPartV2 { bytes: bytes };
+    let name: IdentityTextV2 = IdentityTextV2 { byte_count: 8192, part_count: 16, parts: [part; 16] };
+    let item: IdentityCandidateV2 = candidate(7, name);
+    let row: IdentityRow = exact.compare_row([item; 16], name, exact.start_row());
+    let tail: IdentityTextV2 = text([228,184,173]);
+    let last: IdentityRow = exact.compare_row([candidate(7, tail)], tail, row);
+    return from_assertion(equals_bool(true, row.possible[15] && last.found && last.test_index == 7, 11704));
+}
+
+test absent_inventory() -> (result: TestResult) {
+    let row: IdentityRow = exact.compare_row([], text([65]), exact.start_row());
+    return from_assertion(equals_bool(true, !row.found, 11705));
+}

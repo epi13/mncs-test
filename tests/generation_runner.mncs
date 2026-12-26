@@ -239,6 +239,16 @@ fn batch(context: ApplicationContext) -> (result: ApplicationExit)
     iterate j over spec.jobs carrying passed: bool = true {
         let job: Group = spec.jobs[j];
         let obs: ProcessCapture = process_run(request(context, job.args));
+        if !exited(obs, 0) || obs.stdout.len == 0 {
+            if obs.timed_out { return app.failure([103,101,110,101,114,97,116,105,111,110,32,103,114,111,117,112,32,116,105,109,101,100,32,111,117,116], 1); }
+            if obs.stdout_truncated { return app.failure([103,101,110,101,114,97,116,105,111,110,32,114,101,99,101,105,112,116,32,116,114,117,110,99,97,116,101,100], 1); }
+            if obs.stderr.len == 0 { return app.failure([103,101,110,101,114,97,116,105,111,110,32,103,114,111,117,112,32,102,97,105,108,101,100,32,119,105,116,104,111,117,116,32,97,32,100,105,97,103,110,111,115,116,105,99], 1); }
+            let message: [byte; up_to 4096] = obs.stderr[0];
+            let size: u64 = select(message.len < 1024, message.len, 1024);
+            let empty: [byte; 1024] = [0; 1024];
+            let diagnostic: [byte; 1024] = copy_span(empty, 0, message, 0, size);
+            return app.failure(diagnostic[0..size], 1);
+        }
         let report: Report = structured_decode(obs.stdout, []);
         // Field 6 is passed in the VM's ordered summary.
         let pass_key: [byte; up_to 128] = structured_decode(obs.stdout, [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,54,47,48]);
@@ -249,7 +259,7 @@ fn batch(context: ApplicationContext) -> (result: ApplicationExit)
         // Field 14 is verdict_code in the VM's ordered summary.
         let verdict_key: [byte; up_to 128] = structured_decode(obs.stdout, [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,48]);
         let verdict_value: u64 = structured_decode(obs.stdout, [47,101,120,101,99,117,116,105,111,110,47,114,101,99,111,114,100,47,114,101,116,117,114,110,101,100,47,48,47,82,101,99,111,114,100,47,102,105,101,108,100,115,47,49,52,47,49,47,73,110,116,101,103,101,114,47,118,97,108,117,101]);
-        next passed = passed && exited(obs, 0) && all_bound(report) && compiler_matches(report, spec.compiler_sha256)
+        next passed = passed && all_bound(report) && compiler_matches(report, spec.compiler_sha256)
             && report.plans.len == job.plans && report.cases.len == job.passed + job.skipped
             && seq.equals_byte_view(pass_key, [112,97,115,115,101,100]) && pass_value == job.passed
             && seq.equals_byte_view(skip_key, [115,107,105,112,112,101,100]) && skip_value == job.skipped

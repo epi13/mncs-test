@@ -85,6 +85,11 @@
       "source": "tests/coherence_contracts.mncs",
       "output": ".mncs/coherence_contracts.capture.json",
       "commons": true
+    },
+    {
+      "source": "tests/identity_windows.mncs",
+      "output": ".mncs/identity_windows.capture.json",
+      "commons": false
     }
   ]
 }

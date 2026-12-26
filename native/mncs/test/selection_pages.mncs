@@ -26,6 +26,7 @@ record PageState {
     plan: PagePlan,
     bytes: u64,
     count: u64,
+    sizes: [u64; 65], comparisons: [u64; 65],
     fresh: bool
 }
 
@@ -51,23 +52,36 @@ fn page_step(input: PageInput, cost: WorkResultV1, s: PageState, i: u64) -> (res
         ..p, page_count: number, page: replace(p.page, i, number),
         work: replace(p.work, number -% 1, used)
     };
-    return PageState { plan: plan, bytes: select(split, input.empty_bytes + size, s.bytes + extra),
+    let bytes: u64 = select(split, input.empty_bytes + size, s.bytes + extra);
+    let comparisons: u64 = select(split, 1, s.comparisons[slot] + 1);
+    return PageState { plan: plan, bytes: bytes,
+        sizes: replace(s.sizes, number -% 1, bytes),
+        comparisons: replace(s.comparisons, number -% 1, comparisons),
         count: select(split, 1, s.count + 1), fresh: false };
 }
 
-fn plan_pages(input: PageInput) -> (result: PagePlan) {
+fn plan_layout(input: PageInput) -> (result: PageState) {
+    let invalid: PageState = PageState { plan: empty_plan(), bytes: 0, count: 0, fresh: true,
+        sizes: [0; 65], comparisons: [0; 65] };
     if input.scan.limit > 131072 || input.initial_bytes > 1048576 || input.empty_bytes > 1048576
-        || input.record_bytes.len != input.scan.candidates.len { return empty_plan(); }
+        || input.record_bytes.len != input.scan.candidates.len { return invalid; }
     let cost: WorkResultV1 = selection.work_estimate(input.scan);
     let first: u64 = cost.base_work + select(input.with_head, cost.head_work, 0);
-    if !cost.bounded || first > input.scan.limit { return empty_plan(); }
+    if !cost.bounded || first > input.scan.limit { return invalid; }
     let blank: [u64; 65] = [0; 65];
     let initial: PagePlan = PagePlan { bounded: true, page_count: select(input.with_head, 1, 0),
         candidate_count: cost.candidate_count, page: [0; 64], work: replace(blank, 0, first) };
-    let start: PageState = PageState { plan: initial, bytes: input.initial_bytes, count: 0, fresh: !input.with_head };
+    let start: PageState = PageState { plan: initial, bytes: input.initial_bytes, count: 0,
+        sizes: replace(blank, 0, input.initial_bytes), comparisons: replace(blank, 0, select(input.with_head, 1, 0)),
+        fresh: !input.with_head };
     iterate i over input.record_bytes carrying state: PageState = start {
         next state = page_step(input, cost, state, i);
     }
+    return state;
+}
+
+fn plan_pages(input: PageInput) -> (result: PagePlan) {
+    let state: PageState = plan_layout(input);
     return state.plan;
 }
 
@@ -89,5 +103,81 @@ fn page_app(context: ApplicationContext) -> (result: ApplicationExit)
     }
     let published: u64 = structured_write(context.argv[1], response_schema_id, result);
     if published == 0 { return failure([112,117,98], 4); }
+    return success([]);
+}
+
+// A group is one request to the selection application. Carry only its
+// current totals between preflight windows, so eight-world boundaries do
+// not change the greedy packing order.
+record BatchCursor { number: u64, scans: u64, comparisons: u64, work: u64, bytes: u64 }
+record BatchInput {
+    schema_version: [byte; up_to 64], envelope_bytes: u64,
+    cursor: BatchCursor, scans: [PageInput; up_to 8]
+}
+record PackedScan { plan: PagePlan, groups: [u64; 65] }
+record BatchOutput {
+    schema_version: [byte; up_to 64], scan_count: u64,
+    cursor: BatchCursor, scans: [PackedScan; 8]
+}
+record Packing { cursor: BatchCursor, groups: [u64; 65] }
+
+fn valid_cursor(c: BatchCursor) -> (result: bool) {
+    if c.number == 0 { return c.scans == 0 && c.comparisons == 0 && c.work == 0 && c.bytes == 0; }
+    return c.number <= 2080 && c.scans > 0 && c.scans <= 32 && c.comparisons >= c.scans
+        && c.comparisons <= 256 && c.work <= 131072 && c.bytes > 0 && c.bytes <= 1048576;
+}
+
+fn append_page(c: BatchCursor, comparisons: u64, work: u64, bytes: u64, envelope: u64) -> (result: BatchCursor) {
+    // Each page size includes a one-scan wrapper. A comma and space
+    // separate scans, and the tenth scan adds one decimal count digit.
+    let combined: u64 = c.bytes + bytes - envelope + 2 + select(c.scans == 9, 1, 0);
+    if c.scans == 0 || c.scans == 32 || c.comparisons + comparisons > 256
+        || c.work + work > 131072 || combined > 1048576 {
+        return BatchCursor { number: c.number + 1, scans: 1, comparisons: comparisons, work: work, bytes: bytes };
+    }
+    return BatchCursor { number: c.number, scans: c.scans + 1, comparisons: c.comparisons + comparisons,
+        work: c.work + work, bytes: combined };
+}
+
+fn pack(layout: PageState, cursor: BatchCursor, envelope: u64) -> (result: Packing) {
+    let initial: Packing = Packing { cursor: cursor, groups: [0; 65] };
+    let costs: [u64; up_to 65] = layout.plan.work[0..layout.plan.page_count];
+    iterate i over costs carrying packed: Packing = initial {
+        let c: BatchCursor = append_page(packed.cursor, layout.comparisons[i], costs[i], layout.sizes[i], envelope);
+        next packed = Packing { cursor: c, groups: replace(packed.groups, i, c.number) };
+    }
+    return packed;
+}
+
+fn plan_batches(request: BatchInput) -> (result: BatchOutput) {
+    let blank: PackedScan = PackedScan { plan: empty_plan(), groups: [0; 65] };
+    let seed: BatchOutput = BatchOutput { schema_version: [109,110,99,115,46,116,101,115,116,45,115,101,108,101,99,116,105,111,110,45,98,97,116,99,104,101,115,47,49],
+        scan_count: request.scans.len, cursor: request.cursor, scans: [blank; 8] };
+    iterate i over request.scans carrying output: BatchOutput = seed {
+        let layout: PageState = plan_layout(request.scans[i]);
+        let packed: Packing = pack(layout, output.cursor, request.envelope_bytes);
+        let item: PackedScan = PackedScan { plan: layout.plan, groups: packed.groups };
+        next output = BatchOutput { ..output, cursor: packed.cursor, scans: replace(output.scans, i, item) };
+    }
+    return output;
+}
+
+fn batch_app(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !context_is_bounded(context) || context.argv_count != 2 { return failure([97,114,103,118], 2); }
+    let request: BatchInput = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,45,115,101,108,101,99,116,105,111,110,45,98,97,116,99,104,101,115,45,114,101,113,117,101,115,116,47,49]);
+    if !valid_cursor(request.cursor) || request.envelope_bytes > 1048576 { return failure([105,110,118,97,108,105,100,32,98,97,116,99,104,32,99,117,114,115,111,114], 2); }
+    iterate i over request.scans carrying valid: bool = true {
+        let scan: PageInput = request.scans[i];
+        next valid = valid && scan.initial_bytes > request.envelope_bytes && scan.empty_bytes > request.envelope_bytes;
+    }
+    if !valid { return failure([105,110,118,97,108,105,100,32,115,99,97,110,32,109,101,97,115,117,114,101,109,101,110,116], 2); }
+    let output: BatchOutput = plan_batches(request);
+    if !valid_cursor(output.cursor) { return failure([98,97,116,99,104,32,111,118,101,114,102,108,111,119], 2); }
+    let published: u64 = structured_write(context.argv[1], output.schema_version, output);
+    if published == 0 { return failure([112,117,98,108,105,115,104], 4); }
     return success([]);
 }

@@ -23,8 +23,8 @@ Git common-directory cache for older compilers.
 
 ## Native verification
 
-Run the Project entry commands from the repository root. Seventeen suites
-exercise 113 declarations, including the self-suite's intentional
+Run the Project entry commands from the repository root. Eighteen suites
+exercise 125 declarations, including the self-suite's intentional
 skip. Each suite retains its own native result in `.mncs/`. Nine MNCS applications
 check status, launcher failures, compatibility, structured commands,
 the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
@@ -59,7 +59,7 @@ suites, compiler requirements and remaining host dependencies.
 ## Running the suite batch
 
 From the Test root, grant the release compiler and run the MNCS batch application.
-The file `tests/suites.json` lists the same 17 suites as Project entry.
+The file `tests/suites.json` lists the same 18 suites as Project entry.
 Keep both lists in sync when registering a suite. The four integration
 applications run separately with their own grants.
 

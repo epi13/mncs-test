@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.selection-batches",
+  "source": "../native/mncs/test/selection_pages.mncs",
+  "module": "mncs.test.selection_pages",
+  "entry_function": "batch_app",
+  "profile": "0.19",
+  "interface_identity": "b198791c74c18f2d194113b1bba4d928aa1727e834bef5263ba1ce3f0b6a9cec",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

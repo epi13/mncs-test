@@ -707,11 +707,13 @@ retain the prior host filter as an explicit, reported fallback.
 
 `mncs.test.exact_identity_selection_v2` owns matching family-check compiler
 test identities against the current inventory. The adapter retains sorted
-request order, segments UTF-8 identities into at most sixteen 512-byte parts,
-adaptively batches native comparisons, and projects selected inventory
-indices back to their records. Identities beyond 8192 bytes, work plans beyond
-the step budget, and plans beyond 64 native calls use the previous host
-selection explicitly and report that authority.
+request order and transports up to sixteen UTF-8 parts per page. The
+MNCS window keeps a boolean for each candidate and request pair. Each
+page can eliminate candidates. The last surviving inventory row wins.
+The adapter passes the returned rows to the next page, then projects the
+final indices back to inventory records. A new window starts for each
+16-by-16 block. Longer inputs and inventories spanning more than 64
+calls use the same native comparison.
 
 Verification coherence also uses the shared native-application transport, so
 its descriptor resolves libraries from the selected Environment closure.
@@ -1033,8 +1035,15 @@ The transport measures UTF-8 and serialized JSON byte lengths for up to
 eight scans. `mncs.test.selection_pages::plan_pages` assigns candidates
 to pages within the byte and work bounds. It accounts for separators,
 decimal count width and the first page's head. Page zero marks an
-individual receipt that cannot fit. The transport validates the layout,
-materializes those pages and batches them for the comparison application. Aggregate receipt lengths
+individual receipt that cannot fit. The native `plan_batches` function packs
+pages in order, starting a new comparison request before it would exceed
+32 scans, 256 comparisons, 131072 work units or 1048576 encoded bytes.
+Its cursor preserves the open batch across eight-scan preflight windows.
+The transport measures the JSON envelope and records, validates the returned
+group numbers and submits each group unchanged. The structured command
+`bin/mncs-test-selection-batches REQUEST.json PLAN.json` accepts
+`mncs.test-selection-batches-request/1` and publishes `mncs.test-selection-batches/1`.
+The older page-only entry remains available. Aggregate receipt lengths
 keep the largest preflight within the existing structured-node limit.
 The additional preflight process is explicit in verification statistics as
 `selection_work_runs`; it is not evidence of reduced total execution cost.

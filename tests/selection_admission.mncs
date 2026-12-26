@@ -65,3 +65,29 @@ test duplicate_head_and_candidates() -> (result: TestResult) {
     return from_assertion(equals_bool(true, !d.head_matches && d.candidate_count == 2
         && d.candidate_matches[0] && !d.candidate_matches[1], 11506));
 }
+
+// A real verifier window with long identities exhausted the one-million
+// step envelope when every byte went through an interpreted loop.
+test long_identity_window() -> (result: TestResult) {
+    let prefix: [byte; up_to 1024] = [195; 800];
+    let other: [byte; up_to 1024] = [97; 930];
+    let full: RecordedSelectionV1 = receipt([other, prefix]);
+    let missing: RecordedSelectionV1 = receipt([]);
+    let item: SelectionScanV1 = SelectionScanV1 {
+        patterns_bounded: true, pattern_count: 1, patterns: [star()],
+        inventory_complete: true, inventory_count: 2,
+        inventory: [prefix, other], inventory_sorted: [other, prefix],
+        head: full, candidate_count: 8,
+        candidates: [full, missing, full, missing, full, missing, full, missing]
+    };
+    let request: SelectionRequestV1 = SelectionRequestV1 {
+        schema_version: selection.request_schema(), scan_count: 12, scans: [item; 12]
+    };
+    let result: SelectionResultV1 = selection.build_result(request);
+    iterate i over request.scans carrying valid: bool = true {
+        let row: SelectionDecisionV1 = result.scans[i];
+        next valid = valid && row.provable && row.head_matches && row.candidate_count == 8
+            && row.candidate_matches[6] && !row.candidate_matches[7];
+    }
+    return from_assertion(equals_bool(true, result.scan_count == 12 && valid, 11520));
+}

@@ -4,6 +4,35 @@ use mncs.std.application.v1 as app;
 use mncs.std.process.v1 as proc;
 use mncs.core.sequences.v1 as seq;
 
+use mncs.test.verification_selection_v1 as verification;
+use mncs.test.selection_pages as pages;
+use mncs.test.exact_identity_selection_v2 as exact;
+
+// Exercise the same structured ABI and 1,048,576-step ceiling as the verifier.
+// Construct all eight full scans here instead of storing 512 repeated records.
+fn max_batch() -> (result: BatchInput) {
+    let head: WorkRecordV1 = WorkRecordV1 { present: true, valid: true, byte_count: 65536 };
+    let star: SelectionPatternV1 = SelectionPatternV1 { is_text: true, identity: [42] };
+    let scan: WorkScanV1 = WorkScanV1 { patterns: [star], limit: 131072, inventory_lengths: [1024; 64],
+        head: head, candidates: [head; 64] };
+    let item: PageInput = PageInput { scan: scan, with_head: true,
+        initial_bytes: 198000, empty_bytes: 132000, record_bytes: [66000; 64] };
+    let cursor: BatchCursor = BatchCursor { number: 0, scans: 0, comparisons: 0, work: 0, bytes: 0 };
+    return BatchInput { schema_version: [109,110,99,115,46,116,101,115,116,45,115,101,108,101,99,116,105,111,110,45,98,97,116,99,104,101,115,45,114,101,113,117,101,115,116,47,49],
+        envelope_bytes: 95, scans: [item; 8], cursor: cursor };
+}
+
+fn all_pages(scan: PackedScan, offset: u64) -> (result: bool) {
+    if !scan.plan.bounded || scan.plan.page_count != 65 || scan.plan.candidate_count != 64 { return false; }
+    iterate i over scan.plan.page carrying ordered: bool = true {
+        next ordered = ordered && scan.plan.page[i] == i + 2;
+    }
+    iterate j over scan.groups carrying charged: bool = true {
+        next charged = charged && scan.groups[j] == offset + j + 1 && scan.plan.work[j] == 130048;
+    }
+    return ordered && charged;
+}
+
 record Selection {
     selected_test_identities: [[byte; up_to 1024]; up_to 16],
     reused_obligation_identities: [[byte; up_to 1024]; up_to 16],
@@ -69,8 +98,59 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     capability results
     effect process_run authorized_by compiler
     effect structured_read authorized_by results
+    effect structured_write authorized_by results
 {
     if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    // Round-trip 16 x 16 complete 8192-byte names. The second page
+    // rules out a later duplicate whose first page was identical.
+    let in_path: [byte; up_to 1024] = [46,109,110,99,115,47,105,100,101,110,116,105,116,121,45,119,105,110,100,111,119,46,106,115,111,110];
+    let out_path: [byte; up_to 1024] = [46,109,110,99,115,47,105,100,101,110,116,105,116,121,45,114,111,119,115,46,106,115,111,110];
+    let command: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,105,100,101,110,116,105,116,121,45,119,105,110,100,111,119];
+    let input_schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,105,100,101,110,116,105,116,121,45,119,105,110,100,111,119,47,49];
+    let output_schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,105,100,101,110,116,105,116,121,45,114,111,119,115,47,49];
+    let part: IdentityPartV2 = IdentityPartV2 { bytes: [97; 512] };
+    let full: IdentityTextV2 = IdentityTextV2 { byte_count: 8192, part_count: 16, parts: [part; 16] };
+    let item: IdentityCandidateV2 = IdentityCandidateV2 { test_index: 7, identity: full };
+    let last: IdentityCandidateV2 = IdentityCandidateV2 { test_index: 9, identity: full };
+    let names: [IdentityCandidateV2; 16] = [item; 16];
+    let asked: RequestedIdentityV2 = RequestedIdentityV2 { request_index: 0, identity: full };
+    let initial: [IdentityCandidateV2; 16] = replace(names, 15, last);
+    let first: IdentityWindow = IdentityWindow { schema_version: input_schema, candidates: initial[0..16],
+        requested: [asked; 16], previous: [], completed: [] };
+    let call: ProcessRequest = invoke(context, command, in_path, out_path, []);
+    if structured_write(in_path, input_schema, first) == 0 { return app.failure([105,110], 1); }
+    let before: ProcessCapture = process_run(call);
+    if !returned(before, 0) { return app.failure([112,97,103,101,49], 1); }
+    let matches: WindowResult = structured_read(out_path, output_schema);
+    if matches.rows.len != 16 || !matches.rows[15].found || matches.rows[15].test_index != 9 {
+        return app.failure([114,111,119,49], 1);
+    }
+    let suffix: IdentityTextV2 = IdentityTextV2 { byte_count: 2, part_count: 1, parts: [IdentityPartV2 { bytes: [195,169] }] };
+    let blank: IdentityTextV2 = IdentityTextV2 { byte_count: 0, part_count: 0, parts: [] };
+    let next_item: IdentityCandidateV2 = IdentityCandidateV2 { ..item, identity: suffix };
+    let tail: [IdentityCandidateV2; 16] = [next_item; 16];
+    let query: RequestedIdentityV2 = RequestedIdentityV2 { ..asked, identity: suffix };
+    let continued_names: [IdentityCandidateV2; 16] = replace(tail, 15, IdentityCandidateV2 { ..last, identity: blank });
+    let second: IdentityWindow = IdentityWindow { ..first, previous: matches.rows, requested: [query; 16],
+        candidates: continued_names[0..16] };
+    if structured_write(in_path, input_schema, second) == 0 { return app.failure([105,110,50], 1); }
+    let after: ProcessCapture = process_run(call);
+    if !returned(after, 0) { return app.failure([112,97,103,101,50], 1); }
+    let continued: WindowResult = structured_read(out_path, output_schema);
+    if continued.rows.len != 16 || !continued.rows[15].found || continued.rows[15].test_index != 7
+        || continued.rows[15].possible[15] { return app.failure([114,111,119,50], 1); }
+    let batch_path: [byte; up_to 1024] = [46,109,110,99,115,47,115,101,108,101,99,116,105,111,110,45,119,105,110,100,111,119,46,106,115,111,110];
+    let plan_path: [byte; up_to 1024] = [46,109,110,99,115,47,115,101,108,101,99,116,105,111,110,45,108,97,121,111,117,116,46,106,115,111,110];
+    let window: BatchInput = max_batch();
+    let stored: u64 = structured_write(batch_path, window.schema_version, window);
+    if stored == 0 { return app.failure([112,114,101,102,108,105,103,104,116,32,105,110,112,117,116], 1); }
+    let preflight: ProcessCapture = process_run(invoke(context, [98,105,110,47,109,110,99,115,45,116,101,115,116,45,115,101,108,101,99,116,105,111,110,45,98,97,116,99,104,101,115], batch_path, plan_path, []));
+    if !returned(preflight, 0) { return app.failure([109,97,120,105,109,117,109,32,112,114,101,102,108,105,103,104,116,32,101,120,101,99,117,116,105,111,110], 1); }
+    let layout: BatchOutput = structured_read(plan_path, [109,110,99,115,46,116,101,115,116,45,115,101,108,101,99,116,105,111,110,45,98,97,116,99,104,101,115,47,49]);
+    iterate k over layout.scans carrying correct: bool = true {
+        next correct = correct && all_pages(layout.scans[k], k * 65);
+    }
+    if !correct || layout.scan_count != 8 || layout.cursor.number != 520 { return app.failure([109,97,120,105,109,117,109,32,108,97,121,111,117,116], 1); }
     let entry: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,115,101,108,101,99,116,105,111,110];
     let source: [byte; up_to 1024] = [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,101,108,101,99,116,105,111,110,46,106,115,111,110];
     let dest: [byte; up_to 1024] = [46,109,110,99,115,47,118,101,114,105,102,105,101,100,45,115,101,108,101,99,116,105,111,110,46,106,115,111,110];

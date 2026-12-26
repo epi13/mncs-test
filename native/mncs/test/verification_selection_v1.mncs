@@ -1,4 +1,4 @@
-mncs 0.18;
+mncs 0.19;
 
 // Test receipt selection coverage is a semantic reuse decision. The host
 // supplies bounded obligation patterns, compiler inventory, and recorded
@@ -182,13 +182,7 @@ fn result_schema() -> (result: [byte; up_to 64]) {
 }
 
 fn same_identity(left: [byte; up_to 1024], right: [byte; up_to 1024]) -> (result: bool) {
-    if left.len != right.len {
-        return false;
-    }
-    iterate i over left carrying same: bool = true {
-        next same = same && left[i] == right[i];
-    }
-    return same;
+    return left == right;
 }
 
 fn star_identity() -> (result: [byte; up_to 1024]) {
@@ -233,35 +227,6 @@ fn required_contains(
     return found;
 }
 
-fn identity_order(left: [byte; up_to 1024], right: [byte; up_to 1024]) -> (result: i64) {
-    if left.len <= right.len {
-        iterate i over left carrying order: i64 = 0 {
-            let next_order: i64 = select(
-                order == 0,
-                select(left[i] < right[i], -1, select(left[i] > right[i], 1, 0)),
-                order
-            );
-            next order = next_order;
-        }
-        if order != 0 {
-            return order;
-        }
-        return select(left.len < right.len, -1, select(left.len > right.len, 1, 0));
-    }
-    iterate i over right carrying order: i64 = 0 {
-        let next_order: i64 = select(
-            order == 0,
-            select(left[i] < right[i], -1, select(left[i] > right[i], 1, 0)),
-            order
-        );
-        next order = next_order;
-    }
-    if order != 0 {
-        return order;
-    }
-    return 1;
-}
-
 fn sort_pair(
     values: [[byte; up_to 1024]; 64],
     index: u64,
@@ -273,7 +238,7 @@ fn sort_pair(
     }
     let current: [byte; up_to 1024] = values[index];
     let other: [byte; up_to 1024] = values[candidate];
-    if identity_order(other, current) < 0 {
+    if other < current {
         return replace(replace(values, index, other), candidate, current);
     }
     return values;
@@ -283,8 +248,9 @@ fn sort_required(
     values: [[byte; up_to 1024]; 64],
     count: u64
 ) -> (result: [[byte; up_to 1024]; 64]) {
-    iterate i over values carrying sorted: [[byte; up_to 1024]; 64] = values {
-        iterate j over sorted carrying row: [[byte; up_to 1024]; 64] = sorted {
+    let active: [[byte; up_to 1024]; up_to 64] = values[0..count];
+    iterate i over active carrying sorted: [[byte; up_to 1024]; 64] = values {
+        iterate j over active carrying row: [[byte; up_to 1024]; 64] = sorted {
             next row = sort_pair(row, i, j, count);
         }
         next sorted = row;
@@ -300,7 +266,7 @@ fn recorded_ordered(
     if index == 0 || index >= count {
         return true;
     }
-    return identity_order(values[index -% 1], values[index]) <= 0;
+    return values[index -% 1] <= values[index];
 }
 
 fn recorded_is_ordered(
@@ -311,18 +277,6 @@ fn recorded_is_ordered(
         next ordered = ordered && recorded_ordered(values, count, i);
     }
     return ordered;
-}
-
-fn selection_pair_matches(
-    required: [[byte; up_to 1024]; 64],
-    recorded: [[byte; up_to 1024]; up_to 64],
-    count: u64,
-    index: u64
-) -> (result: bool) {
-    if index >= count {
-        return true;
-    }
-    return same_identity(required[index], recorded[index]);
 }
 
 fn copy_inventory(scan: SelectionScanV1) -> (result: SelectionResolutionV1) {
@@ -430,13 +384,8 @@ fn selection_matches(
         || recorded.count != resolved.required_count {
         return false;
     }
-    iterate i over resolved.required carrying same: bool = true {
-        next same = same && selection_pair_matches(
-            sorted_required,
-            recorded.identities,
-            resolved.required_count,
-            i
-        );
+    iterate i over recorded.identities carrying same: bool = true {
+        next same = same && sorted_required[i] == recorded.identities[i];
     }
     return same;
 }

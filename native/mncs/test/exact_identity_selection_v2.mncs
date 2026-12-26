@@ -1,4 +1,4 @@
-mncs 0.18;
+mncs 0.19;
 
 // Exact compiler Test identity selection for the Test runner. Long identities
 // are represented as bounded UTF-8 parts and compared entirely in MNCS.
@@ -65,13 +65,7 @@ fn result_schema() -> (result: [byte; up_to 64]) {
 }
 
 fn same_bytes(left: [byte; up_to 512], right: [byte; up_to 512]) -> (result: bool) {
-    if left.len != right.len {
-        return false;
-    }
-    iterate i over left carrying same: bool = true {
-        next same = same && left[i] == right[i];
-    }
-    return same;
+    return left == right;
 }
 
 fn identity_byte_total(identity: IdentityTextV2) -> (result: u64) {
@@ -212,5 +206,81 @@ fn exact_identity_selection_app_v2(context: ApplicationContext) -> (result: Appl
     if published == 0 {
         return failure([101, 120, 97, 99, 116, 32, 84, 101, 115, 116, 32, 105, 100, 101, 110, 116, 105, 116, 121, 32, 115, 101, 108, 101, 99, 116, 105, 111, 110, 32, 112, 117, 98, 108, 105, 115, 104, 32, 102, 97, 105, 108, 101, 100], 3);
     }
+    return success([]);
+}
+
+// One row per request. A candidate eliminated on an earlier page can
+// never reappear, even when every remaining byte is identical.
+record IdentityRow {
+    possible: [bool; 16],
+    found: bool,
+    test_index: u64
+}
+record IdentityWindow {
+    schema_version: [byte; up_to 64],
+    candidates: [IdentityCandidateV2; up_to 16],
+    requested: [RequestedIdentityV2; up_to 16],
+    previous: [IdentityRow; up_to 16],
+    completed: [IdentityRow; up_to 16]
+}
+record WindowResult {
+    schema_version: [byte; up_to 64],
+    rows: [IdentityRow; up_to 16]
+}
+fn start_row() -> (result: IdentityRow) {
+    return IdentityRow { possible: [true; 16], found: false, test_index: 0 };
+}
+fn matched_index(keep: bool, candidate: u64, previous: u64) -> (result: u64) {
+    if keep { return candidate; }
+    return previous;
+}
+fn compare_row(candidates: [IdentityCandidateV2; up_to 16], identity: IdentityTextV2, prior: IdentityRow) -> (result: IdentityRow) {
+    iterate i over candidates carrying row: IdentityRow = start_row() {
+        let candidate: IdentityCandidateV2 = candidates[i];
+        let keep: bool = prior.possible[i] && same_identity(candidate.identity, identity);
+        let index: u64 = matched_index(keep, candidate.test_index, row.test_index);
+        next row = IdentityRow { possible: replace(row.possible, i, keep), found: row.found || keep, test_index: index };
+    }
+    return row;
+}
+fn prior_row(previous: [IdentityRow; up_to 16], i: u64) -> (result: IdentityRow) {
+    if previous.len == 0 { return start_row(); }
+    return previous[i];
+}
+// Only a complete match in this block supersedes an earlier block.
+// Preserve the current mask even when the chosen index comes from before.
+fn latest_row(current: IdentityRow, completed: IdentityRow) -> (result: IdentityRow) {
+    if current.found || !completed.found { return current; }
+    return IdentityRow { ..current, found: true, test_index: completed.test_index };
+}
+fn compare_window(window: IdentityWindow) -> (result: [IdentityRow; up_to 16]) {
+    let seed: IdentityRow = start_row();
+    iterate i over window.requested carrying rows: [IdentityRow; 16] = [seed; 16] {
+        let current: IdentityRow = compare_row(window.candidates, window.requested[i].identity, prior_row(window.previous, i));
+        next rows = replace(rows, i, latest_row(current, prior_row(window.completed, i)));
+    }
+    return rows[0..window.requested.len];
+}
+fn identity_window_app(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if !context_is_bounded(context) || context.argv_count != 2 { return failure([97,114,103,118], 2); }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,105,100,101,110,116,105,116,121,45,119,105,110,100,111,119,47,49];
+    let output: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,105,100,101,110,116,105,116,121,45,114,111,119,115,47,49];
+    let window: IdentityWindow = structured_read(context.argv[0], schema);
+    let request: ExactIdentitySelectionRequestV2 = ExactIdentitySelectionRequestV2 {
+        schema_version: request_schema(), candidate_count: window.candidates.len, candidates: window.candidates,
+        requested_count: window.requested.len, requested: window.requested
+    };
+    if window.schema_version != schema || !valid_request(request)
+        || (window.completed.len != 0 && window.completed.len != window.requested.len)
+        || (window.previous.len != 0 && window.previous.len != window.requested.len) {
+        return failure([105,110,118,97,108,105,100], 4);
+    }
+    let response: WindowResult = WindowResult { schema_version: output, rows: compare_window(window) };
+    let written: u64 = structured_write(context.argv[1], output, response);
+    if written == 0 { return failure([119,114,105,116,101], 3); }
     return success([]);
 }

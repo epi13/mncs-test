@@ -626,14 +626,17 @@ def test_native_selection_batches_by_head_and_candidate_comparisons(
     batch_sizes: list[int] = []
 
     def fake_native_app(_descriptor, request, **_kwargs):
-        if _descriptor == "test-selection-pages.json":
+        if _descriptor == "test-selection-batches.json":
             assert all(row["scan"]["inventory_lengths"] == [2] for row in request["scans"])
             plans = [{
                 "bounded": True, "page_count": 1, "candidate_count": 64,
                 "page": [1] * 64, "work": [130] + [0] * 64,
             } for row in request["scans"]]
-            return {"schema_version": "mncs.test-selection-pages/1",
-                    "scan_count": len(plans), "scans": plans + [{}] * (8 - len(plans))}
+            packed = [{"plan": plan, "groups": [group] + [0] * 64}
+                      for plan, group in zip(plans, [1, 1, 1, 2, 2], strict=True)]
+            return {"schema_version": "mncs.test-selection-batches/1",
+                    "cursor": dict(number=2, scans=2, comparisons=130, work=260, bytes=10000),
+                    "scan_count": len(plans), "scans": packed + [{}] * (8 - len(plans))}
         scans = request["scans"]
         batch_sizes.append(sum(
             int(scan["head"]["present"]) + len(scan["candidates"])
