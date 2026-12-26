@@ -158,6 +158,7 @@
     "../mncs-language/target/release/mncs test tests/selection_work.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_work.json --format json",
     "../mncs-language/target/release/mncs test tests/selection_admission.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_admission.json --format json",
     "../mncs-language/target/release/mncs test tests/selection_pages.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_pages.json --format json",
+    "../mncs-language/target/release/mncs test tests/batch_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/batch_contracts.json --format json",
     "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-status.json --step-budget 8000000 --grant-read-page status_file=native-userland-status.json",
     "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-launcher.json --step-budget 8000000 --grant-read-page launcher_source=bin/mncs-test --grant-process launcher_process=bin/mncs-test",
     "../mncs-language/target/release/mncs run-app native-applications/test-entrypoint-compat.json --step-budget 8000000 --grant-read-page compat_source=bin/mncs-test-compat"
@@ -165,6 +166,6 @@
   "purpose": "Native testing, verification, and conformance framework for MNCS and the broader project family: language-owned test declarations executed through the compiler-owned mncs test entrypoint, with native mncs.test.* modules owning assertion, suite, runner-policy, property, and snapshot semantics.",
   "repository": "mncs-test",
   "schema_version": "mncs.project-view/1",
-  "source_identity": "sha256:b61f155d959a84e394aea72fa75324b511abae0cb68211b43f902c99106d7a48",
+  "source_identity": "sha256:2996f90748ad8e10d9f2a555b24afaf5c7f3195365afd181bdcdc93800c86f60",
   "structure": {}
 }

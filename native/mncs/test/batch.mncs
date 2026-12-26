@@ -1,0 +1,103 @@
+mncs 0.19;
+module mncs.test.batch;
+use mncs.core.sequences.v1 as seq;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs.test.process_capture.v1 as capture;
+
+record SuiteJob {
+    source: [byte; up_to 1024],
+    output: [byte; up_to 1024],
+    commons: bool
+}
+
+record SuiteBatch {
+    schema_version: [byte; up_to 64],
+    suites: [SuiteJob; up_to 64]
+}
+
+// Only repository test sources and per-suite captures are admissible.
+// The output is a single file inside .mncs, never an arbitrary project path.
+fn valid(job: SuiteJob) -> (result: bool) {
+    let path: [byte; up_to 1024] = job.output;
+    let source: [byte; up_to 1024] = job.source;
+    if path.len < 20 || source.len < 12 { return false; }
+    let dir: [byte; 6] = [46,109,110,99,115,47];
+    let tests: [byte; 6] = [116,101,115,116,115,47];
+    let suffix: [byte; 13] = [46,99,97,112,116,117,114,101,46,106,115,111,110];
+    iterate i over dir carrying roots: bool = true {
+        next roots = roots && path[i] == dir[i] && source[i] == tests[i];
+    }
+    iterate i over suffix carrying extension: bool = true {
+        next extension = extension && path[path.len -% 13 + i] == suffix[i];
+    }
+    iterate i over path carrying plain: bool = true {
+        let c: byte = path[i];
+        next plain = plain && (i < 6 || i >= path.len -% 13 || (c >= 97 && c <= 122)
+            || (c >= 48 && c <= 57) || c == 95 || c == 45);
+    }
+    iterate i over source carrying local: bool = true {
+        let prev: u64 = select(i == 0, 0, i -% 1);
+        next local = local && source[i] != 0 && !(source[i] == 46 && source[prev] == 46);
+    }
+    return roots && extension && plain && local;
+}
+
+fn distinct(jobs: SuiteBatch, index: u64) -> (result: bool) {
+    iterate i over jobs.suites carrying unique: bool = true {
+        next unique = unique && (i >= index || !seq.equals_byte_view<1024>(jobs.suites[i].output, jobs.suites[index].output));
+    }
+    return unique;
+}
+
+fn request(context: ApplicationContext, job: SuiteJob) -> (result: ProcessRequest) {
+    let test: [byte; up_to 1024] = [116,101,115,116];
+    let library: [byte; up_to 1024] = [45,45,108,105,98,114,97,114,121];
+    let native: [byte; up_to 1024] = [110,97,116,105,118,101];
+    let std: [byte; up_to 1024] = [46,46,47,109,110,99,115,45,115,116,100,108,105,98,47,108,105,98,114,97,114,121];
+    let commons: [byte; up_to 1024] = [46,46,47,77,78,67,83,45,67,111,109,109,111,110,115,47,115,114,99,47,109,110,99,115,95,99,111,109,109,111,110,115,47,109,101,115,104,47,109,110,99,115];
+    let format: [byte; up_to 1024] = [45,45,102,111,114,109,97,116];
+    let json: [byte; up_to 1024] = [106,115,111,110];
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    let base: ProcessRequest = ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: [test, job.source, library, native, library, std, format, json], argv_count: 8,
+        environment: [], environment_count: 0, resources: resources,
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 4194304, stderr_limit: 4194304, deadline_ms: 60000
+    };
+    if job.commons {
+        return ProcessRequest { ..base, argv_count: 10,
+            argv: [test, job.source, library, native, library, std, library, commons, format, json] };
+    }
+    return base;
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler
+    capability artifacts
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by artifacts
+    effect structured_write authorized_by artifacts
+{
+    if !app.context_is_bounded(context) || context.argv_count != 2 { return app.failure([97,114,103,117,109,101,110,116,115], 2); }
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,98,97,116,99,104,47,49];
+    let jobs: SuiteBatch = structured_read(context.argv[1], schema);
+    iterate i over jobs.suites carrying admitted: bool = jobs.suites.len > 0 {
+        next admitted = admitted && valid(jobs.suites[i]) && distinct(jobs, i)
+            && !seq.equals_byte_view<1024>(context.argv[1], jobs.suites[i].output);
+    }
+    if !admitted { return app.failure([105,110,118,97,108,105,100,32,115,117,105,116,101,32,108,105,115,116], 2); }
+    iterate i over jobs.suites carrying code: i64 = 0 {
+        let job: SuiteJob = jobs.suites[i];
+        let obs: ProcessCapture = process_run(request(context, job));
+        let report: TestCapture = capture.describe(obs);
+        let written: u64 = structured_write(job.output, capture.schema(), report);
+        let current: i64 = select(written > 0, capture.exit_for(report), 3);
+        next code = select(current > code, current, code);
+    }
+    if code == 0 { return app.success([115,117,105,116,101,115,32,112,97,115,115,101,100]); }
+    return app.failure([105,110,115,112,101,99,116,32,115,117,105,116,101,32,114,101,112,111,114,116,115], code);
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.batch",
+  "source": "../native/mncs/test/batch.mncs",
+  "module": "mncs.test.batch",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "ada8c9e0dd0b6fbc419b0349179c9fcbecd72a23ddedb025fa2c479f17ba3dc9",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "compiler",
+    "artifacts"
+  ]
+}

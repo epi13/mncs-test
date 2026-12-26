@@ -1,0 +1,80 @@
+{
+  "schema_version": "mncs.test-batch/1",
+  "suites": [
+    {
+      "source": "tests/self_suite.mncs",
+      "output": ".mncs/self_suite.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/provider_cross_module.mncs",
+      "output": ".mncs/provider_cross_module.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/runner_policy.mncs",
+      "output": ".mncs/runner_policy.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/gen9_contracts.mncs",
+      "output": ".mncs/gen9_contracts.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/provider_receipts.mncs",
+      "output": ".mncs/provider_receipts.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/selection_contracts.mncs",
+      "output": ".mncs/selection_contracts.capture.json",
+      "commons": true
+    },
+    {
+      "source": "tests/execution_contracts.mncs",
+      "output": ".mncs/execution_contracts.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/process_contracts.mncs",
+      "output": ".mncs/process_contracts.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/summary_contracts.mncs",
+      "output": ".mncs/summary_contracts.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/compile_contracts.mncs",
+      "output": ".mncs/compile_contracts.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/capture_contracts.mncs",
+      "output": ".mncs/capture_contracts.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/selection_work.mncs",
+      "output": ".mncs/selection_work.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/selection_admission.mncs",
+      "output": ".mncs/selection_admission.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/selection_pages.mncs",
+      "output": ".mncs/selection_pages.capture.json",
+      "commons": false
+    },
+    {
+      "source": "tests/batch_contracts.mncs",
+      "output": ".mncs/batch_contracts.capture.json",
+      "commons": false
+    }
+  ]
+}

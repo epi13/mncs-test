@@ -28,6 +28,12 @@ bin/mncs-test gen9 \
   --dependency native/mncs/test/verification_selection_v1.mncs \
   --dependency native/mncs/test/selection_pages.mncs \
   tests/selection_work.mncs tests/selection_admission.mncs tests/selection_pages.mncs
+bin/mncs-test gen9 \
+  --dependency ../mncs-stdlib/library/core/sequences.mncs \
+  --dependency ../mncs-stdlib/library/std/process.mncs \
+  --dependency native/mncs/test/process_capture.mncs \
+  --dependency native/mncs/test/batch.mncs \
+  tests/batch_contracts.mncs
 ```
 
 The provider and selection commands below also use the selected compiler.
@@ -41,7 +47,7 @@ and page boundaries. The three entrypoint applications in the project
 manifest use Language a12b084 with explicit read-page and process grants.
 They check status, launcher behavior and compatibility independently.
 
-Both the release toolchain and Gen 10 passed 94 declarations across 14
+Both the release toolchain and Gen 10 passed 97 declarations across 15
 suites with one intentional skip. The new capture application preserved
 67,202 stdout bytes from self_suite in 17 pages. This exercises a single
 child process. The retained VM session still uses the host transport.

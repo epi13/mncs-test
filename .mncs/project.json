@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-test",
-  "revision": 15,
+  "revision": 16,
   "manifest_location": "in-repository",
   "authority": {
     "note": "mncs-test owns testing semantics and native provider results; Python and shell remain narrow transport and differential adapters."
@@ -493,6 +493,29 @@
             "../mncs-stdlib/library",
             "--result",
             ".mncs/capture_contracts.json",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-batch-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "test",
+            "tests/batch_contracts.mncs",
+            "--library",
+            "native",
+            "--library",
+            "../mncs-stdlib/library",
+            "--result",
+            ".mncs/batch_contracts.json",
             "--format",
             "json"
           ],

@@ -12,8 +12,8 @@ durable test evidence and may be regenerated.
 
 ## Native verification
 
-Run the Project entry commands from the repository root. Fourteen suites
-exercise 95 declarations, including the self-suite's intentional
+Run the Project entry commands from the repository root. Fifteen suites
+exercise 98 declarations, including the self-suite's intentional
 skip. Each suite retains its own native result in `.mncs/`. Three MNCS applications
 check the status document, launcher failure behavior and compatibility entrypoint.
 The project manifest also retains the Python integration checks for
@@ -29,6 +29,28 @@ bin/mncs-test gen9 --dependency native/mncs/test/gen9_plan.mncs \
 
 See the [Gen 10 validation guide](pressures/gen10.md) for the other
 suites, compiler requirements and remaining host dependencies.
+
+## Running the suite batch
+
+From the Test root, grant the release compiler and run the MNCS batch application.
+The file `tests/suites.json` lists the same 15 suites as Project entry.
+Keep both lists in sync when registering a suite. The three entrypoint
+applications run separately with their own grants.
+
+```bash
+mncs=$(realpath ../mncs-language/target/release/mncs)
+"$mncs" run-app native-applications/test-batch.json \
+  --grant-process compiler="$mncs" --grant-structured artifacts \
+  --step-budget 8000000 -- "$mncs" tests/suites.json
+```
+
+Each suite writes its own capture under `.mncs/` and replaces its previous
+capture. The runner validates all output names before launching a child.
+Read the current invocation's exit code before using captures. A provider
+failure may interrupt the batch and leave older reports in place. The
+runner returns the highest observed code across completed captures.
+Zero means success, 1 means a test failed, 2 indicates an invalid request
+and 3 indicates an incomplete or unsupported result.
 
 ## Capturing a native test run
 
@@ -143,6 +165,10 @@ Native testing, verification, and conformance framework for MNCS and the broader
 
 ```bash
 ../mncs-language/target/release/mncs test tests/selection_pages.mncs --library native --library ../mncs-stdlib/library --result .mncs/selection_pages.json --format json
+```
+
+```bash
+../mncs-language/target/release/mncs test tests/batch_contracts.mncs --library native --library ../mncs-stdlib/library --result .mncs/batch_contracts.json --format json
 ```
 
 ```bash
