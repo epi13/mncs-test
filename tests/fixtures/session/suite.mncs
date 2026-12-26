@@ -1,0 +1,6 @@
+mncs 0.18;
+module tests.session;
+use mncs.test.assertions;
+test arithmetic() -> (result: TestResult) {
+    return from_assertion(equals_i64(42, 19 +% 23, 9102));
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.vm-session",
+  "source": "../tests/vm_session.mncs",
+  "module": "tests.vm_session",
+  "entry_function": "run",
+  "profile": "0.19",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "compiler",
+    "vm",
+    "artifacts"
+  ],
+  "interface_identity": "e8db1de0d0847393060dcefc96f32cc654d70f07823ef492f8e2e0d8f61b098f"
+}

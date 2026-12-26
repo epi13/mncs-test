@@ -1,0 +1,7 @@
+{
+  "schema_version": "mncs.compiler-vm-request/1",
+  "source": "tests/fixtures/session/suite.mncs",
+  "logical_name": "suite.mncs",
+  "libraries": ["../mncs-stdlib/library", "native"],
+  "include_tests": true
+}
