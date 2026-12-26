@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import stat
@@ -20,7 +19,7 @@ WORKSPACE_ROOT = next(
 )
 sys.path.insert(0, str(ROOT / "tools"))
 
-from mncs_test_native import run_native_app, toolchain_cache_dir  # noqa: E402
+from mncs_test_native import run_native_app  # noqa: E402
 from mncs_test_verify import (  # noqa: E402
     VERIFY_VERSION,
     RunStores,
@@ -39,21 +38,6 @@ from mncs_test_verify import (  # noqa: E402
     stdlib_bundle_digest,
     toolchain_identity,
 )
-
-
-def test_cache_scope_is_stable_per_toolchain_and_distinct_across(tmp_path: Path) -> None:
-    debug = tmp_path / "debug" / "mncs"
-    release = tmp_path / "release" / "mncs"
-    debug.parent.mkdir(parents=True)
-    release.parent.mkdir(parents=True)
-    debug.write_bytes(b"d")
-    release.write_bytes(b"r")
-    first = toolchain_cache_dir(str(debug))
-    assert toolchain_cache_dir(str(debug)) == first
-    assert toolchain_cache_dir(str(release)) != first
-    # Placement is exercised for writable, restricted and exported trees
-    # in test_native_cache.py. Here check the stable namespace itself.
-    assert first.name == hashlib.sha256(str(debug.resolve()).encode()).hexdigest()[:16]
 
 
 def test_obligation_libraries_resolve_sibling_repo_from_linked_worktree(
@@ -103,7 +87,7 @@ def test_obligation_libraries_keep_primary_checkout_relative_resolution(
     ]
 
 
-def test_transport_scopes_cache_unless_overridden(tmp_path: Path) -> None:
+def test_transport_preserves_compiler_cache_precedence(tmp_path: Path) -> None:
     descriptor_dir = ROOT / "native-applications"
     assert (descriptor_dir / "test-digest.json").is_file()
     request = {"schema_version": "mncs.test-digest-request/1"}
@@ -115,6 +99,7 @@ def test_transport_scopes_cache_unless_overridden(tmp_path: Path) -> None:
         if command[0] == "git":
             return real_run(command, **kwargs)
         seen["argv"] = command
+        seen["environment"] = kwargs["env"]
         completed = mock.Mock()
         completed.returncode = 2
         completed.stderr = "boom"
@@ -141,9 +126,9 @@ def test_transport_scopes_cache_unless_overridden(tmp_path: Path) -> None:
                 mncs=str(tmp_path / "mncs"), cwd=tmp_path, environment=environment,
             )
     argv = seen["argv"]
-    assert "--cache-dir" in argv
-    scope = argv[argv.index("--cache-dir") + 1]
-    assert scope == str(toolchain_cache_dir(str(tmp_path / "mncs")))
+    assert "--cache-dir" not in argv
+    assert argv[argv.index("--workspace-cache") + 1] == str(ROOT)
+    assert "MNCS_NATIVE_APPLICATION_CACHE_DIR" not in environment
 
     environment["MNCS_NATIVE_APPLICATION_CACHE_DIR"] = "/tmp/custom-cache"
     with mock.patch("subprocess.run", side_effect=fake_run):
@@ -155,6 +140,7 @@ def test_transport_scopes_cache_unless_overridden(tmp_path: Path) -> None:
                 mncs=str(tmp_path / "mncs"), cwd=tmp_path, environment=environment,
             )
     assert "--cache-dir" not in seen["argv"]
+    assert seen["environment"]["MNCS_NATIVE_APPLICATION_CACHE_DIR"] == "/tmp/custom-cache"
 
 
 def test_run_stamps_are_unique_and_carry_pid() -> None:

@@ -1,5 +1,13 @@
 # mncs-test
 
+## Compiler cache
+
+Use the Gen 10 compiler with `run-app --workspace-cache ROOT` support.
+The adapter passes the Test checkout as ROOT even for temporary descriptors.
+The compiler shares a bounded cache across linked worktrees, with separate
+toolchain namespaces. Set `MNCS_NATIVE_APPLICATION_CACHE_DIR` to override
+placement. Exported trees fall back to `.mncs/cache/toolchains`.
+
 ## Structured commands
 
 The provider, selection, inventory page, digest, public JSON, summary, adjudication and both coherence executables are

@@ -50,7 +50,6 @@ from mncs_test_native import (
     run_native_app,
     run_process_transport_adjudication,
     run_runner_policy,
-    toolchain_cache_dir,
 )
 
 RESULT_SCHEMA = "mncs.test-result/1"
@@ -558,10 +557,7 @@ def _artifact_digests(
     descriptor = Path(__file__).resolve().parents[1] / "native-applications/test-artifact-identity.json"
     command = [binary, "run-app", str(descriptor), "--grant-structured", "output",
                "--step-budget", "1000000"]
-    if "MNCS_NATIVE_APPLICATION_CACHE_DIR" not in env:
-        cache = toolchain_cache_dir(binary)
-        command.extend(("--cache-dir", str(cache)))
-        env = {**env, "MNCS_NATIVE_APPLICATION_CACHE_STORAGE_ROOT": str(cache.parent)}
+    command.extend(("--workspace-cache", str(descriptor.parents[1])))
     sources = [str(path.absolute()) for path in paths]
     if payload is not None:
         sources.append("-")
