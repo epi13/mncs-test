@@ -1267,10 +1267,11 @@ native-result fields and policy decisions in one application call. Batches are
 limited to 16 records and each document to 16,384 bytes. Python no longer
 converts projected typed slots into an execution-case request on this path; it
 still normalizes scalar fields for the public result envelope. Non-returned
-executions continue through the lower-cost process-adjudication path, while
-unsupported, malformed, over-bound, and unavailable native results retain the
-compatibility projection and adjudication route. Differential projection and
-policy tests plus the live Test self-suite exercise the integrated consumer.
+executions continue through the lower-cost process-adjudication path.
+When combined adjudication declines a returned value, the adapter can try
+the separate native projection and adjudication entries. If neither
+projection succeeds, the execution case has no native result. The Python
+adapter cannot promote the original record to a successful result.
 
 P-048 moves the single-entry returned-result stdout envelope parse into
 `mncs.test.execution_envelope_adjudication_v1`. Python transports the original
