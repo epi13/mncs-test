@@ -1,0 +1,264 @@
+{
+  "schema_version": "mncs.test.manifest-input-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/manifest-input/declarations.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "dd9ccb58359386ea1cc07708b39bbbf08eb61d273201ea53ca6d7863fdf99647"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/float-one.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "ce93d67a7ac9b71beddc8386ba5642e6e58170b19b7f9677227d4f46db884f7e",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-1024.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "1b5c8f9269c058885e7cb038da3deeca91019d08180c8569577f5be5fdc87d13"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-4096.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "04f779b4c40664b0147a782555f36a974a9a0aebb70a19c906d528b070770f7d"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-4097.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "0129e066dca4d5532835078637f9962d4b488cb32fadc760f81539d9a6eff052",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-boolean.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "ce93d67a7ac9b71beddc8386ba5642e6e58170b19b7f9677227d4f46db884f7e",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-duplicate-identity.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "5ccb3af42b6476d86f2ad19ee886be0060364d8738e0aa5078ca9825e5290769",
+      "error": "host_grant_sets[1].test_case_identity must be unique and non-empty"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-duplicate-locator.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "7b2e05f7e63d7cb4ba9270c313e76d58a4e0650ede0cbaf6ee9c4c1b51ee1c62",
+      "error": "host_grant_sets[0] contains a duplicate capability and locator"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-empty-grants.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "b6b36b2aff326b4ff94e0c7d99c51232159225918e2c89614ca0c8ae9a3dfe16",
+      "error": "host_grant_sets[0].grants must be a non-empty array"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-extra-key.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "a6e5bfb638c9b7bd5c3845b7c4cad9645bb8c2a684eda4efee9caaffdf291708",
+      "error": "host_grant_sets[0].grants[0] is malformed"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-extra-set-key.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "c10c171f5322d6d87bd40310cf50baac03e2dac8f75174f3db9aa66c3b3221dd",
+      "error": "host_grant_sets[0] must contain only test_case_identity and grants"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-fraction.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "ce93d67a7ac9b71beddc8386ba5642e6e58170b19b7f9677227d4f46db884f7e",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-missing-capability.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "e6e26a45bbf2aaaec4e6df5a44fccf009cb5a692024b8f2bc6052c3be8c700df",
+      "error": "host_grant_sets[0].grants[0] needs capability and locator strings"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-negative.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "ce93d67a7ac9b71beddc8386ba5642e6e58170b19b7f9677227d4f46db884f7e",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/grant-too-large.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "c743704358f28a8717d1c84bbff567e9cb45cf0e4da61c99c6bfc69264785e12",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-blank-name.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "b78df1ddc34ae001a962bcac495b8ca3c598ce9a6e8d93f54445a3096e6df96e",
+      "error": "manifest field 'name' must be a non-empty string"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-blank-profile.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "6c96ee9069d65549314703c174cbc460f35d1c7cdbf1701e423067333bd94c48",
+      "error": "profile must be a non-empty string"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-boolean-budget.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "bb991b0b41f7a4653090c8b466f87b437d47677ef78c24731784ea8eca308eea",
+      "error": "step_budget must be a positive integer"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-defaults.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "84adead59c47980570b288d277054bc9ba2091512ec05a70a8687320147a0821"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-empty-library.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "dc935c2edc6d0cd77367f64f62d8c583793f94533878942b06bf6c296ab5167d",
+      "error": "libraries must be an array of non-empty strings"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-empty-source.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "2343e1c5bcfcf386156fc3072dc1340726c697eae593b8a59c0dd86e61b861d5",
+      "error": "manifest field 'source' must be a non-empty string"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-explicit.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "8ff3d3fdc446a657d566221b6d03a070ebd55e5321d38171126843ad988f38d3"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-invalid-suite.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "5c244338c0fd969c80bad46d67406dcb724d635d024f1ad4fde24b19acf243a4",
+      "error": "suite must be a string when present"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-missing-module.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "37125dd519bc00c54570793a2e03eb7420fbabb97de2483c491257ce19fe43fe",
+      "error": "manifest field 'module' must be a non-empty string"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-null-libraries.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "dc935c2edc6d0cd77367f64f62d8c583793f94533878942b06bf6c296ab5167d",
+      "error": "libraries must be an array of non-empty strings"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-precedence.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "caaa6854701425c5b6fe9a910fe956b9574d9a9e937db53cc21807079e361b64",
+      "error": "manifest field 'name' must be a non-empty string"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-schema.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "1a0458c29a47905716133519e20239fc3072cbf1e27801ab21820bc2483a8c74",
+      "error": "schema_version must be mncs.test-manifest/1"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/header-zero-timeout.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "244767c22cd2f2eac535a98942e899f8dc2077f154d1d622b6f9a2f5c27d32ee",
+      "error": "timeout_seconds must be a positive integer"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-bad-diagnostic.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "9643d9282937b5aa6823b458e49597afd682bcc2e39db582eb7a5ca553b9306d",
+      "error": "tests[0].diagnostic_codes must contain diagnostic code prefixes"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-blank-id.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "876f00fed4747cb730f146a5371c5be1358a9f613a22dc487dd0b322ebc83a41",
+      "error": "tests[0].id must be unique and non-empty"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-boolean-step-budget.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "d96bf6b1ac14d0b516b5109ed8d13b26742769a30ae6591c4091424d95dd3228",
+      "error": "tests[0].step_budget must be a non-negative integer"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-duplicate-id.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "9dc4f8b9d4b9ff9ca6ac4689667edc4379d86104e466903e3c88a4aa803915f3",
+      "error": "tests[1].id must be unique and non-empty"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-invalid-arguments.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "8082116f6e639059d1876c2488fa99554759b5086c747475ee9e8557fa4a9806",
+      "error": "tests[0].arguments must be an array"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-invalid-command-kind.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "3d7135ca04354958570df775f19b4d16603ab31fab8968215537192dc1673bc3",
+      "error": "tests[0].kind is unsupported: 'invalid-kind'"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-invalid-tag.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "a9373eb0a4e3bfaa628fdc6312d6b1c6cad846dbb20775c65adbd48e46f3b58f",
+      "error": "tests[0].tags must be an array of strings"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-negative-case-index.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "8f9ab6b91ad693fe5c197015148ac9df89b5ed1766f536b02e7508e1acc093e7",
+      "error": "tests[0].case_index must be a non-negative integer"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-precedence.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "3d7135ca04354958570df775f19b4d16603ab31fab8968215537192dc1673bc3",
+      "error": "tests[0].kind is unsupported: 'unknown'"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-unknown-kind.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "3d7135ca04354958570df775f19b4d16603ab31fab8968215537192dc1673bc3",
+      "error": "tests[0].kind is unsupported: 'unknown'"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/test-unknown-status.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "dec6d18715bfe90b8f8d78cb508eff338692afb2d75afcbcd613fe8138f922d2",
+      "error": "tests[0].expected_status is invalid: 'not-a-status'"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/unicode-blank.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "876f00fed4747cb730f146a5371c5be1358a9f613a22dc487dd0b322ebc83a41",
+      "error": "tests[0].id must be unique and non-empty"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/null-grants.json",
+      "binding": "native-applications/test-manifest-header.json",
+      "digest": "e40a714e68f58603dab3cd5486d0c86abd93b50f5de97c989e900445db12658d",
+      "error": "host_grant_sets must be an array when present"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/null-tests.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "9f03275f347fa6e7dd57f346cf6fa1b506ca6dd1fa7f234e3119cc2bd8b28a02",
+      "error": "tests must be an array when present"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/non-table-row.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "8a8583a4142716664ede392b227805a38369e3cd280a755f72cae7852683ecd6",
+      "error": "tests[0] must be a table"
+    },
+    {
+      "path": "tests/fixtures/manifest-input/no-entry.json",
+      "binding": "native-applications/test-manifest-declarations.json",
+      "digest": "3fcbfcdc10a22a768b65d91e0f0b9d4c28ef3c02731b5c97d228fb765c6575c1",
+      "error": "tests[0].entry must be a non-empty string"
+    }
+  ]
+}

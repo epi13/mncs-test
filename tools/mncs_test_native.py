@@ -292,6 +292,11 @@ def run_native_app(
                     application_result = json.loads(completed.stdout)
                 except json.JSONDecodeError:
                     application_result = None
+                if re.search(r"invalid_request: typed sequence length [0-9]+ exceeds up_to [0-9]+", detail):
+                    raise NativeInputBoundError(
+                        f"native application {descriptor_name} request exceeds the typed input bound: {detail}",
+                        reason="typed_sequence_length",
+                    )
                 if _STRUCTURED_ARTIFACT_NODE_BOUND.search(detail):
                     raise NativeInputBoundError(
                         f"native application {descriptor_name} request exceeds the structured input node bound: {detail}",

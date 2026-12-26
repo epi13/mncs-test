@@ -1,0 +1,1 @@
+{"schema_version": "mncs.test.manifest-input/1", "manifest": {"schema_version": "wrong", "name": "native-manifest-validation", "source": "source.mncs", "module": "fixture.native_manifest_validation"}}

@@ -78,20 +78,12 @@ PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES = 65536
 PUBLIC_RESULT_TEXT_MAX_INPUT_BYTES = 1_048_576
 CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES = 16896
 MANIFEST_SCHEMA = "mncs.test-manifest/1"
-MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA = "mncs.test.manifest-test-validation-request/2"
+MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA = "mncs.test.declarations/1"
 MANIFEST_TEST_VALIDATION_RESULT_SCHEMA = "mncs.test.manifest-test-validation/2"
-MANIFEST_PRETEST_VALIDATION_REQUEST_SCHEMA = "mncs.test.manifest-pretest-validation-request/2"
+MANIFEST_PRETEST_VALIDATION_REQUEST_SCHEMA = "mncs.test.manifest-input/1"
 MANIFEST_PRETEST_VALIDATION_RESULT_SCHEMA = "mncs.test.manifest-pretest-validation/3"
 MANIFEST_TEST_VALIDATION_MAX_TESTS = 16
-MANIFEST_TEST_VALIDATION_MAX_TEXT_BYTES = 512
-MANIFEST_TEST_VALIDATION_MAX_TAGS = 32
-MANIFEST_TEST_VALIDATION_MAX_DIAGNOSTIC_CODES = 256
-MANIFEST_TEST_VALIDATION_MAX_REQUEST_BYTES = 65_536
 MANIFEST_HOST_GRANT_VALIDATION_MAX_SETS = 16
-MANIFEST_HOST_GRANT_VALIDATION_MAX_GRANTS_PER_SET = 32
-MANIFEST_HOST_GRANT_VALIDATION_MAX_FIELDS = 16
-MANIFEST_HOST_GRANT_VALIDATION_MAX_TOTAL_BYTE_VALUES = 1024
-MANIFEST_HOST_GRANT_VALIDATION_MAX_REQUEST_BYTES = 65_536
 DISCOVERY_SCHEMA = "mncs.test-discovery/1"
 INVENTORY_SCHEMA = "mncs.test-inventory/1"
 EXPERIMENT_PROJECTION_SCHEMA = "mncs.test-experiment/1"
@@ -1559,260 +1551,20 @@ def resolve_run_mncs(binary: str | None, execution: str, cwd: Path) -> str:
     return resolve_mncs(binary, cwd)
 
 
-def _manifest_text_value(value: Any) -> dict[str, Any] | None:
-    if not isinstance(value, str):
-        return {"is_string": False, "blank": False, "bytes": ""}
+def _manifest_wire_request(schema: str, **fields: Any) -> bytes | None:
+    """Pass unclassified TOML values through the structured JSON boundary."""
     try:
-        encoded = value.encode("utf-8")
-    except UnicodeEncodeError:
+        return json.dumps(
+            {"schema_version": schema, **fields}, allow_nan=False,
+            ensure_ascii=False, separators=(",", ":"),
+        ).encode()
+    except (TypeError, UnicodeEncodeError, ValueError, RecursionError):
+        # TOML dates and non-finite numbers have no native JSON representation.
         return None
-    if len(encoded) > MANIFEST_TEST_VALIDATION_MAX_TEXT_BYTES:
-        return None
-    return {"is_string": True, "blank": not value.strip(), "bytes": value}
-
-
-def _manifest_integer_value(value: Any, present: bool) -> dict[str, bool]:
-    return {
-        "present": present,
-        "is_integer": isinstance(value, int),
-        "is_boolean": isinstance(value, bool),
-        "negative": isinstance(value, int) and value < 0,
-    }
-
-
-def _manifest_test_validation_request(tests: list[Any]) -> dict[str, Any] | None:
-    if len(tests) > MANIFEST_TEST_VALIDATION_MAX_TESTS:
-        return None
-    rows: list[dict[str, Any]] = []
-    for item in tests:
-        if not isinstance(item, dict):
-            rows.append({
-                "is_table": False,
-                "id": _manifest_text_value(None), "entry": _manifest_text_value(None),
-                "kind_present": False, "kind": _manifest_text_value(None),
-                "tags_present": False, "tags_are_array": False, "tags": [],
-                "arguments_present": False,
-                "arguments_are_array": False,
-                "step_budget": _manifest_integer_value(None, False),
-                "timeout_seconds": _manifest_integer_value(None, False),
-                "seed": _manifest_integer_value(None, False),
-                "case_index": _manifest_integer_value(None, False),
-                "expected_status_present": False,
-                "expected_status": _manifest_text_value(None),
-                "diagnostic_codes_present": False,
-                "diagnostic_codes_are_array": False, "diagnostic_codes": [],
-            })
-            continue
-
-        kind_present = "kind" in item
-        kind = item.get("kind")
-        if kind_present and not isinstance(kind, str):
-            try:
-                hash(kind)
-            except TypeError:
-                return None  # Keep the legacy unhashable-value exception path.
-        tags_value = item.get("tags", [])
-        tags_present = "tags" in item
-        tags_are_array = isinstance(tags_value, list)
-        tags = tags_value if tags_are_array else []
-        if len(tags) > MANIFEST_TEST_VALIDATION_MAX_TAGS:
-            return None
-        tag_values = [_manifest_text_value(tag) for tag in tags]
-        if any(value is None for value in tag_values):
-            return None
-
-        expected_status = item.get("expected_status")
-        if expected_status is not None and not isinstance(expected_status, str):
-            try:
-                hash(expected_status)
-            except TypeError:
-                return None
-        expected_value = _manifest_text_value(expected_status)
-        if expected_value is None:
-            return None
-
-        diagnostics_value = item.get("diagnostic_codes", [])
-        diagnostics_present = "diagnostic_codes" in item
-        diagnostics_are_array = isinstance(diagnostics_value, list)
-        diagnostics = diagnostics_value if diagnostics_are_array else []
-        if len(diagnostics) > MANIFEST_TEST_VALIDATION_MAX_DIAGNOSTIC_CODES:
-            return None
-        diagnostic_values = [_manifest_text_value(code) for code in diagnostics]
-        if any(value is None for value in diagnostic_values):
-            return None
-
-        id_value = _manifest_text_value(item.get("id"))
-        entry_value = _manifest_text_value(item.get("entry"))
-        kind_value = _manifest_text_value(kind)
-        if id_value is None or entry_value is None or kind_value is None:
-            return None
-        rows.append({
-            "is_table": True,
-            "id": id_value, "entry": entry_value,
-            "kind_present": kind_present, "kind": kind_value,
-            "tags_present": tags_present, "tags_are_array": tags_are_array, "tags": tag_values,
-            "arguments_present": "arguments" in item,
-            "arguments_are_array": isinstance(item.get("arguments", []), list),
-            "step_budget": _manifest_integer_value(item.get("step_budget"), "step_budget" in item),
-            "timeout_seconds": _manifest_integer_value(item.get("timeout_seconds"), "timeout_seconds" in item),
-            "seed": _manifest_integer_value(item.get("seed"), "seed" in item),
-            "case_index": _manifest_integer_value(item.get("case_index"), "case_index" in item),
-            "expected_status_present": expected_status is not None,
-            "expected_status": expected_value,
-            "diagnostic_codes_present": diagnostics_present,
-            "diagnostic_codes_are_array": diagnostics_are_array,
-            "diagnostic_codes": diagnostic_values,
-        })
-
-    request = {
-        "schema_version": MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA,
-        "test_count": len(rows),
-        "tests": rows,
-    }
-    try:
-        wire_bytes = len(json.dumps(request, separators=(",", ":")).encode("utf-8"))
-    except (TypeError, ValueError, UnicodeEncodeError):
-        return None
-    return request if wire_bytes <= MANIFEST_TEST_VALIDATION_MAX_REQUEST_BYTES else None
-
-
-def _manifest_header_integer_value(value: Any, present: bool) -> dict[str, Any] | None:
-    is_integer = isinstance(value, int)
-    is_boolean = isinstance(value, bool)
-    if is_integer and not is_boolean and not -(1 << 63) <= value <= (1 << 63) - 1:
-        return None
-    return {
-        "present": present,
-        "is_integer": is_integer,
-        "is_boolean": is_boolean,
-        "value": value if is_integer and not is_boolean else 0,
-    }
-
-
-def _manifest_pretest_validation_request(
-    raw_manifest: dict[str, Any], grant_sets: list[Any],
-) -> dict[str, Any] | None:
-    if len(grant_sets) > MANIFEST_HOST_GRANT_VALIDATION_MAX_SETS:
-        return None
-
-    header_strings = {
-        "schema_version": _manifest_text_value(raw_manifest.get("schema_version")),
-        "name": _manifest_text_value(raw_manifest.get("name")),
-        "source": _manifest_text_value(raw_manifest.get("source")),
-        "module_name": _manifest_text_value(raw_manifest.get("module")),
-        "suite": _manifest_text_value(raw_manifest.get("suite")),
-        "profile": _manifest_text_value(raw_manifest.get("profile")),
-    }
-    if any(value is None for value in header_strings.values()):
-        return None
-    libraries_value = raw_manifest.get("libraries", [])
-    libraries_are_array = isinstance(libraries_value, list)
-    libraries = libraries_value if libraries_are_array else []
-    if len(libraries) > 16:
-        return None
-    library_values = [_manifest_text_value(value) for value in libraries]
-    if any(value is None for value in library_values):
-        return None
-    step_budget = _manifest_header_integer_value(
-        raw_manifest.get("step_budget"), "step_budget" in raw_manifest,
-    )
-    timeout_seconds = _manifest_header_integer_value(
-        raw_manifest.get("timeout_seconds"), "timeout_seconds" in raw_manifest,
-    )
-    if step_budget is None or timeout_seconds is None:
-        return None
-    header = {
-        **header_strings,
-        "suite_present": "suite" in raw_manifest,
-        "suite_is_null": raw_manifest.get("suite") is None,
-        "profile_present": "profile" in raw_manifest,
-        "step_budget": step_budget,
-        "timeout_seconds": timeout_seconds,
-        "libraries_are_array": libraries_are_array,
-        "libraries": library_values,
-    }
-
-    def field_names(value: Any) -> list[dict[str, Any]] | None:
-        if not isinstance(value, dict) or len(value) > MANIFEST_HOST_GRANT_VALIDATION_MAX_FIELDS:
-            return None if isinstance(value, dict) else []
-        fields = [_manifest_text_value(key) for key in value]
-        return None if any(field is None for field in fields) else fields
-
-    rows: list[dict[str, Any]] = []
-    total_byte_values = 0
-    for item in grant_sets:
-        set_keys = field_names(item)
-        if set_keys is None:
-            return None
-        is_table = isinstance(item, dict)
-        identity = _manifest_text_value(item.get("test_case_identity")) if is_table else _manifest_text_value(None)
-        if identity is None:
-            return None
-        grants_value = item.get("grants") if is_table else None
-        grants_are_array = isinstance(grants_value, list)
-        grants = grants_value if grants_are_array else []
-        if len(grants) > MANIFEST_HOST_GRANT_VALIDATION_MAX_GRANTS_PER_SET:
-            return None
-        grant_rows: list[dict[str, Any]] = []
-        for grant in grants:
-            grant_keys = field_names(grant)
-            if grant_keys is None:
-                return None
-            grant_is_table = isinstance(grant, dict)
-            capability = _manifest_text_value(grant.get("capability")) if grant_is_table else _manifest_text_value(None)
-            locator = _manifest_text_value(grant.get("locator", "")) if grant_is_table else _manifest_text_value(None)
-            if capability is None or locator is None:
-                return None
-            bytes_value = grant.get("bytes", []) if grant_is_table else None
-            bytes_are_array = isinstance(bytes_value, list)
-            byte_count = len(bytes_value) if bytes_are_array else 0
-            byte_values: list[dict[str, int]] = []
-            if bytes_are_array and byte_count <= 4096:
-                if total_byte_values + byte_count > MANIFEST_HOST_GRANT_VALIDATION_MAX_TOTAL_BYTE_VALUES:
-                    return None
-                total_byte_values += byte_count
-                for value in bytes_value:
-                    if (
-                        isinstance(value, int) and not isinstance(value, bool)
-                        and -(1 << 63) <= value <= (1 << 63) - 1
-                    ):
-                        byte_values.append({"value": value})
-                    else:
-                        # Preserve invalid element types as an invalid numeric
-                        # sentinel; MNCS owns the actual byte-range decision.
-                        byte_values.append({"value": -1})
-            grant_rows.append({
-                "is_table": grant_is_table,
-                "keys": grant_keys,
-                "capability_name": capability,
-                "locator": locator,
-                "bytes_are_array": bytes_are_array,
-                "byte_count": byte_count,
-                "byte_values": byte_values,
-            })
-        rows.append({
-            "is_table": is_table,
-            "keys": set_keys,
-            "test_case_identity": identity,
-            "grants_are_array": grants_are_array,
-            "grants": grant_rows,
-        })
-
-    request = {
-        "schema_version": MANIFEST_PRETEST_VALIDATION_REQUEST_SCHEMA,
-        "header": header,
-        "set_count": len(rows),
-        "sets": rows,
-    }
-    try:
-        wire_bytes = len(json.dumps(request, separators=(",", ":")).encode("utf-8"))
-    except (TypeError, ValueError, UnicodeEncodeError):
-        return None
-    return request if wire_bytes <= MANIFEST_HOST_GRANT_VALIDATION_MAX_REQUEST_BYTES else None
 
 
 def _native_manifest_pretest_validation(
-    raw_manifest: dict[str, Any], grant_sets: list[Any], *, mncs: str | None, cwd: Path | None,
+    raw_manifest: dict[str, Any], grant_sets: Any, *, mncs: str | None, cwd: Path | None,
     environment: dict[str, str] | None,
 ) -> dict[str, Any] | None:
     if mncs is None or cwd is None or environment is None:
@@ -1820,12 +1572,17 @@ def _native_manifest_pretest_validation(
     binary = resolve_mncs(mncs, cwd)
     if not Path(binary).is_file() or not os.access(binary, os.X_OK):
         return None
-    request = _manifest_pretest_validation_request(raw_manifest, grant_sets)
+    if isinstance(grant_sets, list) and len(grant_sets) > MANIFEST_HOST_GRANT_VALIDATION_MAX_SETS:
+        return None
+    request = _manifest_wire_request(
+        MANIFEST_PRETEST_VALIDATION_REQUEST_SCHEMA,
+        manifest={key: value for key, value in raw_manifest.items() if key != "tests"},
+    )
     if request is None:
         return None
     try:
         result = run_native_app(
-            "test-manifest-pretest-validation.json", request,
+            "test-manifest-header.json", request,
             request_schema=MANIFEST_PRETEST_VALIDATION_REQUEST_SCHEMA,
             result_schema=MANIFEST_PRETEST_VALIDATION_RESULT_SCHEMA,
             mncs=binary, cwd=cwd, environment=environment,
@@ -1970,6 +1727,8 @@ def _manifest_pretest_validation_error(result: dict[str, Any]) -> str:
         return "timeout_seconds must be a positive integer"
     if code == 9:
         return "libraries must be an array of non-empty strings"
+    if code == 10:
+        return "host_grant_sets must be an array when present"
     if code == 11:
         return f"host_grant_sets[{set_index}] must contain only test_case_identity and grants"
     if code == 12:
@@ -2050,25 +1809,22 @@ def _validate_host_grant_sets_host(raw_grant_sets: list[Any]) -> list[dict[str, 
 
 
 def _native_manifest_test_validation(
-    tests: list[Any], *, mncs: str | None, cwd: Path | None,
+    tests: Any, *, mncs: str | None, cwd: Path | None,
     environment: dict[str, str] | None,
 ) -> dict[str, Any] | None:
-    if not tests:
-        return {
-            "valid": True, "issue_code": 0, "test_index": 0, "field_index": 0,
-            "item_index": 0, "normalized_test_count": 0, "normalized_tests": [],
-        }
     if mncs is None or cwd is None or environment is None:
         return None
     binary = resolve_mncs(mncs, cwd)
     if not Path(binary).is_file() or not os.access(binary, os.X_OK):
         return None
-    request = _manifest_test_validation_request(tests)
+    if isinstance(tests, list) and len(tests) > MANIFEST_TEST_VALIDATION_MAX_TESTS:
+        return None
+    request = _manifest_wire_request(MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA, tests=tests)
     if request is None:
         return None
     try:
         result = run_native_app(
-            "test-manifest-test-validation.json", request,
+            "test-manifest-declarations.json", request,
             request_schema=MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA,
             result_schema=MANIFEST_TEST_VALIDATION_RESULT_SCHEMA,
             mncs=binary, cwd=cwd, environment=environment,
@@ -2092,6 +1848,8 @@ def _native_manifest_test_validation(
         raise AdapterError("MNCS manifest declaration validator returned inconsistent validity metadata")
     if result["normalized_test_count"] != (len(tests) if result["valid"] else 0):
         raise AdapterError("MNCS manifest declaration validator returned inconsistent normalization metadata")
+    if result["issue_code"] == 1 and not isinstance(tests, list):
+        raise ManifestError("tests must be an array when present")
     if not result["valid"] and not 0 <= result["test_index"] < len(tests):
         raise AdapterError("MNCS manifest declaration validator returned an out-of-range test index")
     if result["issue_code"] == 8 and result["field_index"] not in range(4):
@@ -2233,12 +1991,10 @@ def validate_manifest(
     if not isinstance(raw, dict):
         raise ManifestError("manifest must be a TOML table")
     raw_grant_sets = raw.get("host_grant_sets", [])
-    native_pretest_validation = None
     native_header_defaults = None
-    if isinstance(raw_grant_sets, list):
-        native_pretest_validation = _native_manifest_pretest_validation(
-            raw, raw_grant_sets, mncs=mncs, cwd=cwd, environment=environment,
-        )
+    native_pretest_validation = _native_manifest_pretest_validation(
+        raw, raw_grant_sets, mncs=mncs, cwd=cwd, environment=environment,
+    )
     if native_pretest_validation is None:
         libraries = _validate_manifest_header_host(raw)
         if not isinstance(raw_grant_sets, list):
@@ -2259,12 +2015,12 @@ def validate_manifest(
         step_budget = native_header_defaults["step_budget"]
         timeout_seconds = native_header_defaults["timeout_seconds"]
     tests = raw.get("tests", [])
-    if not isinstance(tests, list):
-        raise ManifestError("tests must be an array when present")
     native_validation = _native_manifest_test_validation(
         tests, mncs=mncs, cwd=cwd, environment=environment,
     )
     if native_validation is None:
+        if not isinstance(tests, list):
+            raise ManifestError("tests must be an array when present")
         normalized_tests = _validate_manifest_tests_host(tests)
     elif not native_validation["valid"]:
         raise ManifestError(_manifest_test_validation_error(native_validation, tests))

@@ -17,6 +17,18 @@ bin/mncs-test-public-json tests/fixtures/public-json/json-chunks-preserve-utf8-a
 "$MNCS" run-structured bin/mncs-test-digest tests/fixtures/structured/digest.json .mncs/digest.json
 ```
 
+The manifest commands accept raw JSON fields. Use a `manifest` object
+with schema `mncs.test.manifest-input/1` for header and grant validation
+and a `tests` array with schema `mncs.test.declarations/1` for declaration
+validation. Check `valid` and `issue_code` in the output, since an invalid
+manifest can still produce a successful validation report.
+
+```bash
+bin/mncs-test-manifest-header tests/fixtures/manifest-input/grant-4096.json .mncs/header.json
+bin/mncs-test-manifest-declarations tests/fixtures/manifest-input/declarations.json .mncs/declarations.json
+../mncs-language/target/release/mncs run-app native-applications/test-manifest-input-integration.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 8000000 -- ../mncs-language/target/release/mncs
+```
+
 Use distinct relative input and output paths. Choose a shared disposable
 cache with `MNCS_NATIVE_APPLICATION_CACHE_DIR`. The compiler separates builds
 using its embedded build receipt. Structured entries otherwise use the

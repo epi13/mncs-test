@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -77,39 +78,18 @@ class NativeManifestTestValidationTests(unittest.TestCase):
         )
 
     @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
-    def test_native_header_policy_matches_host_oracle(self) -> None:
-        cases = [
-            ({"schema_version": "wrong"}, "schema_version must be mncs.test-manifest/1"),
-            ({"name": " \t "}, "manifest field 'name' must be a non-empty string"),
-            ({"source": ""}, "manifest field 'source' must be a non-empty string"),
-            ({"module": None}, "manifest field 'module' must be a non-empty string"),
-            ({"suite": 7}, "suite must be a string when present"),
-            ({"profile": ""}, "profile must be a non-empty string"),
-            ({"step_budget": True}, "step_budget must be a positive integer"),
-            ({"timeout_seconds": 0}, "timeout_seconds must be a positive integer"),
-            ({"libraries": None}, "libraries must be an array of non-empty strings"),
-            ({"libraries": [""]}, "libraries must be an array of non-empty strings"),
-            ({"host_grant_sets": None}, "host_grant_sets must be an array when present"),
-        ]
-        for updates, message in cases:
-            with self.subTest(updates=updates):
-                document = manifest_document(self.source, [])
-                document.update(updates)
-                with self.assertRaises(mncs_test.ManifestError) as host_error:
-                    mncs_test.validate_manifest(document, self.path)
-                with self.assertRaises(mncs_test.ManifestError) as native_error:
+    def test_manifest_error_transport(self) -> None:
+        # The native suite checks the full response. Also pin each CLI diagnostic.
+        index = json.loads((REPO / "tests/fixtures/manifest-input/index.json").read_text())
+        for case in index["cases"]:
+            if "error" not in case:
+                continue
+            with self.subTest(path=case["path"]):
+                raw = json.loads((REPO / case["path"]).read_text())
+                document = raw.get("manifest") or manifest_document(self.source, raw["tests"])
+                with self.assertRaises(mncs_test.ManifestError) as error:
                     self.native_validate_document(document)
-                self.assertEqual(str(host_error.exception), message)
-                self.assertEqual(str(native_error.exception), str(host_error.exception))
-
-        document = manifest_document(self.source, [], [{"test_case_identity": "case", "grants": []}])
-        document["name"] = " "
-        with self.assertRaises(mncs_test.ManifestError) as host_error:
-            mncs_test.validate_manifest(document, self.path)
-        with self.assertRaises(mncs_test.ManifestError) as native_error:
-            self.native_validate_document(document)
-        self.assertEqual(str(host_error.exception), "manifest field 'name' must be a non-empty string")
-        self.assertEqual(str(native_error.exception), str(host_error.exception))
+                self.assertEqual(str(error.exception), case["error"])
 
     @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
     def test_native_header_projection_supplies_defaults_and_explicit_values(self) -> None:
@@ -142,19 +122,9 @@ class NativeManifestTestValidationTests(unittest.TestCase):
 
     @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
     def test_native_policy_accepts_and_normalizes_supported_rows(self) -> None:
-        declarations = [
-            {
-                "id": "case-a", "entry": "arithmetic", "kind": "unit",
-                "tags": ["native", "fast"], "arguments": [],
-                "step_budget": 0, "timeout_seconds": 15, "seed": 7,
-                "case_index": 0, "expected_status": "returned",
-                "diagnostic_codes": ["MNE", "A legacy suffix remains a prefix"],
-            },
-            {"id": "case-b", "entry": "compile_error", "kind": "compile-fail",
-             "diagnostic_codes": ["MNP"]},
-            {"id": "case-c", "entry": "opaque_arguments",
-             "tags": ["κ"], "arguments": [{"nested": [1, True, None, "λ"]}]},
-        ]
+        declarations = json.loads(
+            (REPO / "tests/fixtures/manifest-input/declarations.json").read_text()
+        )["tests"]
         host = mncs_test.validate_manifest(manifest_document(self.source, declarations), self.path)
         with (
             mock.patch.object(mncs_test, "run_native_app", wraps=mncs_test.run_native_app) as native_app,
@@ -170,45 +140,7 @@ class NativeManifestTestValidationTests(unittest.TestCase):
         self.assertEqual(native["tests"][2]["kind"], "unit")
         self.assertEqual(native["tests"][2]["diagnostic_codes"], [])
         self.assertEqual(native["tests"][2]["arguments"], declarations[2]["arguments"])
-        self.assertTrue(any(call.args[0] == "test-manifest-test-validation.json" for call in native_app.call_args_list))
-
-    @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
-    def test_native_first_errors_match_independent_host_oracle(self) -> None:
-        base = {"id": "case", "entry": "run", "kind": "unit"}
-        cases = [
-            ([base, dict(base)], "tests[1].id must be unique and non-empty"),
-            ([{**base, "id": "   "}], "tests[0].id must be unique and non-empty"),
-            ([{**base, "kind": "unknown"}], "tests[0].kind is unsupported: 'unknown'"),
-            ([{**base, "tags": ["ok", 2]}], "tests[0].tags must be an array of strings"),
-            ([{**base, "arguments": "not-an-array"}], "tests[0].arguments must be an array"),
-            ([{**base, "step_budget": True}], "tests[0].step_budget must be a non-negative integer"),
-            ([{**base, "case_index": -1}], "tests[0].case_index must be a non-negative integer"),
-            ([{**base, "expected_status": "not-a-status"}], "tests[0].expected_status is invalid: 'not-a-status'"),
-            ([{**base, "diagnostic_codes": ["lower"]}], "tests[0].diagnostic_codes must contain diagnostic code prefixes"),
-        ]
-        for declarations, message in cases:
-            with self.subTest(message=message):
-                document = manifest_document(self.source, declarations)
-                with self.assertRaises(mncs_test.ManifestError) as host_error:
-                    mncs_test.validate_manifest(document, self.path)
-                with self.assertRaises(mncs_test.ManifestError) as native_error:
-                    self.native_validate(declarations)
-                self.assertEqual(str(host_error.exception), message)
-                self.assertEqual(str(native_error.exception), str(host_error.exception))
-
-    @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
-    def test_native_precedence_matches_host_when_multiple_fields_are_invalid(self) -> None:
-        declaration = {
-            "id": "case", "entry": "run", "kind": "unknown",
-            "tags": [""], "arguments": "bad", "step_budget": -1,
-        }
-        document = manifest_document(self.source, [declaration])
-        with self.assertRaises(mncs_test.ManifestError) as host_error:
-            mncs_test.validate_manifest(document, self.path)
-        with self.assertRaises(mncs_test.ManifestError) as native_error:
-            self.native_validate([declaration])
-        self.assertEqual(str(host_error.exception), "tests[0].kind is unsupported: 'unknown'")
-        self.assertEqual(str(native_error.exception), str(host_error.exception))
+        self.assertTrue(any(call.args[0] == "test-manifest-declarations.json" for call in native_app.call_args_list))
 
     @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
     def test_over_bound_manifest_uses_compatibility_validator(self) -> None:
@@ -222,11 +154,11 @@ class NativeManifestTestValidationTests(unittest.TestCase):
             native = self.native_validate(declarations)
         self.assertEqual(len(native["tests"]), len(declarations))
         self.assertTrue(any(
-            call.args[0] == "test-manifest-pretest-validation.json"
+            call.args[0] == "test-manifest-header.json"
             for call in native_app.call_args_list
         ))
         self.assertFalse(any(
-            call.args[0] == "test-manifest-test-validation.json"
+            call.args[0] == "test-manifest-declarations.json"
             for call in native_app.call_args_list
         ))
 
@@ -260,20 +192,13 @@ class NativeManifestTestValidationTests(unittest.TestCase):
             exit_code = mncs_test.run_manifest(arguments)
         self.assertEqual(exit_code, mncs_test.EXIT_INVALID_INVOCATION)
         self.assertIn("tests[0].kind is unsupported: 'invalid-kind'", output.getvalue())
-        self.assertTrue(any(call.args[0] == "test-manifest-test-validation.json" for call in native_app.call_args_list))
+        self.assertTrue(any(call.args[0] == "test-manifest-declarations.json" for call in native_app.call_args_list))
 
     @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
     def test_native_host_grant_policy_accepts_and_preserves_valid_grants(self) -> None:
-        grants = [{
-            "test_case_identity": "mncs:0.2:test-case:process::cancel",
-            "grants": [
-                {
-                    "capability": "process_capability", "locator": "/usr/bin/sleep",
-                    "bytes": [0, 1, 127, 255] + [255] * 1020,
-                },
-                {"capability": "defaulted_π"},
-            ],
-        }]
+        grants = json.loads(
+            (REPO / "tests/fixtures/manifest-input/grant-1024.json").read_text()
+        )["manifest"]["host_grant_sets"]
         document = manifest_document(self.source, [], grants)
         host = mncs_test.validate_manifest(document, self.path)
         with mock.patch.object(mncs_test, "run_native_app", wraps=mncs_test.run_native_app) as native_app:
@@ -283,49 +208,7 @@ class NativeManifestTestValidationTests(unittest.TestCase):
             ):
                 native = self.native_validate_document(document)
         self.assertEqual(native["host_grant_sets"], host["host_grant_sets"])
-        self.assertTrue(any(call.args[0] == "test-manifest-pretest-validation.json" for call in native_app.call_args_list))
-
-    @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
-    def test_native_host_grant_first_errors_match_host_oracle(self) -> None:
-        valid_set = {
-            "test_case_identity": "case",
-            "grants": [{"capability": "process_capability", "locator": "/usr/bin/sleep", "bytes": []}],
-        }
-        cases = [
-            ([{"test_case_identity": "case", "grants": [], "extra": True}],
-             "host_grant_sets[0] must contain only test_case_identity and grants"),
-            ([valid_set, {**valid_set}],
-             "host_grant_sets[1].test_case_identity must be unique and non-empty"),
-            ([{"test_case_identity": "case", "grants": []}],
-             "host_grant_sets[0].grants must be a non-empty array"),
-            ([{"test_case_identity": "case", "grants": [{"capability": "x", "extra": 1}]}],
-             "host_grant_sets[0].grants[0] is malformed"),
-            ([{"test_case_identity": "case", "grants": [{"locator": "x"}]}],
-             "host_grant_sets[0].grants[0] needs capability and locator strings"),
-            ([{"test_case_identity": "case", "grants": [{"capability": "x", "bytes": [True]}]}],
-             "host_grant_sets[0].grants[0].bytes must be a bounded byte array"),
-            ([{"test_case_identity": "case", "grants": [{"capability": "x", "bytes": [-1]}]}],
-             "host_grant_sets[0].grants[0].bytes must be a bounded byte array"),
-            ([{"test_case_identity": "case", "grants": [{"capability": "x", "bytes": [256]}]}],
-             "host_grant_sets[0].grants[0].bytes must be a bounded byte array"),
-            ([{"test_case_identity": "case", "grants": [{"capability": "x", "bytes": [1.5]}]}],
-             "host_grant_sets[0].grants[0].bytes must be a bounded byte array"),
-            ([{"test_case_identity": "case", "grants": [{"capability": "x", "bytes": [0] * 4097}]}],
-             "host_grant_sets[0].grants[0].bytes must be a bounded byte array"),
-            ([{"test_case_identity": "case", "grants": [
-                {"capability": "x", "locator": "y"},
-                {"capability": "x", "locator": "y"},
-            ]}], "host_grant_sets[0] contains a duplicate capability and locator"),
-        ]
-        for grants, message in cases:
-            with self.subTest(message=message):
-                document = manifest_document(self.source, [], grants)
-                with self.assertRaises(mncs_test.ManifestError) as host_error:
-                    mncs_test.validate_manifest(document, self.path)
-                with self.assertRaises(mncs_test.ManifestError) as native_error:
-                    self.native_validate_document(document)
-                self.assertEqual(str(host_error.exception), message)
-                self.assertEqual(str(native_error.exception), str(host_error.exception))
+        self.assertTrue(any(call.args[0] == "test-manifest-header.json" for call in native_app.call_args_list))
 
     @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
     def test_over_bound_host_grants_use_compatibility_validator(self) -> None:
@@ -334,29 +217,27 @@ class NativeManifestTestValidationTests(unittest.TestCase):
             for index in range(mncs_test.MANIFEST_HOST_GRANT_VALIDATION_MAX_SETS + 1)
         ]
         document = manifest_document(self.source, [], grants)
-        with mock.patch.object(mncs_test, "run_native_app") as native_app:
+        with mock.patch.object(mncs_test, "run_native_app", wraps=mncs_test.run_native_app) as native_app:
             native = self.native_validate_document(document)
         self.assertEqual(len(native["host_grant_sets"]), len(grants))
         self.assertFalse(any(
-            call.args[0] == "test-manifest-pretest-validation.json"
+            call.args[0] == "test-manifest-header.json"
             for call in native_app.call_args_list
         ))
 
-        byte_values = [{
+    @unittest.skipUnless(LIVE, "a built sibling mncs compiler is required")
+    def test_full_grant_range_uses_native_header(self) -> None:
+        grants = [{
             "test_case_identity": "case",
-            "grants": [
-                {"capability": "x", "bytes": [0] * 1024},
-                {"capability": "y", "bytes": [1]},
-            ],
+            "grants": [{"capability": "x", "bytes": [255] * 4096},
+                       {"capability": "y", "bytes": [1]}],
         }]
-        document = manifest_document(self.source, [], byte_values)
-        with mock.patch.object(mncs_test, "run_native_app") as native_app:
-            native = self.native_validate_document(document)
-        self.assertEqual(native["host_grant_sets"], mncs_test._validate_host_grant_sets_host(byte_values))
-        self.assertFalse(any(
-            call.args[0] == "test-manifest-pretest-validation.json"
-            for call in native_app.call_args_list
-        ))
+        with mock.patch.object(
+            mncs_test, "_validate_host_grant_sets_host",
+            side_effect=AssertionError("valid byte arrays must stay native"),
+        ):
+            native = self.native_validate_document(manifest_document(self.source, [], grants))
+        self.assertEqual(native["host_grant_sets"][0]["grants"][0]["bytes"], [255] * 4096)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.manifest-header",
+  "source": "../native/mncs/test/manifest_input.mncs",
+  "module": "mncs.test.manifest_input",
+  "entry_function": "pretest",
+  "profile": "0.19",
+  "interface_identity": "07002f6ba590a307149de4eb412b56ec042e6ec3d6d51be21685cdd3d290063c",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

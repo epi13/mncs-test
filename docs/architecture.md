@@ -86,42 +86,27 @@ not silently included in the root module's inventory. A package tool can
 enumerate its explicit module targets without asking Python to recursively
 scan source text.
 
-For bounded explicit-manifest test declarations, the host decodes TOML and
-projects typed fields into `mncs.test.manifest_test_validation_v1`. MNCS owns
-test-id uniqueness, entry/kind policy, tags and argument shape, numeric
-constraints, expected statuses, and diagnostic-prefix checks, preserving the
-validator's first-error order. The native result returns canonical kind, tag,
-and diagnostic-code values plus whether the opaque `arguments` field needs its
-empty-list default. Python decodes those values into the Test envelope while
-preserving explicit argument trees. The host still owns TOML parsing, source
-and library path resolution, and the compatibility validator for declarations
-outside the native request bounds (16 tests, 32 tags per test, 256 diagnostic
-codes per test, 512 UTF-8 bytes per projected string, and a 65,536-byte
-request). The `validate-manifest`, `discover`, and `run` commands use the
-native validator when the selected Stage-0 executable is available.
+The manifest adapter decodes TOML, resolves filesystem paths and passes
+unclassified JSON to two MNCS commands. The header command checks the
+schema, required strings, library paths, budgets and host grant sets.
+The declarations command checks test IDs, kinds, entries, tags, arguments,
+numeric constraints, expected statuses and diagnostic prefixes. Both
+commands preserve the first error's field and row positions. The adapter
+uses the returned defaults and preserves opaque argument trees.
 
-The pre-test policy application validates bounded manifest headers and
-`host_grant_sets` before explicit test declarations, preserving the original
-first-error order. Python decodes TOML and projects typed values; MNCS owns the
-schema version, required name/source/module fields, suite and profile shape,
-positive step and timeout budgets, library-array policy, grant-set shape and
-identity uniqueness, capability/locator requirements, duplicate pairs, and
-byte-array presence, length, and signed byte-range policy. Its result includes
-the effective profile, step budget, timeout, and validated library strings,
-including native defaults of `0.17`, `100000`, and `60`. Python only decodes
-those fields and resolves source/library paths. MNCS also returns normalized
-set/grant rows from the validated typed request, applying empty locator/byte-list
-defaults; Python only decodes those rows into the established Test envelope.
-The host projects a bounded signed integer sequence for MNCS; booleans,
-non-integers, and values outside signed 64-bit representation become an
-invalid sentinel for the native range check. Native validation is used for at
-most 16 libraries, 16 grant sets, 32 grants per set, 16 table keys, 1,024
-projected byte values total, and a 65,536-byte request, with the shared
-512-byte projected-text bound. Inputs above the projection budget use the
-compatibility validator, preserving the manifest's 4,096-value per-grant cap,
-raw values, and existing error messages. Arrays longer than 4,096 can be rejected from
-their count without copying values. The native request stays within Profile
-0.18's 1,024-element sequence capacity.
+Gen 10 structured inspection preserves the distinction between missing,
+null, Boolean, integer and floating-point fields. It retains the original
+keys of each grant and the position of malformed rows. MNCS validates
+the numeric range of each byte. Arrays exceeding 4,096 values report
+their original count and no partial byte sequence.
+
+The native commands accept 16 tests, 32 tags per test, 256 diagnostic
+codes per test, 16 libraries, 16 grant sets, 32 grants per set and 16 keys
+per grant or set. Projected text fields are bounded to 512 UTF-8 bytes.
+The compiler's structured artifact limits also apply. Values beyond the
+typed bounds and TOML values without a JSON representation still use the
+compatibility validator. The older packed request descriptors remain
+available for direct callers.
 
 ## Execution sequence
 

@@ -1,0 +1,1 @@
+{"schema_version": "mncs.test.declarations/1", "tests": [{"id": "case", "entry": "run", "kind": "unit", "tags": ["ok", 2]}]}

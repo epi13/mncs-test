@@ -1,7 +1,7 @@
-mncs 0.18;
+mncs 0.19;
 
 // Bounded semantic validation of mncs-test manifest headers, host grants, and
-// explicit test declarations. Python owns TOML decoding and filesystem/path
+// explicit test declarations. The adapter owns TOML decoding and filesystem/path
 // checks; this module owns policy for typed values admitted by its contracts.
 module mncs.test.manifest_test_validation_v1;
 
@@ -116,7 +116,7 @@ record HostGrantV1 {
     locator: TextValueV1,
     bytes_are_array: bool,
     byte_count: u64,
-    byte_values: [ManifestByteValueV1; up_to 1024]
+    byte_values: [ManifestByteValueV1; up_to 4096]
 }
 
 record HostGrantSetV1 {
@@ -353,7 +353,7 @@ fn valid_host_grant_keys(keys: [TextValueV1; up_to 16]) -> (result: bool) {
     return true;
 }
 
-fn valid_host_grant_bytes(values: [ManifestByteValueV1; up_to 1024]) -> (result: bool) {
+fn valid_host_grant_bytes(values: [ManifestByteValueV1; up_to 4096]) -> (result: bool) {
     iterate i over values carrying valid: bool = true {
         let byte_item: ManifestByteValueV1 = values[i];
         let byte_value: i64 = byte_item.value;

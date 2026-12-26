@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.manifest-input-integration",
+  "source": "../tests/manifest_input_integration.mncs",
+  "module": "tests.manifest_input_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "4fab0bad2bdf9e79c8817e5cf4cb1e35404ac6a83dc189dd46bca426f7ed06a3",
+  "libraries": ["../../mncs-stdlib/library"],
+  "environment_keys": [],
+  "required_capabilities": ["compiler", "results"]
+}
