@@ -252,7 +252,7 @@ def test_truncated_inventory_reports_partial_without_receipt(tmp_path: Path) -> 
     world = _world(truncated=True)
     entry: dict = {"identity": "ob", "notes": []}
     stats = {"subprocesses": 0, "digest_runs": 0}
-    with mock.patch.object(verify_module, "evaluate_digest", return_value=digest):
+    with mock.patch.object(verify_module, "run_native_app", return_value=digest):
         result = finish_execution(
             world, entry, _execution(), tmp_path / "artifacts",
             tmp_path / "receipts", tmp_path / "store", "mncs",
@@ -282,7 +282,7 @@ def test_executed_entry_carries_previous_evidence_link(tmp_path: Path) -> None:
     world = _world(truncated=False, receipt=receipt)
     entry: dict = {"identity": "ob", "notes": []}
     stats = {"subprocesses": 0, "digest_runs": 0}
-    with mock.patch.object(verify_module, "evaluate_digest", return_value=digest):
+    with mock.patch.object(verify_module, "run_native_app", return_value=digest):
         result = finish_execution(
             world, entry, _execution(), tmp_path / "artifacts",
             tmp_path / "receipts", tmp_path / "store", "mncs",

@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-test",
-  "revision": 21,
+  "revision": 22,
   "manifest_location": "in-repository",
   "authority": {
     "note": "mncs-test owns testing semantics and native provider results; Python and shell remain narrow transport and differential adapters."
@@ -807,6 +807,29 @@
             "manifest=tests/fixtures/family-generation/sample.toml",
             "--grant-structured",
             "artifacts",
+            "--step-budget",
+            "8000000",
+            "--",
+            "../mncs-language/target/release/mncs"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-digest-integration",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "../mncs-language/target/release/mncs",
+            "run-app",
+            "native-applications/test-digest-integration.json",
+            "--grant-process",
+            "compiler=../mncs-language/target/release/mncs",
+            "--grant-structured",
+            "results",
             "--step-budget",
             "8000000",
             "--",

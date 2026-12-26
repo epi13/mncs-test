@@ -25,9 +25,9 @@ Git common-directory cache for older compilers.
 
 Run the Project entry commands from the repository root. Seventeen suites
 exercise 113 declarations, including the self-suite's intentional
-skip. Each suite retains its own native result in `.mncs/`. Eight MNCS applications
+skip. Each suite retains its own native result in `.mncs/`. Nine MNCS applications
 check status, launcher failures, compatibility, structured commands,
-the Gen 10 runner and suite batch, and family selector generation. The runner check requires the installed Gen 10 compiler,
+the Gen 10 runner and suite batch, family selector generation and digest reporting. The runner check requires the installed Gen 10 compiler,
 the pinned discovery scanner and the release VM. It exercises the real
 launcher with the Language fallback and bootstrap probe disabled. It checks
 build and execution identities, paging, folds, refusal paths and VM step
@@ -235,6 +235,10 @@ Native testing, verification, and conformance framework for MNCS and the broader
 
 ```bash
 ../mncs-language/target/release/mncs run-app native-applications/test-family-generation-check.json --grant-process compiler=../mncs-language/target/release/mncs --grant-read-page manifest=tests/fixtures/family-generation/sample.toml --grant-structured artifacts --step-budget 8000000 -- ../mncs-language/target/release/mncs
+```
+
+```bash
+../mncs-language/target/release/mncs run-app native-applications/test-digest-integration.json --grant-process compiler=../mncs-language/target/release/mncs --grant-structured results --step-budget 8000000 -- ../mncs-language/target/release/mncs
 ```
 
 Declared capabilities (declarations do not establish execution health):
@@ -506,10 +510,9 @@ The survey and disposition of pre-existing host-language tests is in
 
 ```bash
 python3 -m py_compile tools/mncs_test.py tools/mncs_test_verify.py \
-  tools/mncs_test_digest.py tools/mncs_test_native.py
+  tools/mncs_test_native.py
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 -m pytest tests/test_obligation_selection.py \
-  tests/test_verification_coherence.py tests/test_digest.py \
   tests/test_verify.py -q
 MNCS=/path/to/mncs-language/target/debug/mncs
 MNCS_LIBRARY_PATH="$(pwd)/native:/path/to/mncs-stdlib/library" \

@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.digest-integration",
+  "source": "../tests/digest_integration.mncs",
+  "module": "tests.digest_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "libraries": [
+    "../../mncs-stdlib/library"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "compiler",
+    "results"
+  ],
+  "interface_identity": "8e683d8446e9306fa5dff9b26867773fd3fcf750d7c3d9b9dac83847933aebd2"
+}

@@ -1,0 +1,60 @@
+{
+  "schema_version": "mncs.test-result/1",
+  "run_id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+  "scope": {
+    "module": "sparktest.fail_suite",
+    "source": "sparktest/fail_suite.mncs"
+  },
+  "execution": {
+    "backend": "mncs-research-bytecode",
+    "artifact_identity": "mncs:compiler:backend-artifact:probe"
+  },
+  "tests": [
+    {
+      "entry": "yes",
+      "source": "sparktest/fail_suite.mncs",
+      "source_span": {
+        "line": 1,
+        "column": 1,
+        "start": 0,
+        "end": 1
+      },
+      "semantic": {
+        "qualified_name": "s::yes",
+        "semantic_fingerprint": "abababababababababababababababababababababababababababababababab"
+      },
+      "native_result": {
+        "verdict": "PASS",
+        "failure_kind": "nofailure",
+        "assertions": 1,
+        "failures": 0,
+        "expected": 0,
+        "actual": 0,
+        "assertion_code": 0
+      }
+    },
+    {
+      "entry": "wrong",
+      "source": "sparktest/fail_suite.mncs",
+      "source_span": {
+        "line": 5,
+        "column": 1,
+        "start": 0,
+        "end": 1
+      },
+      "semantic": {
+        "qualified_name": "s::wrong",
+        "semantic_fingerprint": "abababababababababababababababababababababababababababababababab"
+      },
+      "native_result": {
+        "verdict": "FAIL",
+        "failure_kind": "assertion",
+        "assertions": 1,
+        "failures": 1,
+        "expected": 43,
+        "actual": 42,
+        "assertion_code": 2001
+      }
+    }
+  ]
+}

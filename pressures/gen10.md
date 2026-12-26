@@ -131,3 +131,11 @@ The family verifier runs four native obligations. Its remaining external
 application-build obligation uses `python3 tools/test_application_build_vm.py`
 and must be checked separately. A pass there does not change the verifier's
 INCOMPLETE summary.
+
+## Digest transport
+
+The report and verifier entries use profile 0.19 structured projection for
+wire aliases and optional locations. Paged application output and typed
+JSON encoding carry reports past the flat 1024-byte limit. The digest
+integration check exercises both formats, omitted failures, malformed
+vocabulary, old schemas and absent or null spans.

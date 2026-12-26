@@ -1,0 +1,66 @@
+mncs 0.19;
+module tests.digest_integration;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+
+record Location { line: u64, column: u64 }
+record Digest { failures: [Location; up_to 32], failure_rows: u64, failures_omitted: u64 }
+
+fn invoke(context: ApplicationContext, input: [byte; up_to 1024], format: [byte; up_to 1024], limit: [byte; up_to 1024]) -> (result: ProcessRequest) {
+    let resources: ProcessResourceEnvelope = ProcessResourceEnvelope {
+        memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0, has_swap_max: false, process_max: 0
+    };
+    return ProcessRequest {
+        program: context.argv[0], current_dir: context.current_dir,
+        argv: [[114,117,110,45,97,112,112], [110,97,116,105,118,101,45,97,112,112,108,105,99,97,116,105,111,110,115,47,116,101,115,116,45,100,105,103,101,115,116,45,114,101,112,111,114,116,46,106,115,111,110], [45,45,103,114,97,110,116,45,115,116,114,117,99,116,117,114,101,100], [116,101,115,116,95,97,114,116,105,102,97,99,116],
+               [45,45,115,116,101,112,45,98,117,100,103,101,116], [56,48,48,48,48,48,48], [45,45], input, [45,45,102,111,114,109,97,116], format, [45,45,109,97,120,45,102,97,105,108,117,114,101,115], limit],
+        argv_count: 12, environment: [], environment_count: 0, resources: resources, stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 16384, stderr_limit: 4096, deadline_ms: 120000
+    };
+}
+fn ok(c: ProcessCapture) -> (result: bool) {
+    return c.has_exit_code && c.exit_code == 0 && !c.timed_out && !c.stdout_truncated && c.stdout.len == 1;
+}
+fn refused(c: ProcessCapture) -> (result: bool) {
+    return c.has_exit_code && c.exit_code != 0 && !c.timed_out && c.stdout.len == 0 && c.stderr.len > 0;
+}
+fn zero(row: Location) -> (result: bool) { return row.line == 0 && row.column == 0; }
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability compiler
+    capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+{
+    if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let full: ProcessCapture = process_run(invoke(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,105,103,101,115,116,47,114,101,115,117,108,116,46,106,115,111,110], [116,101,120,116], [56]));
+    if !ok(full) { return app.failure([116,101,120,116,32,101,120,101,99,117,116,105,111,110], 3); }
+    let expected: [byte; up_to 4096] = [109,110,99,115,45,116,101,115,116,32,100,105,103,101,115,116,58,32,70,65,73,76,32,115,112,97,114,107,116,101,115,116,46,102,97,105,108,95,115,117,105,116,101,32,40,50,32,116,101,115,116,115,44,32,49,32,112,97,115,115,101,100,44,32,49,32,102,97,105,108,101,100,44,32,48,32,115,107,105,112,112,101,100,44,32,48,32,117,110,115,117,112,112,111,114,116,101,100,41,10,32,32,70,65,73,76,32,115,58,58,119,114,111,110,103,32,101,120,112,101,99,116,101,100,61,52,51,32,97,99,116,117,97,108,61,52,50,32,99,111,100,101,61,50,48,48,49,32,115,112,97,114,107,116,101,115,116,47,102,97,105,108,95,115,117,105,116,101,46,109,110,99,115,58,53,32,102,112,61,97,98,97,98,97,98,97,98,97,98,97,98,97,98,97,98,10,114,117,110,32,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,99,100,32,98,97,99,107,101,110,100,61,109,110,99,115,45,114,101,115,101,97,114,99,104,45,98,121,116,101,99,111,100,101,10];
+    if full.stdout[0].len != expected.len { return app.failure([116,101,120,116,32,108,101,110,103,116,104], 4); }
+    iterate i over expected carrying exact: bool = true {
+        next exact = exact && full.stdout[0][i] == expected[i];
+    }
+    if !exact { return app.failure([116,101,120,116,32,109,105,115,109,97,116,99,104], 5); }
+    let missing: ProcessCapture = process_run(invoke(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,105,103,101,115,116,47,109,105,115,115,105,110,103,46,106,115,111,110], [106,115,111,110], [56]));
+    let nulls: ProcessCapture = process_run(invoke(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,105,103,101,115,116,47,110,117,108,108,46,106,115,111,110], [106,115,111,110], [56]));
+    if !ok(missing) || !ok(nulls) { return app.failure([111,112,116,105,111,110,97,108,32,115,112,97,110], 6); }
+    let a: Digest = structured_decode(missing.stdout, []);
+    let b: Digest = structured_decode(nulls.stdout, []);
+    if a.failures.len != 1 || b.failures.len != 2 { return app.failure([102,97,105,108,117,114,101,32,99,111,117,110,116,115], 7); }
+    if !zero(a.failures[0]) || !zero(b.failures[0]) || !zero(b.failures[1]) { return app.failure([100,101,102,97,117,108,116,32,108,111,99,97,116,105,111,110,115], 8); }
+    let wide: ProcessCapture = process_run(invoke(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,105,103,101,115,116,47,119,105,100,101,46,106,115,111,110], [116,101,120,116], [49,50]));
+    if !ok(wide) { return app.failure([119,105,100,101,32,101,120,101,99,117,116,105,111,110], 9); }
+    if wide.stdout[0].len != 1354 { return app.failure([119,105,100,101,32,114,101,112,111,114,116,32,116,114,117,110,99,97,116,101,100], 10); }
+    let limited: ProcessCapture = process_run(invoke(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,105,103,101,115,116,47,119,105,100,101,46,106,115,111,110], [106,115,111,110], [48]));
+    if !ok(limited) { return app.failure([108,105,109,105,116,101,100,32,101,120,101,99,117,116,105,111,110], 11); }
+    let d: Digest = structured_decode(limited.stdout, []);
+    if d.failures.len != 0 || d.failures_omitted != 12 { return app.failure([111,109,105,115,115,105,111,110,32,99,111,117,110,116], 12); }
+    let invalid0: ProcessCapture = process_run(invoke(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,105,103,101,115,116,47,98,97,100,45,118,101,114,100,105,99,116,46,106,115,111,110], [106,115,111,110], [56]));
+    if !refused(invalid0) { return app.failure([97,99,99,101,112,116,101,100,32,105,110,118,97,108,105,100,32,48], 13); }
+    let invalid1: ProcessCapture = process_run(invoke(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,105,103,101,115,116,47,98,97,100,45,107,105,110,100,46,106,115,111,110], [106,115,111,110], [56]));
+    if !refused(invalid1) { return app.failure([97,99,99,101,112,116,101,100,32,105,110,118,97,108,105,100,32,49], 14); }
+    let invalid2: ProcessCapture = process_run(invoke(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,105,103,101,115,116,47,111,108,100,46,106,115,111,110], [106,115,111,110], [56]));
+    if !refused(invalid2) { return app.failure([97,99,99,101,112,116,101,100,32,105,110,118,97,108,105,100,32,50], 15); }
+    let invalid3: ProcessCapture = process_run(invoke(context, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,100,105,103,101,115,116,47,114,101,115,117,108,116,46,106,115,111,110], [106,115,111,110], [45,49]));
+    if !refused(invalid3) { return app.failure([97,99,99,101,112,116,101,100,32,105,110,118,97,108,105,100,32,51], 16); }
+    return app.success([100,105,103,101,115,116,32,105,110,116,101,103,114,97,116,105,111,110,32,112,97,115,115,101,100]);
+}

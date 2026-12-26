@@ -36,7 +36,7 @@ Soundness rules (never violated to look fast):
 
 This module imports nothing from ``mncs_test`` (the frozen
 explicit-compatibility oracle). The native-first transports it needs live
-in ``mncs_test_native`` and ``mncs_test_digest``.
+in ``mncs_test_native``.
 """
 
 from __future__ import annotations
@@ -55,11 +55,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mncs_test_digest import (  # noqa: E402
-    DigestError,
-    evaluate_digest,
-    render_digest_text,
-)
 from mncs_test_native import NativeTransportError, run_native_app  # noqa: E402
 
 VERIFY_VERSION = "mncs-test-verify/0.3.0"
@@ -254,7 +249,8 @@ def verifier_key() -> str:
     root = Path(__file__).resolve().parents[1]
     members = [
         "tools/mncs_test_verify.py",
-        "tools/mncs_test_digest.py",
+        "native/mncs/test/digest_transport.mncs",
+        "native-applications/test-digest-project.json",
         "tools/mncs_test_native.py",
         "native/mncs/test/digest.mncs",
         "native/mncs/test/verification_coherence.mncs",
@@ -2802,11 +2798,21 @@ def finish_execution(
         stats["subprocesses"] += 1
         stats["digest_runs"] += 1
         try:
-            digest = evaluate_digest(
-                result, max_failures=max_failures, mncs=mncs, cwd=repo,
+            digest = run_native_app(
+                "test-digest-project.json",
+                {
+                    "schema_version": "mncs.test-digest-request/1",
+                    "max_failures": min(max_failures, 2**64 - 1),
+                    "result": result,
+                },
+                request_schema="mncs.test-digest-request/1",
+                result_schema="mncs.test-digest/1",
+                result_filename="digest.json",
+                mncs=mncs,
+                cwd=repo,
                 environment=environment if environment is not None else dict(os.environ),
             )
-        except (DigestError, VerifyError, NativeTransportError) as error:
+        except (VerifyError, NativeTransportError) as error:
             entry["action"] = "unresolved"
             entry["notes"].append(f"digest failed: {error}")
             return entry

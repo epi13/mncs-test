@@ -774,8 +774,8 @@ for discovery execution; recorded FAIL stays current knowledge.
 
 The module is invocable as the `test-verification-coherence` native
 application (`bin/mncs-test-coherence`, contract
-`mncs.test-verification-coherence/1`) and as the `evaluate_verification_coherence`
-transport in `tools/mncs_test.py`. `bin/mncs-test-provider` likewise
+`mncs.test-verification-coherence/1`). The structured entry suite checks
+schema rejection through the same command. `bin/mncs-test-provider` likewise
 exposes the native batch provider. The provider, selection, digest and both
 coherence commands are executable descriptors. The compiler checks arity,
 relative paths and distinct outputs before dispatching the corresponding
@@ -925,13 +925,19 @@ including verdict and failure-kind vocabulary; counts fold through
 `mncs.test.suite` (never recomputed); failure rows echo the oracle's
 expected/actual/code triple plus source location in test order under a
 `max_failures` bound; omissions are counted; verdicts are never invented.
-The host wraps the original result, aliases the reserved `scope.module`
-wire key, fills the result schema's optional source-span location with
-zeroes, and renders the native digest as text. Measured on a two-test
-failing suite: 21223-byte result → 1158-byte digest JSON → 322-byte text.
-`bin/mncs-test-digest` is the transport adapter and
-`tools/mncs_test_digest.py` the transport; both are native-first and do
-not import the frozen compatibility oracle.
+The MNCS digest transport projects the public `scope.module` key into
+`module_name` and supplies zeroes for missing or null source locations.
+`bin/mncs-test-digest` accepts a request and output path. The report entry
+accepts a raw result and writes paged text or JSON to stdout. Select the
+compiler with the executable path and apply any timeout in the caller.
+When saving a digest, use distinct normalized paths relative to the grant root.
+
+```bash
+"$MNCS" run-app native-applications/test-digest-report.json \
+  --grant-structured test_artifact --step-budget 8000000 -- \
+  tests/fixtures/digest/result.json --format text --max-failures 8 \
+  --digest-out .mncs/digest.json
+```
 
 ## Capability surface and environment routing
 

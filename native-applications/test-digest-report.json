@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.digest-report",
+  "source": "../native/mncs/test/digest_transport.mncs",
+  "module": "mncs.test.digest_transport",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "7e51d7e17a05e78f731a2a1002e7691d0a04030455d2411617190c1e82918a7b",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native",
+    "../../MNCS-Commons/src/mncs_commons/mesh/mncs"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

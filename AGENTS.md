@@ -48,7 +48,6 @@ export MNCS_LIBRARY_PATH="$(pwd)/native:/home/epi13/Documents/Projects/mncs-stdl
 # Host transport/oracle checks.
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 -m pytest tests/test_obligation_selection.py \
-  tests/test_verification_coherence.py tests/test_digest.py \
   tests/test_verify.py -q
 ```
 

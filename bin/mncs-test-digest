@@ -1,7 +1,7 @@
 #!/usr/bin/env -S -- "${MNCS}" run-structured
 {
   "schema_version": "mncs.structured-entry/1",
-  "descriptor": "../native-applications/test-digest.json",
+  "descriptor": "../native-applications/test-digest-project.json",
   "arguments": [
     "REQUEST.json",
     "DIGEST.json"
