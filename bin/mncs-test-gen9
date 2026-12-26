@@ -15,6 +15,26 @@ STD = Path(os.environ.get("MNCS_STDLIB_ROOT", ROOT.parent / "mncs-stdlib")) / "l
 sys.path.insert(0, str(COMPILER / "tools"))
 import gen9_discovery as frontend
 
+DEFAULT_STEP_BUDGET = 200_000
+MAX_STEP_BUDGET = 1_000_000
+
+
+class BudgetExhausted(Exception):
+    """The admitted VM reported an incomplete execution; no verdict exists."""
+
+    def __init__(self, diagnostic):
+        self.diagnostic = diagnostic
+
+
+def step_budget_argument(value):
+    try:
+        budget = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("step budget must be an integer") from error
+    if not 1 <= budget <= MAX_STEP_BUDGET:
+        raise argparse.ArgumentTypeError(f"step budget must be between 1 and {MAX_STEP_BUDGET}")
+    return budget
+
 
 def argument(value):
     """Lossless VM record-to-request transport for the TestResult ABI."""
@@ -34,13 +54,13 @@ def argument(value):
     raise ValueError("unsupported VM value " + kind)
 
 
-def call_test(artifact, build):
+def call_test(artifact, build, step_budget):
     binding = build["test_binding"]
     ref = {k: binding[k] for k in ("callable_identity", "declaration_identity",
                                     "test_case_identity", "signature_identity")}
     ref["artifact_identity"] = build["artifact_id"]
     request = dict(schema_version="mncs.vm.session/1", id=1, callable_reference=ref,
-                   request=dict(schema_version="0.1", arguments=[], step_budget=200000,
+                   request=dict(schema_version="0.1", arguments=[], step_budget=step_budget,
                                 target=dict(module=binding["module"], function=binding["function"])))
     proc = subprocess.run([VM, "serve", "--artifact", artifact], input=json.dumps(request)+"\n",
                           stdout=subprocess.PIPE, text=True, check=True, timeout=120)
@@ -52,27 +72,40 @@ def call_test(artifact, build):
     return reply["result"]
 
 
-def execute(folder, sources, target, args=(), declaration=None):
+def execute(folder, sources, target, args=(), declaration=None, step_budget=DEFAULT_STEP_BUDGET):
     artifact = folder / "program.json"
     build = frontend.gen9.build(sources, target, frontend.SEED, VM, artifact,
                                test_declaration=declaration)
     if declaration is not None:
-        record = call_test(artifact, build)
+        record = call_test(artifact, build, step_budget)
     else:
         request = folder / "request.json"
         request.write_text(json.dumps(args))
         record = json.loads(subprocess.check_output(
             [VM, "run", "--artifact", artifact, "--callable", target.split(":function:")[1],
              "--args", request], timeout=120))
+    execution_record = record["record"]
+    if execution_record["artifact_id"] != build["artifact_id"]:
+        raise ValueError("artifact mismatch")
+    if (declaration is not None and record["outcome"]["kind"] == "budget_exhausted"
+            and execution_record["outcome"] == record["outcome"]
+            and not execution_record["returned"]):
+        raise BudgetExhausted(dict(
+            schema_version="mncs.test-gen9.execution-diagnostic/1",
+            artifact_identity=build["artifact_id"],
+            test_binding=build["test_binding"],
+            requested_step_budget=step_budget,
+            outcome=record["outcome"],
+            resource_limits=execution_record["resource_limits"],
+            usage=execution_record["usage"]))
     if (record["outcome"]["kind"] != "completed"
-            or record["record"]["artifact_id"] != build["artifact_id"]
-            or len(record["record"]["returned"]) != 1):
-        raise ValueError("incomplete execution or artifact mismatch")
+            or len(execution_record["returned"]) != 1):
+        raise ValueError("incomplete execution")
     artifact.unlink()
     return dict(build=build, execution=record), record["record"]["returned"][0]
 
 
-def run(paths, extra):
+def run(paths, extra, step_budget=DEFAULT_STEP_BUDGET):
     library = ROOT / "native/mncs/test"
     deps = [STD / "application.mncs", STD / "task.mncs"]
     deps += [library / (name + ".mncs") for name in
@@ -93,7 +126,8 @@ def run(paths, extra):
             if not selected:
                 raise ValueError("no test declarations in " + str(path))
             for item in selected:
-                product, value = execute(folder, closure + source, item["callable"], declaration=item)
+                product, value = execute(folder, closure + source, item["callable"],
+                                         declaration=item, step_budget=step_budget)
                 cases.append(dict(module=root["module"], source_sha256=root["source_sha256"],
                                   declaration=item, **product))
                 values.append(argument(value))
@@ -120,9 +154,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", type=Path, nargs="*", default=[ROOT / "tests/self_suite.mncs"])
     parser.add_argument("--dependency", type=Path, action="append", default=[])
+    parser.add_argument("--step-budget", type=step_budget_argument, default=DEFAULT_STEP_BUDGET,
+                        help=f"VM steps per test (1..{MAX_STEP_BUDGET}; default {DEFAULT_STEP_BUDGET})")
     options = parser.parse_args()
     try:
-        sys.exit(run(options.sources, options.dependency))
+        sys.exit(run(options.sources, options.dependency, options.step_budget))
+    except BudgetExhausted as error:
+        print(json.dumps(error.diagnostic, sort_keys=True), file=sys.stderr)
+        sys.exit(3)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         print("Gen 9 execution error", error, file=sys.stderr)
         sys.exit(3)

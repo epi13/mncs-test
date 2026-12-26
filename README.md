@@ -28,6 +28,14 @@ build and execution record. Exit 0 means success, 1 a failed check and 3
 an unsupported or incomplete run. A source without tests is an error.
 
 This entry supports pure, zero-argument tests returning the native TestResult.
+Use `--step-budget N` to select the VM step budget per test, from 1 through
+1,000,000, with a default of 200,000. The upper bound matches the default
+one-shot VM step envelope. If the admitted VM exhausts a resource, the runner
+exits 3 without a suite verdict on stdout and writes a JSON diagnostic
+(`mncs.test-gen9.execution-diagnostic/1`) to stderr. It preserves the sealed
+artifact and test binding, requested step budget, VM outcome, resource limits
+and usage. The same declaration can be rerun under an explicitly chosen
+budget, with no change to its binding or assertions.
 The original CLI remains available for manifest, effect and profile support.
 The Gen 9 declaration digests are local to this evidence format.
 

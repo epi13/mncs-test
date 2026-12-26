@@ -49,3 +49,56 @@ class TestGen9(unittest.TestCase):
             self.invoke(3, path)
             path.write_text(header+"test wrong() -> (r: u64) {return 1;}")
             self.invoke(3, path)
+
+    def test_step_budget_exhaustion_preserves_vm_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"bounded.mncs"
+            path.write_text("""mncs 0.18;
+module examples.bounded;
+use mncs.test.assertions;
+fn inner(seed: u64) -> (r: u64) {
+    iterate i up_to 256 carrying count: u64 = seed {
+        next count = count +% 1;
+    }
+    return count;
+}
+fn total() -> (r: u64) {
+    iterate i up_to 256 carrying count: u64 = 0 {
+        next count = inner(count);
+    }
+    return count;
+}
+test bounded() -> (r: TestResult) {
+    return from_assertion(equals_i64(65536, total() as i64, 7));
+}
+""")
+            command = [ROOT/"bin/mncs-test", "gen9", path]
+            env = dict(os.environ, MNCS="/absent", MNCS_COMPILER_PROBE="/absent")
+            exhausted = subprocess.run(command, capture_output=True, env=env, timeout=240)
+            self.assertEqual(exhausted.returncode, 3, exhausted.stderr[-512:])
+            self.assertFalse(exhausted.stdout)
+            self.assertTrue(exhausted.stderr.startswith(b"{"), exhausted.stderr)
+            diagnostic = json.loads(exhausted.stderr)
+            self.assertEqual(diagnostic["schema_version"], "mncs.test-gen9.execution-diagnostic/1")
+            self.assertEqual(diagnostic["outcome"], {"kind": "budget_exhausted", "dimension": "steps"})
+            self.assertEqual(diagnostic["requested_step_budget"], 200_000)
+            self.assertEqual(diagnostic["usage"]["steps"], 200_001)
+            self.assertIn({"dimension": "steps", "limit": 200_000}, diagnostic["resource_limits"])
+            self.assertNotIn("verdict", diagnostic)
+
+            successful = self.invoke(0, path, "--step-budget", "1000000")
+            case = successful["cases"][0]
+            self.assertEqual(case["build"]["artifact_id"], diagnostic["artifact_identity"])
+            self.assertEqual(case["build"]["test_binding"], diagnostic["test_binding"])
+            self.assertGreater(case["execution"]["record"]["usage"]["steps"], 200_000)
+            self.assertIn({"dimension": "steps", "limit": 1_000_000},
+                          case["execution"]["record"]["resource_limits"])
+
+    def test_step_budget_rejects_out_of_range_values(self):
+        for budget in ("0", "-1", "1000001", "unbounded"):
+            with self.subTest(budget=budget):
+                result = subprocess.run([ROOT/"bin/mncs-test", "gen9", "--step-budget", budget],
+                                        capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(result.stdout)
+                self.assertIn(b"step budget must be", result.stderr)
