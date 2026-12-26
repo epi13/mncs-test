@@ -2,7 +2,7 @@
 
 ## Structured commands
 
-The provider, selection, inventory page, digest, adjudication and both coherence executables are
+The provider, selection, inventory page, digest, summary, adjudication and both coherence executables are
 `mncs.structured-entry/1` data files. Each selects one MNCS application,
 its positional artifact paths, structured grants and step budget. Set
 `MNCS` to the rebuilt Language compiler for direct execution on GNU env.
@@ -12,6 +12,7 @@ Run these examples from the repository root.
 ```bash
 export MNCS="$(realpath ../mncs-language/target/release/mncs)"
 bin/mncs-test-selection tests/fixtures/structured/selection.json .mncs/selection.json
+bin/mncs-test-summary tests/fixtures/structured/summary.json .mncs/summary.json
 "$MNCS" run-structured bin/mncs-test-digest tests/fixtures/structured/digest.json .mncs/digest.json
 ```
 
@@ -37,6 +38,13 @@ test still uses the Python compiler bridge.
 The structured command tests send empty, single-case and full 256-case
 adjudication requests. They check that an inconsistent count fails and that
 a 257-case request leaves the last valid output intact.
+
+The summary entry reads up to 256 public rows from a `mncs.test.summary-rows/1`
+document. It projects tagged scalar fields in MNCS, validates verdicts and
+counts, and publishes `mncs.test-result-summary/1`. It requires Language
+623682f or later. The structured command tests cover fractional counts,
+overflow, missing fields, a 256-row batch larger than 64 KiB and rejection
+without changing the last successful summary.
 
 The generation batch reads `tests/generation.json`. It checks each invocation, plan,
 case and fold against the installed stage-three compiler digest and the

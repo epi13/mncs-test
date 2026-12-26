@@ -751,9 +751,8 @@ checkout's bounded ancestor roots, keeping the same obligations usable in
 linked worktrees.
 
 When a result has no native suite fold, the MNCS application
-`mncs.test.result_summary_v1` owns its aggregate counters. The adapter sends
-bounded verdict, status, native assertion-count, and failure-class fields;
-the application folds core totals through `mncs.test.suite` and applies the
+`mncs.test.result_summary_v1` owns its aggregate counters. The adapter sends whole public rows to
+`mncs.test.summary_rows`. The application folds core totals through `mncs.test.suite` and applies the
 result-envelope failure-class projection, including expected failures. The
 Python runner validates the returned counters and records
 `mncs.test.result_summary` as their authority.
@@ -1239,17 +1238,23 @@ The 16-record batch and 16,384-byte per-document bounds keep transport and nativ
 work finite. The parser already serves this Test consumer, so P-045 did not add a
 Stdlib API.
 
-P-046 moves non-first-class public-result summary field projection into
-`mncs.test.result_summary_projection_v1`. Python compacts the bounded result-row
-array once as UTF-8 transport; MNCS parses up to 256 rows, resolves the summary
-fields, validates string and unsigned-count bounds, and feeds the existing
-`mncs.test.result_summary_v1::observe_entry` reducer. Only summary-relevant
-verdict, skipped status, and recognized failure-class values are passed to the
-reducer. The native document is limited to 65,536 bytes and 1,024 parsed values;
-unsupported fields, larger documents, and native declines retain the previous
-compatibility projection. Differential tests cover exact summary counters and
-non-integer count fallback, and the live expected-runtime-failure runner covers
-the consumer boundary.
+The original P-046 chunked summary projection remains available to callers
+of its versioned API. The runner now uses `bin/mncs-test-summary`'s underlying
+application, `test-summary-rows.json`, for every non-suite summary. The input
+is a `mncs.test.summary-rows/1` document with a `rows` array. Each row needs
+a verdict. The native application reads optional status, failure class,
+assertions and failures with `structured_project`. It checks the verdict and
+converts counts before calling `mncs.test.result_summary_v1::observe_entry`.
+Missing or null counts are zero. Boolean counts are zero or one. JSON
+numbers truncate toward zero. Decimal strings must contain an integer.
+Invalid counts and unknown verdicts fail before publication.
+
+The request must fit the structured artifact bounds of 4 MiB and 32,768
+values, including intermediate projections. It accepts at most 256 rows.
+The earlier 65,536-byte limit and compatibility fallback no longer apply
+to this path. The Python compatibility consumer still transports the
+request and validates the counters it receives. The structured entry suite
+checks the native command directly.
 
 P-047 adds `mncs.test.execution_result_adjudication_v1` to join the bounded
 returned-result projection with the existing ProcessTransport and execution

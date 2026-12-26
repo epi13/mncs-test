@@ -1,0 +1,88 @@
+mncs 0.19;
+module mncs.test.summary_rows;
+use mncs.std.application.v1 as app;
+use mncs.std.decimal.v1 as decimal;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.result_summary_v1 as summary;
+
+// Scalar tags keep numbers distinct from strings. Only JSON numbers allow
+// truncation. An integral string must pass checked decimal conversion.
+record Scalar { kind: [byte; up_to 16], text: [byte; up_to 1024] }
+record Label { kind: [byte; up_to 16], text: [byte; up_to 64] }
+record Counts { assertions: Scalar, failures: Scalar }
+record Failure { class: Label }
+record Row { verdict: [byte; up_to 64], status: Label, failure: Failure, native_result: Counts }
+record Input { schema_version: [byte; up_to 64], rows: [Row; up_to 256] }
+record Count { value: u64, valid: bool }
+record Fold { totals: TestSummaryAccumulatorV1, valid: bool }
+
+fn schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,115,117,109,109,97,114,121,45,114,111,119,115,47,49]; }
+
+// Optional failure and native_result objects, with tagged summary fields.
+// {"rows.*.status":{"scalar":true},"rows.*.failure":{"object":true},"rows.*.failure.class":{"scalar":true},"rows.*.native_result":{"object":true},"rows.*.native_result.assertions":{"scalar":true},"rows.*.native_result.failures":{"scalar":true}}
+fn policy() -> (result: [byte; up_to 256]) {
+    return [123,34,114,111,119,115,46,42,46,115,116,97,116,117,115,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,114,111,119,115,46,42,46,102,97,105,108,117,114,101,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,114,111,119,115,46,42,46,102,97,105,108,117,114,101,46,99,108,97,115,115,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,114,111,119,115,46,42,46,110,97,116,105,118,101,95,114,101,115,117,108,116,34,58,123,34,111,98,106,101,99,116,34,58,116,114,117,101,125,44,34,114,111,119,115,46,42,46,110,97,116,105,118,101,95,114,101,115,117,108,116,46,97,115,115,101,114,116,105,111,110,115,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,44,34,114,111,119,115,46,42,46,110,97,116,105,118,101,95,114,101,115,117,108,116,46,102,97,105,108,117,114,101,115,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,125];
+}
+
+fn space(b: byte) -> (result: bool) { return b == 32 || (b >= 9 && b <= 13); }
+
+fn count(s: Scalar) -> (result: Count) {
+    let zero: Count = Count { value: 0, valid: true };
+    if seq.equals_byte_view(s.kind, [109,105,115,115,105,110,103]) || seq.equals_byte_view(s.kind, [110,117,108,108]) { return zero; }
+    if seq.equals_byte_view(s.kind, [98,111,111,108,101,97,110]) {
+        return Count { value: select(seq.equals_byte_view(s.text, [116,114,117,101]), 1, 0), valid: true };
+    }
+    let text: [byte; up_to 1024] = s.text;
+    if text.len == 0 { return zero; }
+    let number: bool = seq.equals_byte_view(s.kind, [110,117,109,98,101,114]);
+    iterate i over text carrying start: u64 = 0 {
+        next start = start + select(i == start && space(text[i]), 1, 0);
+    }
+    iterate j over text carrying end: u64 = text.len {
+        let k: u64 = text.len - j - 1;
+        next end = end - select(k + 1 == end && space(text[k]), 1, 0);
+    }
+    if start >= end { return Count { ..zero, valid: false }; }
+    let negative: bool = text[start] == 45;
+    let first: u64 = start + select(negative || text[start] == 43, 1, 0);
+    iterate pos over text carrying limit: u64 = end {
+        next limit = select(number && text[pos] == 46 && pos < limit, pos, limit);
+    }
+    let parsed: DecimalState = decimal.extend(decimal.begin(), text, first, limit);
+    return Count { value: parsed.value, valid: decimal.accepted(parsed) && (!negative || parsed.value == 0) };
+}
+
+fn observe(state: Fold, row: Row) -> (result: Fold) {
+    let status: Label = row.status;
+    let failure: Label = row.failure.class;
+    let a: Count = count(row.native_result.assertions);
+    let f: Count = count(row.native_result.failures);
+    if !a.valid || !f.valid
+        || !(seq.equals_byte_view(status.kind, [109,105,115,115,105,110,103]) || seq.equals_byte_view(status.kind, [115,116,114,105,110,103])) {
+        return Fold { ..state, valid: false };
+    }
+    let entry: TestSummaryEntryV1 = TestSummaryEntryV1 {
+        verdict: row.verdict, status: status.text,
+        failure_class: failure.text, assertions: a.value, failures: f.value
+    };
+    if !summary.valid_entry(entry) { return Fold { ..state, valid: false }; }
+    return Fold { ..state, totals: summary.observe_entry(state.totals, entry) };
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,111,119,115,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    let request: Input = structured_project(context.argv[0], schema(), policy());
+    let empty: Fold = Fold { totals: summary.empty_summary(), valid: true };
+    iterate i over request.rows carrying state: Fold = empty {
+        next state = observe(state, request.rows[i]);
+    }
+    if !state.valid { return app.failure([105,110,118,97,108,105,100,32,114,101,115,117,108,116,32,115,117,109,109,97,114,121,32,114,111,119], 4); }
+    let result: TestSummaryResultV1 = summary.result_for(state.totals);
+    let written: u64 = structured_write(context.argv[1], summary.result_schema(), result);
+    if written == 0 { return app.failure([115,117,109,109,97,114,121,32,112,117,98,108,105,99,97,116,105,111,110,32,102,97,105,108,101,100], 3); }
+    return app.success([]);
+}

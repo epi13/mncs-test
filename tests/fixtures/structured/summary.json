@@ -1,0 +1,10 @@
+{
+  "schema_version": "mncs.test.summary-rows/1",
+  "rows": [
+    {"verdict": "PASS", "status": "passed", "native_result": {"assertions": 1.5, "failures": 0}},
+    {"verdict": "PASS", "status": "skipped", "native_result": null},
+    {"verdict": "FAIL", "status": "failed", "failure": {"class": "assertion"}, "native_result": {"assertions": "  +3 ", "failures": true}},
+    {"verdict": "UNKNOWN", "status": "unsupported", "failure": {"class": "unsupported"}, "native_result": {"assertions": 1e-7}},
+    {"verdict": "PASS", "failure": null, "native_result": {"assertions": 2, "failures": null}}
+  ]
+}

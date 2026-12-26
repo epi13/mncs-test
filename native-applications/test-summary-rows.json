@@ -1,0 +1,12 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.summary-rows",
+  "source": "../native/mncs/test/summary_rows.mncs",
+  "module": "mncs.test.summary_rows",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "ab02a0cfbc107801d1dcaf3e011ebc806f883dbbe1a42f4f0f5d1ecf7fc5744a",
+  "libraries": ["../../mncs-stdlib/library", "../native"],
+  "environment_keys": [],
+  "required_capabilities": ["test_artifact"]
+}

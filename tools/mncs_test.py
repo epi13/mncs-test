@@ -80,9 +80,6 @@ NATIVE_RESULT_PROJECTION_REQUEST_SCHEMA = "mncs.test.native-result-projection-re
 NATIVE_RESULT_PROJECTION_RESULT_SCHEMA = "mncs.test.native-result-projection/1"
 NATIVE_RESULT_PROJECTION_MAX_ITEMS = 16
 NATIVE_RESULT_PROJECTION_MAX_DOCUMENT_BYTES = 16_384
-NATIVE_RESULT_SUMMARY_PROJECTION_REQUEST_SCHEMA = "mncs.test.result-summary-projection-request/1"
-NATIVE_RESULT_SUMMARY_PROJECTION_RESULT_SCHEMA = "mncs.test.result-summary-projection/1"
-NATIVE_RESULT_SUMMARY_PROJECTION_MAX_BYTES = 65_536
 NATIVE_EXECUTION_RESULT_ADJUDICATION_MAX_DOCUMENT_BYTES = 16_384
 NATIVE_EXECUTION_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES = (
     EXECUTION_ENVELOPE_ADJUDICATION_MAX_DOCUMENT_BYTES
@@ -146,7 +143,7 @@ COMPILE_DIAGNOSTIC_VERDICT_MAX_DOCUMENT_BYTES = 18_000
 COMPILE_DIAGNOSTIC_VERDICT_MAX_CODE_JSON_BYTES = 16_384
 COMPILE_DIAGNOSTIC_VERDICT_STEP_BUDGET = 8_000_000
 COMPILE_DIAGNOSTIC_VERDICT_MAX_EXPECTED_CODES = 16
-TEST_RESULT_SUMMARY_REQUEST_SCHEMA = "mncs.test-result-summary-request/1"
+TEST_RESULT_SUMMARY_REQUEST_SCHEMA = "mncs.test.summary-rows/1"
 TEST_RESULT_SUMMARY_RESULT_SCHEMA = "mncs.test-result-summary/1"
 TEST_RESULT_IDENTITY_REQUEST_SCHEMA = "mncs.test-result-identity-request/1"
 TEST_RESULT_IDENTITY_RESULT_SCHEMA = "mncs.test-result-identity/1"
@@ -2897,79 +2894,6 @@ def native_execution_envelope_adjudication(
     }
 
 
-def _native_result_summary_projection(
-    test_results: list[dict[str, Any]],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> dict[str, int] | None:
-    try:
-        encoded = compact_json(test_results, sort_keys=False).encode("utf-8")
-    except (RecursionError, TypeError, ValueError, UnicodeEncodeError):
-        return None
-    if not encoded or len(encoded) > NATIVE_RESULT_SUMMARY_PROJECTION_MAX_BYTES:
-        return None
-    chunks = _public_result_input_chunks(encoded)
-    request = {
-        "schema_version": NATIVE_RESULT_SUMMARY_PROJECTION_REQUEST_SCHEMA,
-        "item_count": len(test_results),
-        "document": {
-            "chunks": [
-                {"bytes": chunk.decode("utf-8"), "length": len(chunk)}
-                for chunk in chunks
-            ],
-            "byte_length": len(encoded),
-        },
-    }
-    try:
-        result = run_native_app(
-            "test-result-summary-projection.json",
-            request,
-            request_schema=NATIVE_RESULT_SUMMARY_PROJECTION_REQUEST_SCHEMA,
-            result_schema=NATIVE_RESULT_SUMMARY_PROJECTION_RESULT_SCHEMA,
-            mncs=mncs,
-            cwd=cwd,
-            environment=environment,
-            step_budget=8_000_000,
-        )
-    except (NativeTransportError, OSError, subprocess.TimeoutExpired):
-        return None
-
-    returned = result.get("summary")
-    fields = (
-        "total",
-        "passed",
-        "failed",
-        "skipped",
-        "unsupported",
-        "assertion_failures",
-        "setup_failures",
-        "compile_failures",
-        "runtime_failures",
-        "timeout_failures",
-        "infrastructure_failures",
-        "assertion_count",
-        "failure_count",
-    )
-    maximum_count = (1 << 64) - 1
-    if (
-        result.get("schema_version") != NATIVE_RESULT_SUMMARY_PROJECTION_RESULT_SCHEMA
-        or type(result.get("item_count")) is not int
-        or result["item_count"] != len(test_results)
-        or result.get("supported") is not True
-        or not isinstance(returned, dict)
-    ):
-        return None
-    summary = {field: returned.get(field) for field in fields}
-    if any(
-        type(value) is not int or not 0 <= value <= maximum_count
-        for value in summary.values()
-    ):
-        return None
-    return {field: int(value) for field, value in summary.items()}
-
-
 def native_result_summary(
     test_results: list[dict[str, Any]],
     *,
@@ -2977,98 +2901,23 @@ def native_result_summary(
     cwd: Path,
     environment: dict[str, str],
 ) -> dict[str, int]:
-    """Summarize bounded public result rows in MNCS before host projection."""
-    if len(test_results) > 256:
-        raise AdapterError("test result summary exceeds the 256-row native bound")
-    native = _native_result_summary_projection(
-        test_results, mncs=mncs, cwd=cwd, environment=environment
-    )
-    if native is not None:
-        return native
-    return _compatibility_native_result_summary(
-        test_results, mncs=mncs, cwd=cwd, environment=environment
-    )
-
-
-def _compatibility_native_result_summary(
-    test_results: list[dict[str, Any]],
-    *,
-    mncs: str,
-    cwd: Path,
-    environment: dict[str, str],
-) -> dict[str, int]:
-    """Transport result-row facts to MNCS and return its bounded summary."""
-    if len(test_results) > 256:
-        raise AdapterError("test result summary exceeds the 256-row native bound")
-
-    def bounded_text(value: str, field: str) -> str:
-        try:
-            size = len(value.encode("utf-8"))
-        except UnicodeEncodeError as error:
-            raise AdapterError(f"test result {field} must be valid UTF-8") from error
-        if size > 64:
-            raise AdapterError(f"test result {field} exceeds the 64-byte native bound")
-        return value
-
-    entries: list[dict[str, Any]] = []
-    maximum_count = (1 << 64) - 1
-    for item in test_results:
-        if not isinstance(item, dict):
-            raise AdapterError("test result summary rows must be objects")
-        verdict = item.get("verdict")
-        if not isinstance(verdict, str) or verdict not in {"PASS", "FAIL", "UNKNOWN"}:
-            raise AdapterError("test result summary row has an unknown verdict")
-        status = item.get("status", "")
-        if not isinstance(status, str):
-            raise AdapterError("test result summary row status must be text")
-        failure = item.get("failure")
-        failure_class = (
-            str(failure.get("class", "")) if isinstance(failure, dict) else ""
-        )
-        native = item.get("native_result")
-        counts: dict[str, int] = {}
-        if isinstance(native, dict):
-            for field in ("assertions", "failures"):
-                try:
-                    value = int(native.get(field) or 0)
-                except (TypeError, ValueError, OverflowError) as error:
-                    raise AdapterError(
-                        f"native test result {field} count is not an integer"
-                    ) from error
-                if not 0 <= value <= maximum_count:
-                    raise AdapterError(
-                        f"native test result {field} count is outside the u64 range"
-                    )
-                counts[field] = value
-        else:
-            counts = {"assertions": 0, "failures": 0}
-        entries.append(
-            {
-                "verdict": bounded_text(verdict, "verdict"),
-                "status": bounded_text(status, "status"),
-                "failure_class": bounded_text(failure_class, "failure class"),
-                **counts,
-            }
-        )
-
-    request = {
-        "schema_version": TEST_RESULT_SUMMARY_REQUEST_SCHEMA,
-        "test_count": len(entries),
-        "tests": entries,
-    }
+    """Pass whole rows to the native projection and summary reducer."""
+    request = {"schema_version": TEST_RESULT_SUMMARY_REQUEST_SCHEMA, "rows": test_results}
     try:
         result = run_native_app(
-            "test-result-summary.json",
+            "test-summary-rows.json",
             request,
             request_schema=TEST_RESULT_SUMMARY_REQUEST_SCHEMA,
             result_schema=TEST_RESULT_SUMMARY_RESULT_SCHEMA,
             mncs=mncs,
             cwd=cwd,
             environment=environment,
+            step_budget=8_000_000,
         )
     except NativeTransportError as error:
         raise AdapterError(f"native Test result summary failed: {error}") from error
 
+    maximum_count = (1 << 64) - 1
     returned = result.get("summary")
     fields = (
         "total",

@@ -103,6 +103,63 @@ fn link_refused(obs: ProcessCapture) -> (result: bool) {
     return contains(obs.stderr[0], [115,121,109,98,111,108,105,99,32,108,105,110,107]);
 }
 
+// A full batch crosses the old 64 KiB document limit. The output must
+// survive malformed counts and overlong batches without partial writes.
+record SampleCounts { assertions: u64, failures: u64 }
+record SampleRow { verdict: [byte; up_to 64], native_result: SampleCounts, note: [byte; up_to 512] }
+record SampleRows { schema_version: [byte; up_to 64], rows: [SampleRow; up_to 257] }
+record SummaryCounters {
+    total: u64, passed: u64, failed: u64, skipped: u64, unsupported: u64,
+    assertion_failures: u64, assertion_count: u64, failure_count: u64
+}
+record SummaryReport { summary: SummaryCounters }
+
+fn summary_cases(context: ApplicationContext) -> (result: bool)
+    capability compiler
+    capability results
+    effect process_run authorized_by compiler
+    effect structured_read authorized_by results
+    effect structured_write authorized_by results
+{
+    let command: [byte; up_to 1024] = [98,105,110,47,109,110,99,115,45,116,101,115,116,45,115,117,109,109,97,114,121];
+    let input: [byte; up_to 1024] = [46,109,110,99,115,47,115,117,109,109,97,114,121,45,114,111,119,115,46,106,115,111,110];
+    let output: [byte; up_to 1024] = [46,109,110,99,115,47,115,117,109,109,97,114,121,45,111,117,116,112,117,116,46,106,115,111,110];
+    let schema: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,46,115,117,109,109,97,114,121,45,114,111,119,115,47,49];
+    let report: [byte; up_to 64] = [109,110,99,115,46,116,101,115,116,45,114,101,115,117,108,116,45,115,117,109,109,97,114,121,47,49];
+    let row: SampleRow = SampleRow { verdict: [80,65,83,83], native_result: SampleCounts { assertions: 2, failures: 0 }, note: [97; 512] };
+    let all: [SampleRow; 257] = [row; 257];
+    let empty: SampleRows = SampleRows { schema_version: schema, rows: [] };
+    let zero: u64 = structured_write(input, schema, empty);
+    let z: ProcessCapture = process_run(invoke(context, command, input, output, []));
+    if zero == 0 || !returned(z, 0) { return false; }
+    let cleared: SummaryReport = structured_read(output, report);
+    if cleared.summary.total != 0 || cleared.summary.assertion_count != 0 { return false; }
+    let one: u64 = structured_write(input, schema, SampleRows { ..empty, rows: [row] });
+    let a: ProcessCapture = process_run(invoke(context, command, input, output, []));
+    if one == 0 || !returned(a, 0) { return false; }
+    let single: SummaryReport = structured_read(output, report);
+    if single.summary.total != 1 || single.summary.passed != 1 || single.summary.assertion_count != 2 { return false; }
+    let full: u64 = structured_write(input, schema, SampleRows { ..empty, rows: all[0..256] });
+    let b: ProcessCapture = process_run(invoke(context, command, input, output, []));
+    if full <= 65536 || !returned(b, 0) { return false; }
+    let many: SummaryReport = structured_read(output, report);
+    if many.summary.total != 256 || many.summary.passed != 256 || many.summary.assertion_count != 512 { return false; }
+    let extra: u64 = structured_write(input, schema, SampleRows { ..empty, rows: all[0..257] });
+    let c: ProcessCapture = process_run(invoke(context, command, input, output, []));
+    if extra <= full || !returned(c, 3) { return false; }
+    let previous: SummaryReport = structured_read(output, report);
+    if previous.summary.total != 256 { return false; }
+    let mixed: ProcessCapture = process_run(invoke(context, command, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,117,109,109,97,114,121,46,106,115,111,110], output, []));
+    if !returned(mixed, 0) { return false; }
+    let invalid: ProcessCapture = process_run(invoke(context, command, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,117,109,109,97,114,121,45,105,110,118,97,108,105,100,46,106,115,111,110], output, []));
+    let overflow: ProcessCapture = process_run(invoke(context, command, [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,115,116,114,117,99,116,117,114,101,100,47,115,117,109,109,97,114,121,45,111,118,101,114,102,108,111,119,46,106,115,111,110], output, []));
+    if !returned(invalid, 4) || !returned(overflow, 4) { return false; }
+    let final: SummaryReport = structured_read(output, report);
+    let s: SummaryCounters = final.summary;
+    return s.total == 5 && s.passed == 2 && s.failed == 1 && s.skipped == 1 && s.unsupported == 1
+        && s.assertion_count == 6 && s.failure_count == 1 && s.assertion_failures == 1;
+}
+
 fn run(context: ApplicationContext) -> (result: ApplicationExit)
     capability compiler
     capability results
@@ -111,6 +168,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_write authorized_by results
 {
     if context.argv_count != 1 { return app.failure([99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    if !summary_cases(context) { return app.failure([115,117,109,109,97,114,121], 1); }
     // Round-trip 16 x 16 complete 8192-byte names. The second page
     // rules out a later duplicate whose first page was identical.
     let in_path: [byte; up_to 1024] = [46,109,110,99,115,47,105,100,101,110,116,105,116,121,45,119,105,110,100,111,119,46,106,115,111,110];

@@ -54,7 +54,7 @@ repeat in capture_contracts requires the updated Gen 10 emitter.
 
 The three selection suites add 27 declarations covering costs, admission
 and page boundaries. The twelve entrypoint applications in the project
-manifest require Language 72fbf60 or later and explicit grants.
+manifest require Language 623682f or later and explicit grants.
 They check status, launcher behavior, compatibility, structured commands and
 Gen 10 execution receipts across the integration fixtures and all 22 suites.
 Two entries check family selectors against the current inventory and a fixture.
@@ -200,3 +200,13 @@ The runner checks the artifact identity on both the execution record and
 the session response. The VM supplies wire values for subsequent folds.
 The integration test crosses a 16-case fold boundary and checks the
 reported compiler and invocation identities without a Language fallback.
+
+
+## Public result summaries
+
+Language 623682f exposes optional objects and tagged JSON scalars to
+`structured_project`. Test now decodes heterogeneous result rows and
+checks numeric counts in `native/mncs/test/summary_rows.mncs`. The
+compatibility runner no longer recovers a declined summary by interpreting
+fields in Python. `tests/structured_entries.mncs` checks publication and
+refusal at the same command boundary used by direct MNCS callers.

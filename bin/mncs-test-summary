@@ -1,0 +1,8 @@
+#!/usr/bin/env -S -- "${MNCS}" run-structured
+{
+  "schema_version": "mncs.structured-entry/1",
+  "descriptor": "../native-applications/test-summary-rows.json",
+  "arguments": ["ROWS.json", "SUMMARY.json"],
+  "structured_grants": ["test_artifact"],
+  "step_budget": 8000000
+}
