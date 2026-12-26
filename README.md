@@ -28,7 +28,25 @@ bin/mncs-test-public-json tests/fixtures/public-json/json-chunks-preserve-utf8-a
 "$MNCS" run-structured bin/mncs-test-digest tests/fixtures/structured/digest.json .mncs/digest.json
 ```
 
-The manifest commands accept raw JSON fields. Use a `manifest` object
+## Manifest review
+
+Use the Gen 10 release compiler with 4,096-byte structured projection
+policies and scalar text inspection. Supply a `mncs.test.manifest-review/1`
+request containing one `manifest` object with its original fields.
+
+```bash
+bin/mncs-test-manifest-review tests/fixtures/manifest-review/wide.json .mncs/review.json
+../mncs-language/target/release/mncs run-app native-applications/test-manifest-review-integration.json --grant-structured test_artifact --step-budget 128000000
+```
+
+Check `valid` in the `mncs.test.manifest-review-result/1` response. Join
+`error` in order for the first diagnostic. A successful review supplies
+header defaults, normalized grants, test kinds, tags, diagnostic prefixes
+and the flag indicating when to supply empty arguments. Preserve explicit
+argument values from the source row at the same index.
+
+The separate header and declaration commands remain available for callers
+using the earlier formats. Use a `manifest` object
 with schema `mncs.test.manifest-input/1` for header and grant validation
 and a `tests` array with schema `mncs.test.declarations/1` for declaration
 validation. Check `valid` and `issue_code` in the output, since an invalid
@@ -43,8 +61,7 @@ bin/mncs-test-manifest-declarations tests/fixtures/manifest-input/declarations.j
 Use distinct relative input and output paths. Choose a shared disposable
 cache with `MNCS_NATIVE_APPLICATION_CACHE_DIR`. The compiler separates builds
 using its embedded build receipt. Structured entries otherwise use the
-descriptor cache. Python compatibility callers retain their per-toolchain
-Git common-directory cache for older compilers.
+descriptor cache. The compatibility adapter selects the compiler's shared workspace cache.
 
 ## Family checks
 

@@ -1,0 +1,1 @@
+{"schema_version":"mncs.test.manifest-review/1","manifest":{"schema_version":"mncs.test-manifest/1","name":"native-manifest-validation","source":"source.mncs","module":"fixture.native_manifest_validation","tests":[{"id":"case","entry":"run","kind":"unit"},{"id":"case","entry":"run","kind":"unit"}]}}

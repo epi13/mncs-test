@@ -1,0 +1,9 @@
+schema_version = 'mncs.test-manifest/1'
+name = 'invalid-native-declaration'
+source = '../../self_suite.mncs'
+module = 'tests.self_suite'
+
+[[tests]]
+id = 'case'
+entry = 'run'
+kind = 'invalid-kind'

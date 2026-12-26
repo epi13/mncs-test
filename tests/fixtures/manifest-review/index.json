@@ -1,0 +1,582 @@
+{
+  "schema_version": "mncs.test.manifest-review-cases/1",
+  "cases": [
+    {
+      "path": "tests/fixtures/manifest-review/declarations.json",
+      "error": "",
+      "digest": [
+        75,
+        2,
+        204,
+        28,
+        95,
+        118,
+        23,
+        70,
+        244,
+        188,
+        241,
+        43,
+        75,
+        20,
+        252,
+        151,
+        236,
+        128,
+        93,
+        226,
+        79,
+        11,
+        212,
+        205,
+        144,
+        149,
+        108,
+        65,
+        132,
+        155,
+        115,
+        126
+      ]
+    },
+    {
+      "path": "tests/fixtures/manifest-review/float-one.json",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-1024.json",
+      "error": "",
+      "digest": [
+        200,
+        165,
+        209,
+        47,
+        51,
+        195,
+        28,
+        175,
+        115,
+        220,
+        58,
+        78,
+        244,
+        15,
+        115,
+        207,
+        25,
+        85,
+        119,
+        108,
+        240,
+        218,
+        196,
+        112,
+        45,
+        115,
+        199,
+        79,
+        217,
+        67,
+        57,
+        196
+      ]
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-4096.json",
+      "error": "",
+      "digest": [
+        242,
+        174,
+        207,
+        155,
+        156,
+        190,
+        235,
+        91,
+        108,
+        252,
+        59,
+        195,
+        251,
+        40,
+        137,
+        156,
+        43,
+        238,
+        99,
+        220,
+        38,
+        105,
+        231,
+        69,
+        239,
+        176,
+        141,
+        210,
+        35,
+        255,
+        171,
+        142
+      ]
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-4097.json",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-boolean.json",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-duplicate-identity.json",
+      "error": "host_grant_sets[1].test_case_identity must be unique and non-empty",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-duplicate-locator.json",
+      "error": "host_grant_sets[0] contains a duplicate capability and locator",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-empty-grants.json",
+      "error": "host_grant_sets[0].grants must be a non-empty array",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-extra-key.json",
+      "error": "host_grant_sets[0].grants[0] is malformed",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-extra-set-key.json",
+      "error": "host_grant_sets[0] must contain only test_case_identity and grants",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-fraction.json",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-missing-capability.json",
+      "error": "host_grant_sets[0].grants[0] needs capability and locator strings",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-negative.json",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/grant-too-large.json",
+      "error": "host_grant_sets[0].grants[0].bytes must be a bounded byte array",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-blank-name.json",
+      "error": "manifest field 'name' must be a non-empty string",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-blank-profile.json",
+      "error": "profile must be a non-empty string",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-boolean-budget.json",
+      "error": "step_budget must be a positive integer",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-defaults.json",
+      "error": "",
+      "digest": [
+        218,
+        164,
+        117,
+        16,
+        156,
+        175,
+        234,
+        112,
+        63,
+        16,
+        211,
+        223,
+        221,
+        174,
+        145,
+        137,
+        245,
+        173,
+        82,
+        0,
+        112,
+        36,
+        58,
+        153,
+        81,
+        183,
+        197,
+        181,
+        221,
+        109,
+        23,
+        109
+      ]
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-empty-library.json",
+      "error": "libraries must be an array of non-empty strings",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-empty-source.json",
+      "error": "manifest field 'source' must be a non-empty string",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-explicit.json",
+      "error": "",
+      "digest": [
+        81,
+        87,
+        145,
+        77,
+        160,
+        208,
+        185,
+        12,
+        112,
+        42,
+        96,
+        182,
+        39,
+        78,
+        182,
+        119,
+        32,
+        128,
+        215,
+        17,
+        201,
+        20,
+        56,
+        150,
+        2,
+        32,
+        41,
+        222,
+        189,
+        193,
+        136,
+        200
+      ]
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-invalid-suite.json",
+      "error": "suite must be a string when present",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-missing-module.json",
+      "error": "manifest field 'module' must be a non-empty string",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-null-libraries.json",
+      "error": "libraries must be an array of non-empty strings",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-precedence.json",
+      "error": "manifest field 'name' must be a non-empty string",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-schema.json",
+      "error": "schema_version must be mncs.test-manifest/1",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/header-zero-timeout.json",
+      "error": "timeout_seconds must be a positive integer",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-bad-diagnostic.json",
+      "error": "tests[0].diagnostic_codes must contain diagnostic code prefixes",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-blank-id.json",
+      "error": "tests[0].id must be unique and non-empty",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-boolean-step-budget.json",
+      "error": "tests[0].step_budget must be a non-negative integer",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-duplicate-id.json",
+      "error": "tests[1].id must be unique and non-empty",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-invalid-arguments.json",
+      "error": "tests[0].arguments must be an array",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-invalid-command-kind.json",
+      "error": "tests[0].kind is unsupported: 'invalid-kind'",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-invalid-tag.json",
+      "error": "tests[0].tags must be an array of strings",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-negative-case-index.json",
+      "error": "tests[0].case_index must be a non-negative integer",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-precedence.json",
+      "error": "tests[0].kind is unsupported: 'unknown'",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-unknown-kind.json",
+      "error": "tests[0].kind is unsupported: 'unknown'",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/test-unknown-status.json",
+      "error": "tests[0].expected_status is invalid: 'not-a-status'",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/unicode-blank.json",
+      "error": "tests[0].id must be unique and non-empty",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/null-grants.json",
+      "error": "host_grant_sets must be an array when present",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/null-tests.json",
+      "error": "tests must be an array when present",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/non-table-row.json",
+      "error": "tests[0] must be a table",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/no-entry.json",
+      "error": "tests[0].entry must be a non-empty string",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/wide.json",
+      "error": "",
+      "digest": [
+        88,
+        111,
+        181,
+        102,
+        218,
+        163,
+        133,
+        49,
+        208,
+        148,
+        59,
+        131,
+        39,
+        242,
+        98,
+        23,
+        68,
+        176,
+        93,
+        18,
+        21,
+        168,
+        150,
+        205,
+        188,
+        178,
+        75,
+        205,
+        201,
+        32,
+        176,
+        234
+      ]
+    },
+    {
+      "path": "tests/fixtures/manifest-review/wide-grants-duplicate.json",
+      "error": "host_grant_sets[16].test_case_identity must be unique and non-empty",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/wide-tests-duplicate.json",
+      "error": "tests[16].id must be unique and non-empty",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/wide-order.json",
+      "error": "host_grant_sets[16].grants[1].bytes must be a bounded byte array",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/long-prefix.json",
+      "error": "tests[0].diagnostic_codes prefixes must be at most 512 UTF-8 bytes",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/max-prefixes.json",
+      "error": "",
+      "digest": [
+        84,
+        90,
+        2,
+        116,
+        94,
+        28,
+        6,
+        67,
+        81,
+        111,
+        124,
+        84,
+        219,
+        229,
+        38,
+        135,
+        182,
+        70,
+        85,
+        108,
+        26,
+        155,
+        22,
+        128,
+        210,
+        236,
+        238,
+        230,
+        208,
+        122,
+        201,
+        191
+      ]
+    },
+    {
+      "path": "tests/fixtures/manifest-review/many-prefixes.json",
+      "error": "tests[0].diagnostic_codes may contain at most 1024 prefixes",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/full-grant.json",
+      "error": "",
+      "digest": [
+        67,
+        42,
+        71,
+        248,
+        132,
+        143,
+        128,
+        83,
+        186,
+        90,
+        222,
+        240,
+        139,
+        182,
+        231,
+        121,
+        74,
+        13,
+        25,
+        47,
+        75,
+        170,
+        218,
+        209,
+        42,
+        187,
+        199,
+        187,
+        114,
+        27,
+        4,
+        251
+      ]
+    },
+    {
+      "path": "tests/fixtures/manifest-review/boolean-kind.json",
+      "error": "tests[0].kind is unsupported: True",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/numeric-status.json",
+      "error": "tests[0].expected_status is invalid: -42",
+      "digest": []
+    },
+    {
+      "path": "tests/fixtures/manifest-review/unicode-prefix.json",
+      "error": "",
+      "digest": [
+        12,
+        197,
+        45,
+        139,
+        163,
+        96,
+        127,
+        92,
+        140,
+        230,
+        68,
+        72,
+        68,
+        21,
+        240,
+        45,
+        65,
+        181,
+        220,
+        219,
+        71,
+        132,
+        218,
+        213,
+        200,
+        112,
+        64,
+        155,
+        255,
+        140,
+        184,
+        69
+      ]
+    },
+    {
+      "path": "tests/fixtures/manifest-review/quoted-kind.json",
+      "error": "tests[0].kind is unsupported: \"bad'kind\"",
+      "digest": []
+    }
+  ]
+}

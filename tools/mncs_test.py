@@ -77,12 +77,8 @@ PUBLIC_RESULT_JSON_MAX_OUTPUT_BYTES = 65536
 PUBLIC_RESULT_TEXT_MAX_INPUT_BYTES = 1_048_576
 CHECK_RESULT_JSON_NATIVE_MAX_DOCUMENT_BYTES = 16896
 MANIFEST_SCHEMA = "mncs.test-manifest/1"
-MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA = "mncs.test.declarations/1"
-MANIFEST_TEST_VALIDATION_RESULT_SCHEMA = "mncs.test.manifest-test-validation/2"
-MANIFEST_PRETEST_VALIDATION_REQUEST_SCHEMA = "mncs.test.manifest-input/1"
-MANIFEST_PRETEST_VALIDATION_RESULT_SCHEMA = "mncs.test.manifest-pretest-validation/3"
-MANIFEST_TEST_VALIDATION_MAX_TESTS = 16
-MANIFEST_HOST_GRANT_VALIDATION_MAX_SETS = 16
+MANIFEST_REVIEW_SCHEMA = "mncs.test.manifest-review/1"
+MANIFEST_REVIEW_RESULT = "mncs.test.manifest-review-result/1"
 DISCOVERY_SCHEMA = "mncs.test-discovery/1"
 INVENTORY_SCHEMA = "mncs.test-inventory/1"
 EXPERIMENT_PROJECTION_SCHEMA = "mncs.test-experiment/1"
@@ -129,28 +125,6 @@ EXIT_TIMEOUT = 5
 EXIT_UNSUPPORTED = 6
 
 VERDICTS = ("PASS", "FAIL", "UNKNOWN")
-EXECUTION_STATUSES = {
-    "returned",
-    "runtime_failure",
-    "unsupported",
-    "budget_exhausted",
-    "invalid_request",
-}
-TEST_KINDS = {
-    "unit",
-    "specification",
-    "integration",
-    "property",
-    "snapshot",
-    "regression",
-    "compile-pass",
-    "compile-fail",
-    "diagnostic",
-    "runtime-failure",
-    "skip",
-    "unsupported",
-}
-DIAGNOSTIC_CODE = re.compile(r"^[A-Z][A-Z0-9_-]*")
 
 
 
@@ -1512,491 +1486,68 @@ def resolve_run_mncs(binary: str | None, execution: str, cwd: Path) -> str:
     return resolve_mncs(binary, cwd)
 
 
-def _manifest_wire_request(schema: str, **fields: Any) -> bytes | None:
-    """Pass unclassified TOML values through the structured JSON boundary."""
-    try:
-        return json.dumps(
-            {"schema_version": schema, **fields}, allow_nan=False,
-            ensure_ascii=False, separators=(",", ":"),
-        ).encode()
-    except (TypeError, UnicodeEncodeError, ValueError, RecursionError):
-        # TOML dates and non-finite numbers have no native JSON representation.
-        return None
-
-
-def _native_manifest_pretest_validation(
-    raw_manifest: dict[str, Any], grant_sets: Any, *, mncs: str | None, cwd: Path | None,
-    environment: dict[str, str] | None,
-) -> dict[str, Any] | None:
-    if mncs is None or cwd is None or environment is None:
-        return None
-    binary = resolve_mncs(mncs, cwd)
-    if not Path(binary).is_file() or not os.access(binary, os.X_OK):
-        return None
-    if isinstance(grant_sets, list) and len(grant_sets) > MANIFEST_HOST_GRANT_VALIDATION_MAX_SETS:
-        return None
-    request = _manifest_wire_request(
-        MANIFEST_PRETEST_VALIDATION_REQUEST_SCHEMA,
-        manifest={key: value for key, value in raw_manifest.items() if key != "tests"},
-    )
-    if request is None:
-        return None
-    try:
-        result = run_native_app(
-            "test-manifest-header.json", request,
-            request_schema=MANIFEST_PRETEST_VALIDATION_REQUEST_SCHEMA,
-            result_schema=MANIFEST_PRETEST_VALIDATION_RESULT_SCHEMA,
-            mncs=binary, cwd=cwd, environment=environment,
-            step_budget=8_000_000,
-        )
-    except NativeInputBoundError:
-        return None
-    except (NativeBudgetExhaustedError, NativeTransportError) as error:
-        raise AdapterError(f"native Test manifest pre-test validation failed: {error}") from error
-    if (
-        result.get("schema_version") != MANIFEST_PRETEST_VALIDATION_RESULT_SCHEMA
-        or type(result.get("supported")) is not bool or not result["supported"]
-        or type(result.get("valid")) is not bool
-        or any(type(result.get(field)) is not int for field in (
-            "issue_code", "set_index", "grant_index", "normalized_set_count"))
-        or not isinstance(result.get("normalized_sets"), list)
-        or not isinstance(result.get("normalized_header"), dict)
-        or result["normalized_set_count"] != len(result["normalized_sets"])
-    ):
-        raise AdapterError("MNCS manifest pre-test validator returned malformed result metadata")
-    if result["valid"] != (result["issue_code"] == 0):
-        raise AdapterError("MNCS manifest pre-test validator returned inconsistent validity metadata")
-    if result["valid"] and result["normalized_set_count"] != len(grant_sets):
-        raise AdapterError("MNCS manifest pre-test validator returned an incomplete normalized grant projection")
-    if result["valid"]:
-        header = result["normalized_header"]
-        libraries = header.get("libraries")
-        if (
-            not isinstance(libraries, list)
-            or type(header.get("library_count")) is not int
-            or header["library_count"] != len(libraries)
-            or len(libraries) > 16
-            or type(header.get("step_budget")) is not int
-            or header["step_budget"] <= 0
-            or type(header.get("timeout_seconds")) is not int
-            or header["timeout_seconds"] <= 0
-        ):
-            raise AdapterError("MNCS manifest pre-test validator returned malformed header normalization")
-        _manifest_native_text(header.get("profile"), "profile")
-        for library in libraries:
-            if not _manifest_native_text(library, "library"):
-                raise AdapterError("MNCS manifest pre-test validator returned an empty library path")
-    if result["issue_code"] in (11, 12, 13, 14, 15, 16, 17) and not 0 <= result["set_index"] < len(grant_sets):
-        raise AdapterError("MNCS manifest pre-test validator returned an out-of-range set index")
-    if result["issue_code"] in (14, 15, 16, 17):
-        grant_set = grant_sets[result["set_index"]]
-        if not isinstance(grant_set, dict):
-            raise AdapterError("MNCS manifest pre-test validator returned a grant for a non-table set")
-        grants = grant_set.get("grants")
-        if not isinstance(grants, list) or not 0 <= result["grant_index"] < len(grants):
-            raise AdapterError("MNCS manifest pre-test validator returned an out-of-range grant index")
-    return result
-
-
-def _manifest_native_text(value: Any, field: str) -> str:
-    if not isinstance(value, dict) or value.get("is_string") is not True:
-        raise AdapterError(f"MNCS normalized manifest grant {field} is not a string")
-    encoded = value.get("bytes")
-    if isinstance(encoded, str):
-        return encoded
-    if not isinstance(encoded, list) or any(
-        type(item) is not int or not 0 <= item <= 255 for item in encoded
-    ):
-        raise AdapterError(f"MNCS normalized manifest grant {field} has malformed bytes")
-    try:
-        return bytes(encoded).decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise AdapterError(f"MNCS normalized manifest grant {field} is not valid UTF-8") from error
-
-
-def _manifest_normalized_host_grant_sets(result: dict[str, Any]) -> list[dict[str, Any]]:
-    sets = result.get("normalized_sets")
-    if not isinstance(sets, list) or len(sets) != result.get("normalized_set_count"):
-        raise AdapterError("MNCS normalized manifest grant sets are malformed")
-    normalized_sets: list[dict[str, Any]] = []
-    for set_index, item in enumerate(sets):
-        if not isinstance(item, dict) or item.get("is_table") is not True or item.get("grants_are_array") is not True:
-            raise AdapterError(f"MNCS normalized manifest grant set {set_index} is malformed")
-        identity = _manifest_native_text(item.get("test_case_identity"), "test_case_identity")
-        grants = item.get("grants")
-        if not isinstance(grants, list) or not grants:
-            raise AdapterError(f"MNCS normalized manifest grant set {set_index} has malformed grants")
-        normalized_grants: list[dict[str, Any]] = []
-        for grant_index, grant in enumerate(grants):
-            if not isinstance(grant, dict) or grant.get("is_table") is not True or grant.get("bytes_are_array") is not True:
-                raise AdapterError(f"MNCS normalized manifest grant {set_index}:{grant_index} is malformed")
-            capability = _manifest_native_text(grant.get("capability_name"), "capability")
-            locator = _manifest_native_text(grant.get("locator"), "locator")
-            byte_values = grant.get("byte_values")
-            if (
-                not isinstance(byte_values, list)
-                or type(grant.get("byte_count")) is not int
-                or grant["byte_count"] != len(byte_values)
-            ):
-                raise AdapterError(f"MNCS normalized manifest grant {set_index}:{grant_index} has malformed bytes")
-            decoded_bytes: list[int] = []
-            for value in byte_values:
-                if (
-                    not isinstance(value, dict)
-                    or type(value.get("value")) is not int
-                    or not 0 <= value["value"] <= 255
-                ):
-                    raise AdapterError(f"MNCS normalized manifest grant {set_index}:{grant_index} has an invalid byte")
-                decoded_bytes.append(value["value"])
-            normalized_grants.append({"capability": capability, "locator": locator, "bytes": decoded_bytes})
-        normalized_sets.append({"test_case_identity": identity, "grants": normalized_grants})
-    return normalized_sets
-
-
-def _manifest_normalized_pretest_header(result: dict[str, Any]) -> dict[str, Any]:
-    header = result.get("normalized_header")
-    if not isinstance(header, dict):
-        raise AdapterError("MNCS normalized manifest header is malformed")
-    libraries = header.get("libraries")
-    if not isinstance(libraries, list) or len(libraries) != header.get("library_count"):
-        raise AdapterError("MNCS normalized manifest libraries are malformed")
-    return {
-        "profile": _manifest_native_text(header.get("profile"), "profile"),
-        "step_budget": header.get("step_budget"),
-        "timeout_seconds": header.get("timeout_seconds"),
-        "libraries": [
-            _manifest_native_text(value, "library") for value in libraries
-        ],
-    }
-
-
-def _manifest_pretest_validation_error(result: dict[str, Any]) -> str:
-    set_index, grant_index = result["set_index"], result["grant_index"]
-    code = result["issue_code"]
-    if code == 1:
-        return f"schema_version must be {MANIFEST_SCHEMA}"
-    if code in (2, 3, 4):
-        field = {2: "name", 3: "source", 4: "module"}[code]
-        return f"manifest field {field!r} must be a non-empty string"
-    if code == 5:
-        return "suite must be a string when present"
-    if code == 6:
-        return "profile must be a non-empty string"
-    if code == 7:
-        return "step_budget must be a positive integer"
-    if code == 8:
-        return "timeout_seconds must be a positive integer"
-    if code == 9:
-        return "libraries must be an array of non-empty strings"
-    if code == 10:
-        return "host_grant_sets must be an array when present"
-    if code == 11:
-        return f"host_grant_sets[{set_index}] must contain only test_case_identity and grants"
-    if code == 12:
-        return f"host_grant_sets[{set_index}].test_case_identity must be unique and non-empty"
-    if code == 13:
-        return f"host_grant_sets[{set_index}].grants must be a non-empty array"
-    if code == 14:
-        return f"host_grant_sets[{set_index}].grants[{grant_index}] is malformed"
-    if code == 15:
-        return f"host_grant_sets[{set_index}].grants[{grant_index}] needs capability and locator strings"
-    if code == 16:
-        return f"host_grant_sets[{set_index}].grants[{grant_index}].bytes must be a bounded byte array"
-    if code == 17:
-        return f"host_grant_sets[{set_index}] contains a duplicate capability and locator"
-    raise AdapterError(f"MNCS manifest pre-test validator returned unknown issue code {code}")
-
-
-def _validate_manifest_header_host(raw: dict[str, Any]) -> list[str]:
-    if raw.get("schema_version") != MANIFEST_SCHEMA:
-        raise ManifestError(f"schema_version must be {MANIFEST_SCHEMA}")
-    for field in ("name", "source", "module"):
-        if not isinstance(raw.get(field), str) or not raw[field].strip():
-            raise ManifestError(f"manifest field {field!r} must be a non-empty string")
-    if "suite" in raw and raw["suite"] is not None and not isinstance(raw["suite"], str):
-        raise ManifestError("suite must be a string when present")
-    profile = raw.get("profile", "0.17")
-    if not isinstance(profile, str) or not profile:
-        raise ManifestError("profile must be a non-empty string")
-    for field in ("step_budget", "timeout_seconds"):
-        if field in raw and (
-            not isinstance(raw[field], int) or isinstance(raw[field], bool) or raw[field] <= 0
-        ):
-            raise ManifestError(f"{field} must be a positive integer")
-    libraries = raw.get("libraries", [])
-    if not isinstance(libraries, list) or not all(
-        isinstance(item, str) and item for item in libraries
-    ):
-        raise ManifestError("libraries must be an array of non-empty strings")
-    return libraries
-
-
-def _validate_host_grant_sets_host(raw_grant_sets: list[Any]) -> list[dict[str, Any]]:
-    grant_set_ids: set[str] = set()
-    host_grant_sets: list[dict[str, Any]] = []
-    for index, item in enumerate(raw_grant_sets):
-        if not isinstance(item, dict) or set(item) != {"test_case_identity", "grants"}:
-            raise ManifestError(f"host_grant_sets[{index}] must contain only test_case_identity and grants")
-        test_identity = item.get("test_case_identity")
-        grants = item.get("grants")
-        if not isinstance(test_identity, str) or not test_identity or test_identity in grant_set_ids:
-            raise ManifestError(f"host_grant_sets[{index}].test_case_identity must be unique and non-empty")
-        if not isinstance(grants, list) or not grants:
-            raise ManifestError(f"host_grant_sets[{index}].grants must be a non-empty array")
-        normalized_grants: list[dict[str, Any]] = []
-        seen_grants: set[tuple[str, str]] = set()
-        for grant_index, grant in enumerate(grants):
-            if not isinstance(grant, dict) or set(grant) - {"capability", "locator", "bytes"}:
-                raise ManifestError(f"host_grant_sets[{index}].grants[{grant_index}] is malformed")
-            capability = grant.get("capability")
-            locator = grant.get("locator", "")
-            grant_bytes = grant.get("bytes", [])
-            if not isinstance(capability, str) or not capability or not isinstance(locator, str):
-                raise ManifestError(f"host_grant_sets[{index}].grants[{grant_index}] needs capability and locator strings")
-            if (
-                not isinstance(grant_bytes, list)
-                or len(grant_bytes) > 4096
-                or any(not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 255 for value in grant_bytes)
-            ):
-                raise ManifestError(f"host_grant_sets[{index}].grants[{grant_index}].bytes must be a bounded byte array")
-            identity = (capability, locator)
-            if identity in seen_grants:
-                raise ManifestError(f"host_grant_sets[{index}] contains a duplicate capability and locator")
-            seen_grants.add(identity)
-            normalized_grants.append({"capability": capability, "locator": locator, "bytes": grant_bytes})
-        grant_set_ids.add(test_identity)
-        host_grant_sets.append({"test_case_identity": test_identity, "grants": normalized_grants})
-    return host_grant_sets
-
-
-def _native_manifest_test_validation(
-    tests: Any, *, mncs: str | None, cwd: Path | None,
-    environment: dict[str, str] | None,
-) -> dict[str, Any] | None:
-    if mncs is None or cwd is None or environment is None:
-        return None
-    binary = resolve_mncs(mncs, cwd)
-    if not Path(binary).is_file() or not os.access(binary, os.X_OK):
-        return None
-    if isinstance(tests, list) and len(tests) > MANIFEST_TEST_VALIDATION_MAX_TESTS:
-        return None
-    request = _manifest_wire_request(MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA, tests=tests)
-    if request is None:
-        return None
-    try:
-        result = run_native_app(
-            "test-manifest-declarations.json", request,
-            request_schema=MANIFEST_TEST_VALIDATION_REQUEST_SCHEMA,
-            result_schema=MANIFEST_TEST_VALIDATION_RESULT_SCHEMA,
-            mncs=binary, cwd=cwd, environment=environment,
-            step_budget=8_000_000,
-        )
-    except NativeInputBoundError:
-        return None
-    except (NativeBudgetExhaustedError, NativeTransportError) as error:
-        raise AdapterError(f"native Test manifest declaration validation failed: {error}") from error
-    if (
-        result.get("schema_version") != MANIFEST_TEST_VALIDATION_RESULT_SCHEMA
-        or type(result.get("supported")) is not bool or not result["supported"]
-        or type(result.get("valid")) is not bool
-        or any(type(result.get(field)) is not int for field in (
-            "issue_code", "test_index", "field_index", "item_index", "normalized_test_count"))
-        or not isinstance(result.get("normalized_tests"), list)
-        or len(result["normalized_tests"]) != MANIFEST_TEST_VALIDATION_MAX_TESTS
-    ):
-        raise AdapterError("MNCS manifest declaration validator returned malformed result metadata")
-    if result["valid"] != (result["issue_code"] == 0):
-        raise AdapterError("MNCS manifest declaration validator returned inconsistent validity metadata")
-    if result["normalized_test_count"] != (len(tests) if result["valid"] else 0):
-        raise AdapterError("MNCS manifest declaration validator returned inconsistent normalization metadata")
-    if result["issue_code"] == 1 and not isinstance(tests, list):
-        raise ManifestError("tests must be an array when present")
-    if not result["valid"] and not 0 <= result["test_index"] < len(tests):
-        raise AdapterError("MNCS manifest declaration validator returned an out-of-range test index")
-    if result["issue_code"] == 8 and result["field_index"] not in range(4):
-        raise AdapterError("MNCS manifest declaration validator returned an unknown numeric field")
-    return result
-
-
-def _manifest_normalized_test_projection(
-    result: dict[str, Any], tests: list[Any],
-) -> list[dict[str, Any]]:
-    """Decode MNCS-selected manifest defaults while preserving opaque arguments."""
-    if not tests:
-        return []
-    rows = result.get("normalized_tests")
-    count = result.get("normalized_test_count")
-    if not isinstance(rows, list) or type(count) is not int or count != len(tests):
-        raise AdapterError("MNCS manifest declaration validator returned incomplete normalized tests")
-    normalized: list[dict[str, Any]] = []
-    for index, raw in enumerate(tests):
-        if not isinstance(raw, dict):
-            raise AdapterError("MNCS manifest declaration validator normalized a non-table row")
-        row = rows[index]
-        if not isinstance(row, dict) or type(row.get("arguments_defaulted")) is not bool:
-            raise AdapterError(f"MNCS normalized manifest test {index} is malformed")
-        kind = _manifest_native_text(row.get("kind"), "kind")
-        tags_value = row.get("tags")
-        diagnostics_value = row.get("diagnostic_codes")
-        if not isinstance(tags_value, list) or not isinstance(diagnostics_value, list):
-            raise AdapterError(f"MNCS normalized manifest test {index} has malformed arrays")
-        tags = [_manifest_native_text(value, "tag") for value in tags_value]
-        diagnostics = [
-            _manifest_native_text(value, "diagnostic code") for value in diagnostics_value
-        ]
-        expected_kind = raw["kind"] if "kind" in raw else "unit"
-        expected_tags = raw["tags"] if "tags" in raw else []
-        expected_diagnostics = raw["diagnostic_codes"] if "diagnostic_codes" in raw else []
-        if (
-            kind != expected_kind or tags != expected_tags or diagnostics != expected_diagnostics
-            or row["arguments_defaulted"] != ("arguments" not in raw)
-        ):
-            raise AdapterError(f"MNCS normalized manifest test {index} disagrees with its request")
-        normalized.append({
-            "kind": kind,
-            "tags": tags,
-            "arguments_defaulted": row["arguments_defaulted"],
-            "diagnostic_codes": diagnostics,
-        })
-    return normalized
-
-
-def _manifest_test_validation_error(result: dict[str, Any], tests: list[Any]) -> str:
-    code, index = result["issue_code"], result["test_index"]
-    if code == 2:
-        return f"tests[{index}] must be a table"
-    if code == 3:
-        return f"tests[{index}].id must be unique and non-empty"
-    if code == 4:
-        return f"tests[{index}].entry must be a non-empty string"
-    if code == 5:
-        return f"tests[{index}].kind is unsupported: {tests[index].get('kind', 'unit')!r}"
-    if code == 6:
-        return f"tests[{index}].tags must be an array of strings"
-    if code == 7:
-        return f"tests[{index}].arguments must be an array"
-    if code == 8:
-        field = ("step_budget", "timeout_seconds", "seed", "case_index")[result["field_index"]]
-        return f"tests[{index}].{field} must be a non-negative integer"
-    if code == 9:
-        return f"tests[{index}].expected_status is invalid: {tests[index].get('expected_status')!r}"
-    if code == 10:
-        return f"tests[{index}].diagnostic_codes must contain diagnostic code prefixes"
-    if code == 11:
-        return f"tests[{index}].diagnostic_codes may contain at most {MAX_DIAGNOSTIC_EXPECTATIONS} prefixes"
-    if code == 12:
-        return f"tests[{index}].diagnostic_codes prefixes must be at most {MAX_DIAGNOSTIC_CODE_BYTES} UTF-8 bytes"
-    raise AdapterError(f"MNCS manifest declaration validator returned unknown issue code {code}")
-
-
-def _validate_manifest_tests_host(tests: list[Any]) -> list[dict[str, Any]]:
-    """Compatibility oracle for test declarations outside the native bound."""
-    seen: set[str] = set()
-    normalized_tests: list[dict[str, Any]] = []
-    for index, item in enumerate(tests):
-        if not isinstance(item, dict):
-            raise ManifestError(f"tests[{index}] must be a table")
-        test_id, entry = item.get("id"), item.get("entry")
-        kind = item.get("kind", "unit")
-        if not isinstance(test_id, str) or not test_id.strip() or test_id in seen:
-            raise ManifestError(f"tests[{index}].id must be unique and non-empty")
-        if not isinstance(entry, str) or not entry.strip():
-            raise ManifestError(f"tests[{index}].entry must be a non-empty string")
-        if kind not in TEST_KINDS:
-            raise ManifestError(f"tests[{index}].kind is unsupported: {kind!r}")
-        tags = item.get("tags", [])
-        if not isinstance(tags, list) or not all(isinstance(tag, str) and tag for tag in tags):
-            raise ManifestError(f"tests[{index}].tags must be an array of strings")
-        if not isinstance(item.get("arguments", []), list):
-            raise ManifestError(f"tests[{index}].arguments must be an array")
-        for numeric in ("step_budget", "timeout_seconds", "seed", "case_index"):
-            if numeric in item and (not isinstance(item[numeric], int) or isinstance(item[numeric], bool) or item[numeric] < 0):
-                raise ManifestError(f"tests[{index}].{numeric} must be a non-negative integer")
-        expected_status = item.get("expected_status")
-        if expected_status is not None and expected_status not in EXECUTION_STATUSES:
-            raise ManifestError(f"tests[{index}].expected_status is invalid: {expected_status!r}")
-        diagnostic_codes = item.get("diagnostic_codes", [])
-        if not isinstance(diagnostic_codes, list) or not all(
-            isinstance(code, str) and DIAGNOSTIC_CODE.match(code) for code in diagnostic_codes
-        ):
-            raise ManifestError(f"tests[{index}].diagnostic_codes must contain diagnostic code prefixes")
-        if len(diagnostic_codes) > MAX_DIAGNOSTIC_EXPECTATIONS:
-            raise ManifestError(
-                f"tests[{index}].diagnostic_codes may contain at most {MAX_DIAGNOSTIC_EXPECTATIONS} prefixes"
-            )
-        for code in diagnostic_codes:
-            try:
-                code_bytes = code.encode("utf-8")
-            except UnicodeEncodeError as error:
-                raise ManifestError(
-                    f"tests[{index}].diagnostic_codes must contain valid UTF-8 prefixes"
-                ) from error
-            if len(code_bytes) > MAX_DIAGNOSTIC_CODE_BYTES:
-                raise ManifestError(
-                    f"tests[{index}].diagnostic_codes prefixes must be at most {MAX_DIAGNOSTIC_CODE_BYTES} UTF-8 bytes"
-                )
-        seen.add(test_id)
-        normalized = dict(item)
-        normalized.setdefault("kind", "unit")
-        normalized.setdefault("tags", [])
-        normalized.setdefault("arguments", [])
-        normalized.setdefault("diagnostic_codes", [])
-        normalized_tests.append(normalized)
-    return normalized_tests
-
-
 def validate_manifest(
     raw: Any, manifest_path: Path, *, mncs: str | None = None,
     cwd: Path | None = None, environment: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ManifestError("manifest must be a TOML table")
-    raw_grant_sets = raw.get("host_grant_sets", [])
-    native_header_defaults = None
-    native_pretest_validation = _native_manifest_pretest_validation(
-        raw, raw_grant_sets, mncs=mncs, cwd=cwd, environment=environment,
-    )
-    if native_pretest_validation is None:
-        libraries = _validate_manifest_header_host(raw)
-        if not isinstance(raw_grant_sets, list):
-            raise ManifestError("host_grant_sets must be an array when present")
-        host_grant_sets = _validate_host_grant_sets_host(raw_grant_sets)
-    elif not native_pretest_validation["valid"]:
-        raise ManifestError(_manifest_pretest_validation_error(native_pretest_validation))
-    else:
-        native_header_defaults = _manifest_normalized_pretest_header(native_pretest_validation)
-        libraries = native_header_defaults["libraries"]
-        host_grant_sets = _manifest_normalized_host_grant_sets(native_pretest_validation)
-    if native_header_defaults is None:
-        profile = raw.get("profile", "0.17")
-        step_budget = raw.get("step_budget", 100000)
-        timeout_seconds = raw.get("timeout_seconds", 60)
-    else:
-        profile = native_header_defaults["profile"]
-        step_budget = native_header_defaults["step_budget"]
-        timeout_seconds = native_header_defaults["timeout_seconds"]
+    root = Path(__file__).resolve().parents[1]
+    cwd = cwd or root
+    if environment is None:
+        environment = native_application_environment(root)
+    selected = mncs or environment.get("MNCS") or environment.get("MNCS_BINARY")
+    if not selected:
+        selected = str(root.parent / "mncs-language/target/release/mncs")
+    try:
+        request = json.dumps(
+            {"schema_version": MANIFEST_REVIEW_SCHEMA, "manifest": raw},
+            allow_nan=False, ensure_ascii=False, separators=(",", ":"),
+        ).encode()
+    except (TypeError, ValueError, RecursionError) as error:
+        raise ManifestError(f"manifest cannot be represented as structured input: {error}") from error
+    try:
+        review = run_native_app(
+            "test-manifest-review.json", request,
+            request_schema=MANIFEST_REVIEW_SCHEMA, result_schema=MANIFEST_REVIEW_RESULT,
+            mncs=resolve_mncs(selected, cwd), cwd=cwd, environment=environment,
+            step_budget=128_000_000,
+        )
+    except NativeInputBoundError as error:
+        raise ManifestError(f"manifest exceeds the native input bounds: {error}") from error
+    except (NativeBudgetExhaustedError, NativeTransportError) as error:
+        raise AdapterError(f"native Test manifest review failed: {error}") from error
+    if review.get("valid") is False:
+        parts = review.get("error")
+        if not isinstance(parts, list) or not parts or not all(isinstance(p, str) for p in parts):
+            raise AdapterError("MNCS manifest review omitted its diagnostic")
+        raise ManifestError("".join(parts))
     tests = raw.get("tests", [])
-    native_validation = _native_manifest_test_validation(
-        tests, mncs=mncs, cwd=cwd, environment=environment,
-    )
-    if native_validation is None:
-        if not isinstance(tests, list):
-            raise ManifestError("tests must be an array when present")
-        normalized_tests = _validate_manifest_tests_host(tests)
-    elif not native_validation["valid"]:
-        raise ManifestError(_manifest_test_validation_error(native_validation, tests))
-    else:
-        normalized_tests = []
-        test_defaults = _manifest_normalized_test_projection(native_validation, tests)
-        for item, defaults in zip(tests, test_defaults):
-            assert isinstance(item, dict)  # The native app already rejected non-table rows.
-            normalized = dict(item)
-            normalized["kind"] = defaults["kind"]
-            normalized["tags"] = defaults["tags"]
-            if defaults["arguments_defaulted"]:
-                normalized["arguments"] = []
-            normalized["diagnostic_codes"] = defaults["diagnostic_codes"]
-            normalized_tests.append(normalized)
+    rows = review.get("tests")
+    sets = review.get("host_grant_sets")
+    libraries = review.get("libraries")
+    if (review.get("valid") is not True or review.get("error") != []
+            or not isinstance(rows, list) or len(rows) != len(tests)
+            or not isinstance(sets, list) or len(sets) != len(raw.get("host_grant_sets", []))
+            or not isinstance(libraries, list) or not isinstance(review.get("profile"), str)
+            or type(review.get("step_budget")) is not int or type(review.get("timeout_seconds")) is not int):
+        raise AdapterError("MNCS manifest review returned incomplete normalization metadata")
+
+    # Preserve argument trees and extension fields without interpreting them.
+    normalized_tests = []
+    for original, row in zip(tests, rows):
+        normalized = dict(original)
+        normalized.update(kind=row["kind"], tags=row["tags"], diagnostic_codes=row["diagnostic_codes"])
+        if row["arguments_defaulted"]:
+            normalized["arguments"] = []
+        normalized_tests.append(normalized)
+    host_grant_sets = [
+        {"test_case_identity": item["test_case_identity"], "grants": [
+            {"capability": grant["capability_name"], "locator": grant["locator"], "bytes": grant["bytes"]}
+            for grant in item["grants"]
+        ]}
+        for item in sets
+    ]
     source_path = resolve_path(raw["source"], manifest_path.parent, must_exist=True)
     if not source_path.is_file():
         raise ManifestError(f"source is not a file: {raw['source']}")
@@ -2009,9 +1560,9 @@ def validate_manifest(
     result["library_paths"] = library_paths
     result["tests"] = normalized_tests
     result["host_grant_sets"] = host_grant_sets
-    result.setdefault("profile", profile)
-    result.setdefault("step_budget", step_budget)
-    result.setdefault("timeout_seconds", timeout_seconds)
+    result["profile"] = review["profile"]
+    result["step_budget"] = review["step_budget"]
+    result["timeout_seconds"] = review["timeout_seconds"]
     return result
 
 
@@ -6510,16 +6061,10 @@ def run_manifest(args: argparse.Namespace) -> int:
     artifacts: ArtifactStore | None = None
     raw_result_fragments: list[tuple[str, bytes]] = []
     try:
-        manifest_environment = environment
-        manifest_mncs = args.mncs
-        if manifest_mncs is None and getattr(args, "execution", "stage0-reference") != "canonical-vm":
-            manifest_mncs = "mncs"
-        manifest = load_manifest(
-            manifest_path, mncs=manifest_mncs, cwd=cwd, environment=manifest_environment,
-        )
-        source_text = read_source(Path(manifest["source_path"]))
         mncs = resolve_run_mncs(
             args.mncs, getattr(args, "execution", "stage0-reference"), cwd)
+        manifest = load_manifest(manifest_path, mncs=mncs, cwd=cwd, environment=environment)
+        source_text = read_source(Path(manifest["source_path"]))
         verification_plan: dict[str, Any] | None = None
         verification_plan_ref: dict[str, Any] | None = None
         obligation_plan: dict[str, Any] | None = None

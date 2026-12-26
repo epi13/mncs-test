@@ -1,0 +1,18 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.manifest-command",
+  "source": "../tests/manifest_command.mncs",
+  "module": "tests.manifest_command",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "3ed514c95ebeb6a01f82a66c3cf4ef6067751e91d114494de5fb6dbf1d957f18",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    ".."
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "runner",
+    "results"
+  ]
+}

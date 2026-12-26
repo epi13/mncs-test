@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.manifest-review",
+  "source": "../native/mncs/test/manifest_review.mncs",
+  "module": "mncs.test.manifest_review",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "32f2c99c7d70d637c2870d9b642efbe9d6e606024c36acb7235f61633891cbfb",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

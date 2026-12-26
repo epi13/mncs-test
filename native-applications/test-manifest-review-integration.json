@@ -1,0 +1,17 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs-test.manifest-review-integration",
+  "source": "../tests/manifest_review_integration.mncs",
+  "module": "tests.manifest_review_integration",
+  "entry_function": "run",
+  "profile": "0.19",
+  "interface_identity": "b51db26b994649394f741c1f6d8100f810ad5e54d9d964ca86cd9db7d90d50ca",
+  "libraries": [
+    "../../mncs-stdlib/library",
+    "../native"
+  ],
+  "environment_keys": [],
+  "required_capabilities": [
+    "test_artifact"
+  ]
+}

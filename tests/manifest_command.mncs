@@ -1,0 +1,32 @@
+mncs 0.19;
+module tests.manifest_command;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+use tests.manifest_input_integration as transport;
+
+record Failure { message: [byte; up_to 1024] }
+record Summary { total: u64 }
+record Result { classification: [byte; up_to 64], exit_code: u64, summary: Summary, failure: Failure }
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability runner
+    capability results
+    effect structured_read authorized_by results
+    effect process_run authorized_by runner
+{
+    if context.argv_count != 2 { return app.failure([114,117,110,110,101,114,32,97,110,100,32,99,111,109,112,105,108,101,114,32,114,101,113,117,105,114,101,100], 2); }
+    let request: ProcessRequest = transport.request(context, [
+        [114,117,110], [45,45,109,97,110,105,102,101,115,116], [116,101,115,116,115,47,102,105,120,116,117,114,101,115,47,109,97,110,105,102,101,115,116,45,114,101,118,105,101,119,47,105,110,118,97,108,105,100,46,116,111,109,108],
+        [45,45,109,110,99,115], context.argv[1], [45,45,114,101,115,117,108,116], [46,109,110,99,115,47,105,110,118,97,108,105,100,45,114,101,118,105,101,119,46,106,115,111,110],
+        [45,45,97,114,116,105,102,97,99,116,115], [46,109,110,99,115,47,105,110,118,97,108,105,100,45,97,114,116,105,102,97,99,116,115], [45,45,102,111,114,109,97,116], [106,115,111,110]
+    ]);
+    let obs: ProcessCapture = process_run(request);
+    if !transport.complete(obs) || obs.exit_code != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,118,97,108,105,100,32,105,110,118,111,99,97,116,105,111,110], 1); }
+    let result: Result = structured_decode(obs.stdout, []);
+    if result.exit_code != 2 || result.summary.total != 0
+        || !seq.equals_byte_view(result.classification, [105,110,118,97,108,105,100,95,105,110,118,111,99,97,116,105,111,110])
+        || !seq.equals_byte_view(result.failure.message, [116,101,115,116,115,91,48,93,46,107,105,110,100,32,105,115,32,117,110,115,117,112,112,111,114,116,101,100,58,32,39,105,110,118,97,108,105,100,45,107,105,110,100,39]) {
+        return app.failure([109,97,110,105,102,101,115,116,32,101,114,114,111,114,32,100,105,100,32,110,111,116,32,112,114,101,99,101,100,101,32,101,120,101,99,117,116,105,111,110], 1);
+    }
+    return app.success([109,97,110,105,102,101,115,116,32,114,101,106,101,99,116,105,111,110,32,112,114,101,99,101,100,101,115,32,101,120,101,99,117,116,105,111,110]);
+}

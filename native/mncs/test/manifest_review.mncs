@@ -1,0 +1,272 @@
+mncs 0.19;
+module mncs.test.manifest_review;
+use mncs.std.application.v1 as app;
+use mncs.core.sequences.v1 as seq;
+use mncs.test.manifest_input as wire;
+use mncs.test.manifest_test_validation_v1 as policy;
+
+// Inspect a single original document. Keep arguments and extension fields
+// in their source rows. Only fields controlled by policy are projected back.
+record Prefix { kind: [byte; up_to 16], text: [byte; up_to 512], overflow: bool }
+record Prefixes { kind: [byte; up_to 16], count: u64, items: [Prefix; up_to 1024] }
+record Fields {
+    id: wire.Field, entry: wire.Field, kind: wire.Field, tags: wire.Tags, arguments: wire.Field,
+    step_budget: wire.Field, timeout_seconds: wire.Field, seed: wire.Field, case_index: wire.Field,
+    expected_status: wire.Field, diagnostic_codes: Prefixes
+}
+record Row { is_object: bool, value: Fields }
+record Rows { kind: [byte; up_to 16], items: [Row; up_to 1024] }
+record Sets { kind: [byte; up_to 16], items: [wire.GrantSet; up_to 1024] }
+record Manifest {
+    schema_version: wire.Field, name: wire.Field, source: wire.Field,
+    module_name: wire.Field, suite: wire.Field, profile: wire.Field,
+    step_budget: wire.Field, timeout_seconds: wire.Field, libraries: wire.Libraries,
+    host_grant_sets: Sets, tests: Rows
+}
+record Input { manifest: Manifest }
+record Grant {
+    capability_name: [byte; up_to 512], locator: [byte; up_to 512],
+    bytes: [u64; up_to 4096]
+}
+record Assignment { test_case_identity: [byte; up_to 512], grants: [Grant; up_to 32] }
+record Test {
+    kind: [byte; up_to 512], arguments_defaulted: bool,
+    tags: [[byte; up_to 512]; up_to 32], diagnostic_codes: [[byte; up_to 512]; up_to 1024]
+}
+record Review {
+    schema_version: [byte; up_to 64], valid: bool, error: [[byte; up_to 2048]; up_to 8],
+    profile: [byte; up_to 512], step_budget: u64, timeout_seconds: u64,
+    libraries: [[byte; up_to 512]; up_to 16],
+    host_grant_sets: [Assignment; up_to 1024], tests: [Test; up_to 1024]
+}
+
+fn schema() -> (result: [byte; up_to 64]) { return [109,110,99,115,46,116,101,115,116,46,109,97,110,105,102,101,115,116,45,114,101,118,105,101,119,45,114,101,115,117,108,116,47,49]; }
+fn reject(parts: [[byte; up_to 2048]; up_to 8]) -> (result: Review) {
+    return Review { schema_version: schema(), valid: false, error: parts,
+        profile: [], step_budget: 0, timeout_seconds: 0, libraries: [], host_grant_sets: [], tests: [] };
+}
+
+// Indices are zero-based and bounded by the input arrays.
+fn digits(index: u64) -> (result: [byte; up_to 2048]) {
+    let a: byte = (48 + index / 1000) as byte;
+    let b: byte = (48 + (index / 100) % 10) as byte;
+    let c: byte = (48 + (index / 10) % 10) as byte;
+    let d: byte = (48 + index % 10) as byte;
+    if index >= 1000 { return [a,b,c,d]; }
+    if index >= 100 { return [b,c,d]; }
+    if index >= 10 { return [c,d]; }
+    return [d];
+}
+
+fn header_error(code: u64) -> (result: Review) {
+    if code == 1 { return reject([[115,99,104,101,109,97,95,118,101,114,115,105,111,110,32,109,117,115,116,32,98,101,32,109,110,99,115,46,116,101,115,116,45,109,97,110,105,102,101,115,116,47,49]]); }
+    if code == 2 { return reject([[109,97,110,105,102,101,115,116,32,102,105,101,108,100,32,39,110,97,109,101,39,32,109,117,115,116,32,98,101,32,97,32,110,111,110,45,101,109,112,116,121,32,115,116,114,105,110,103]]); }
+    if code == 3 { return reject([[109,97,110,105,102,101,115,116,32,102,105,101,108,100,32,39,115,111,117,114,99,101,39,32,109,117,115,116,32,98,101,32,97,32,110,111,110,45,101,109,112,116,121,32,115,116,114,105,110,103]]); }
+    if code == 4 { return reject([[109,97,110,105,102,101,115,116,32,102,105,101,108,100,32,39,109,111,100,117,108,101,39,32,109,117,115,116,32,98,101,32,97,32,110,111,110,45,101,109,112,116,121,32,115,116,114,105,110,103]]); }
+    if code == 5 { return reject([[115,117,105,116,101,32,109,117,115,116,32,98,101,32,97,32,115,116,114,105,110,103,32,119,104,101,110,32,112,114,101,115,101,110,116]]); }
+    if code == 6 { return reject([[112,114,111,102,105,108,101,32,109,117,115,116,32,98,101,32,97,32,110,111,110,45,101,109,112,116,121,32,115,116,114,105,110,103]]); }
+    if code == 7 { return reject([[115,116,101,112,95,98,117,100,103,101,116,32,109,117,115,116,32,98,101,32,97,32,112,111,115,105,116,105,118,101,32,105,110,116,101,103,101,114]]); }
+    if code == 8 { return reject([[116,105,109,101,111,117,116,95,115,101,99,111,110,100,115,32,109,117,115,116,32,98,101,32,97,32,112,111,115,105,116,105,118,101,32,105,110,116,101,103,101,114]]); }
+    if code == 9 { return reject([[108,105,98,114,97,114,105,101,115,32,109,117,115,116,32,98,101,32,97,110,32,97,114,114,97,121,32,111,102,32,110,111,110,45,101,109,112,116,121,32,115,116,114,105,110,103,115]]); }
+    return reject([[104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,32,109,117,115,116,32,98,101,32,97,110,32,97,114,114,97,121,32,119,104,101,110,32,112,114,101,115,101,110,116]]);
+}
+fn grant_error(code: u64, index: u64, grant_index: u64) -> (result: Review) {
+    let i: [byte; up_to 2048] = digits(index);
+    let j: [byte; up_to 2048] = digits(grant_index);
+    if code == 11 { return reject([[104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,91], i, [93,32,109,117,115,116,32,99,111,110,116,97,105,110,32,111,110,108,121,32,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,121,32,97,110,100,32,103,114,97,110,116,115]]); }
+    if code == 12 { return reject([[104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,91], i, [93,46,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,121,32,109,117,115,116,32,98,101,32,117,110,105,113,117,101,32,97,110,100,32,110,111,110,45,101,109,112,116,121]]); }
+    if code == 13 { return reject([[104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,91], i, [93,46,103,114,97,110,116,115,32,109,117,115,116,32,98,101,32,97,32,110,111,110,45,101,109,112,116,121,32,97,114,114,97,121]]); }
+    if code == 14 { return reject([[104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,91], i, [93,46,103,114,97,110,116,115,91], j, [93,32,105,115,32,109,97,108,102,111,114,109,101,100]]); }
+    if code == 15 { return reject([[104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,91], i, [93,46,103,114,97,110,116,115,91], j, [93,32,110,101,101,100,115,32,99,97,112,97,98,105,108,105,116,121,32,97,110,100,32,108,111,99,97,116,111,114,32,115,116,114,105,110,103,115]]); }
+    if code == 16 { return reject([[104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,91], i, [93,46,103,114,97,110,116,115,91], j, [93,46,98,121,116,101,115,32,109,117,115,116,32,98,101,32,97,32,98,111,117,110,100,101,100,32,98,121,116,101,32,97,114,114,97,121]]); }
+    return reject([[104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,91], i, [93,32,99,111,110,116,97,105,110,115,32,97,32,100,117,112,108,105,99,97,116,101,32,99,97,112,97,98,105,108,105,116,121,32,97,110,100,32,108,111,99,97,116,111,114]]);
+}
+fn numeric(field: u64) -> (result: [byte; up_to 2048]) {
+    if field == 0 { return [115,116,101,112,95,98,117,100,103,101,116]; }
+    if field == 1 { return [116,105,109,101,111,117,116,95,115,101,99,111,110,100,115]; }
+    if field == 2 { return [115,101,101,100]; }
+    return [99,97,115,101,95,105,110,100,101,120];
+}
+
+fn display(value: wire.Field) -> (result: [byte; up_to 2048]) {
+    if seq.equals_byte_view(value.kind, [110,117,108,108]) { return [78,111,110,101]; }
+    if seq.equals_byte_view(value.kind, [98,111,111,108,101,97,110]) {
+        if seq.equals_byte_view(value.text, [116,114,117,101]) { return [84,114,117,101]; }
+        return [70,97,108,115,101];
+    }
+    if !seq.equals_byte_view(value.kind, [115,116,114,105,110,103]) { return value.text; }
+    iterate i over value.text carrying quoted: bool = false {
+        next quoted = quoted || value.text[i] == 39;
+    }
+    iterate j over value.text carrying double: bool = false {
+        next double = double || value.text[j] == 34;
+    }
+    let mark: byte = select(quoted && !double, 34, 39);
+    let blank: [byte; 2048] = [0; 2048];
+    iterate k over value.text carrying state: Quote = Quote { data: replace(blank, 0, mark), length: 1 } {
+        let ch: byte = value.text[k];
+        let escape: bool = ch == mark || ch == 92 || ch == 10 || ch == 13 || ch == 9;
+        let literal: byte = select(ch == 10, 110, select(ch == 13, 114, select(ch == 9, 116, ch)));
+        let before: [byte; 2048] = replace(state.data, state.length, 92);
+        let pos: u64 = select(escape, state.length + 1, state.length);
+        next state = Quote { data: replace(before, pos, literal), length: pos + 1 };
+    }
+    let closed: [byte; 2048] = replace(state.data, state.length, mark);
+    return closed[0..state.length + 1];
+}
+record Quote { data: [byte; 2048], length: u64 }
+fn test_error(issue: policy.ManifestTestIssueV1, index: u64, row: Row) -> (result: Review) {
+    let i: [byte; up_to 2048] = digits(index);
+    if issue.code == 2 { return reject([[116,101,115,116,115,91], i, [93,32,109,117,115,116,32,98,101,32,97,32,116,97,98,108,101]]); }
+    if issue.code == 3 { return reject([[116,101,115,116,115,91], i, [93,46,105,100,32,109,117,115,116,32,98,101,32,117,110,105,113,117,101,32,97,110,100,32,110,111,110,45,101,109,112,116,121]]); }
+    if issue.code == 4 { return reject([[116,101,115,116,115,91], i, [93,46,101,110,116,114,121,32,109,117,115,116,32,98,101,32,97,32,110,111,110,45,101,109,112,116,121,32,115,116,114,105,110,103]]); }
+    if issue.code == 5 { return reject([[116,101,115,116,115,91], i, [93,46,107,105,110,100,32,105,115,32,117,110,115,117,112,112,111,114,116,101,100,58,32], display(row.value.kind)]); }
+    if issue.code == 6 { return reject([[116,101,115,116,115,91], i, [93,46,116,97,103,115,32,109,117,115,116,32,98,101,32,97,110,32,97,114,114,97,121,32,111,102,32,115,116,114,105,110,103,115]]); }
+    if issue.code == 7 { return reject([[116,101,115,116,115,91], i, [93,46,97,114,103,117,109,101,110,116,115,32,109,117,115,116,32,98,101,32,97,110,32,97,114,114,97,121]]); }
+    if issue.code == 8 { return reject([[116,101,115,116,115,91], i, [93,46], numeric(issue.field_index), [32,109,117,115,116,32,98,101,32,97,32,110,111,110,45,110,101,103,97,116,105,118,101,32,105,110,116,101,103,101,114]]); }
+    if issue.code == 9 { return reject([[116,101,115,116,115,91], i, [93,46,101,120,112,101,99,116,101,100,95,115,116,97,116,117,115,32,105,115,32,105,110,118,97,108,105,100,58,32], display(row.value.expected_status)]); }
+    return reject([[116,101,115,116,115,91], i, [93,46,100,105,97,103,110,111,115,116,105,99,95,99,111,100,101,115,32,109,117,115,116,32,99,111,110,116,97,105,110,32,100,105,97,103,110,111,115,116,105,99,32,99,111,100,101,32,112,114,101,102,105,120,101,115]]);
+}
+
+fn normalized_grant(row: policy.HostGrantV1) -> (result: Grant) {
+    iterate i over row.byte_values carrying values: [u64; 4096] = [0; 4096] {
+        next values = replace(values, i, row.byte_values[i].value as u64);
+    }
+    return Grant { capability_name: row.capability_name.bytes, locator: row.locator.bytes,
+        bytes: values[0..row.byte_count] };
+}
+fn assignment(row: policy.HostGrantSetV1) -> (result: Assignment) {
+    let empty: Grant = Grant { capability_name: [], locator: [], bytes: [] };
+    iterate i over row.grants carrying grants: [Grant; 32] = [empty; 32] {
+        next grants = replace(grants, i, normalized_grant(row.grants[i]));
+    }
+    return Assignment { test_case_identity: row.test_case_identity.bytes, grants: grants[0..row.grants.len] };
+}
+// The wide prefix list has a separate projection to retain the original
+// count and overflow status even when an element cannot fit the v1 wire.
+fn declaration(source: Row) -> (result: policy.ManifestTestV1) {
+    let f: Fields = source.value;
+    return wire.declaration(wire.Row { is_object: source.is_object, value: wire.Fields {
+        id: f.id, entry: f.entry, kind: f.kind, tags: f.tags, arguments: f.arguments,
+        step_budget: f.step_budget, timeout_seconds: f.timeout_seconds, seed: f.seed,
+        case_index: f.case_index, expected_status: f.expected_status,
+        diagnostic_codes: wire.Codes { kind: f.diagnostic_codes.kind, items: [] }
+    } });
+}
+fn normalized_test(row: policy.ManifestTestV1, prefixes: Prefixes) -> (result: Test) {
+    let test: policy.ManifestTestNormalizationV1 = policy.normalize_manifest_test(row);
+    let empty: [byte; up_to 512] = [];
+    iterate i over test.tags carrying tags: [[byte; up_to 512]; 32] = [empty; 32] {
+        next tags = replace(tags, i, test.tags[i].bytes);
+    }
+    iterate i over prefixes.items carrying codes: [[byte; up_to 512]; 1024] = [empty; 1024] {
+        next codes = replace(codes, i, prefixes.items[i].text);
+    }
+    return Test { kind: test.kind.bytes, arguments_defaulted: test.arguments_defaulted,
+        tags: tags[0..test.tags.len], diagnostic_codes: codes[0..prefixes.items.len] };
+}
+fn header(raw: Manifest) -> (result: policy.ManifestHeaderV1) {
+    return wire.header(wire.Manifest {
+        schema_version: raw.schema_version, name: raw.name, source: raw.source,
+        module_name: raw.module_name, suite: raw.suite, profile: raw.profile,
+        step_budget: raw.step_budget, timeout_seconds: raw.timeout_seconds, libraries: raw.libraries,
+        host_grant_sets: wire.Sets { kind: raw.host_grant_sets.kind, items: [] }
+    });
+}
+
+fn repeated(prior: [[byte; up_to 512]; up_to 1024], id: [byte; up_to 512]) -> (result: bool) {
+    iterate i over prior carrying matched: bool = false {
+        if seq.equals_byte_view(prior[i], id) { return true; }
+        next matched = matched;
+    }
+    return matched;
+}
+record Assignments { rows: [Assignment; 1024], ids: [[byte; up_to 512]; 1024] }
+record Tests { rows: [Test; 1024], ids: [[byte; up_to 512]; 1024] }
+
+fn review(raw: Manifest) -> (result: Review) {
+    let fields: policy.ManifestHeaderV1 = header(raw);
+    let problem: policy.ManifestHostGrantIssueV1 = policy.manifest_header_issue(fields);
+    if problem.code != 0 { return header_error(problem.code); }
+    let blank: [byte; up_to 512] = [];
+    iterate i over fields.libraries carrying libraries: [[byte; up_to 512]; 16] = [blank; 16] {
+        next libraries = replace(libraries, i, fields.libraries[i].bytes);
+    }
+    let sets: Sets = raw.host_grant_sets;
+    if !wire.missing(sets.kind) && !wire.array(sets.kind) { return header_error(10); }
+    let empty: Assignment = Assignment { test_case_identity: [], grants: [] };
+    // Reuse the v1 row checks. The identity prefix spans the whole request,
+    // so row 16 still conflicts with row 0 and later errors cannot mask it.
+    iterate i over sets.items carrying assigned: Assignments = Assignments { rows: [empty; 1024], ids: [blank; 1024] } {
+        let row: policy.HostGrantSetV1 = wire.grant_set(sets.items[i]);
+        let request: policy.ManifestHostGrantValidationRequestV1 = policy.ManifestHostGrantValidationRequestV1 {
+            schema_version: policy.pretest_request_schema(), header: fields, set_count: 1, sets: [row]
+        };
+        let issue: policy.ManifestHostGrantIssueV1 = policy.host_grant_issue(request, row, 0);
+        if issue.code == 11 { return grant_error(issue.code, i, 0); }
+        if repeated(assigned.ids[0..i], row.test_case_identity.bytes) { return grant_error(12, i, 0); }
+        if issue.code != 0 { return grant_error(issue.code, i, issue.grant_index); }
+        next assigned = Assignments {
+            rows: replace(assigned.rows, i, assignment(row)),
+            ids: replace(assigned.ids, i, row.test_case_identity.bytes)
+        };
+    }
+    let rows: Rows = raw.tests;
+    if !wire.missing(rows.kind) && !wire.array(rows.kind) { return reject([[116,101,115,116,115,32,109,117,115,116,32,98,101,32,97,110,32,97,114,114,97,121,32,119,104,101,110,32,112,114,101,115,101,110,116]]); }
+    let none: Test = Test { kind: [], arguments_defaulted: false, tags: [], diagnostic_codes: [] };
+    iterate i over rows.items carrying checked: Tests = Tests { rows: [none; 1024], ids: [blank; 1024] } {
+        let row: policy.ManifestTestV1 = declaration(rows.items[i]);
+        let request: policy.ManifestTestValidationRequestV1 = policy.ManifestTestValidationRequestV1 {
+            schema_version: policy.request_schema(), test_count: 1, tests: [row]
+        };
+        let issue: policy.ManifestTestIssueV1 = policy.row_issue(request, row, 0);
+        if row.is_table && repeated(checked.ids[0..i], row.id.bytes) {
+            return test_error(policy.ManifestTestIssueV1 { ..issue, code: 3 }, i, rows.items[i]);
+        }
+        if issue.code != 0 { return test_error(issue, i, rows.items[i]); }
+        let prefixes: Prefixes = rows.items[i].value.diagnostic_codes;
+        if prefixes.count > 1024 {
+            return reject([[116,101,115,116,115,91], digits(i), [93,46,100,105,97,103,110,111,115,116,105,99,95,99,111,100,101,115,32,109,97,121,32,99,111,110,116,97,105,110,32,97,116,32,109,111,115,116,32,49,48,50,52,32,112,114,101,102,105,120,101,115]]);
+        }
+        iterate j over prefixes.items carrying accepted: bool = true {
+            let item: Prefix = prefixes.items[j];
+            if item.overflow {
+                return reject([[116,101,115,116,115,91], digits(i), [93,46,100,105,97,103,110,111,115,116,105,99,95,99,111,100,101,115,32,112,114,101,102,105,120,101,115,32,109,117,115,116,32,98,101,32,97,116,32,109,111,115,116,32,53,49,50,32,85,84,70,45,56,32,98,121,116,101,115]]);
+            }
+            if !seq.equals_byte_view(item.kind, [115,116,114,105,110,103]) || item.text.len == 0 || item.text[0] < 65 || item.text[0] > 90 {
+                return reject([[116,101,115,116,115,91], digits(i), [93,46,100,105,97,103,110,111,115,116,105,99,95,99,111,100,101,115,32,109,117,115,116,32,99,111,110,116,97,105,110,32,100,105,97,103,110,111,115,116,105,99,32,99,111,100,101,32,112,114,101,102,105,120,101,115]]);
+            }
+            next accepted = accepted;
+        }
+        next checked = Tests {
+            rows: replace(checked.rows, i, normalized_test(row, prefixes)),
+            ids: replace(checked.ids, i, row.id.bytes)
+        };
+    }
+    return Review { schema_version: schema(), valid: true, error: [],
+        profile: policy.normalized_profile(fields).bytes, step_budget: policy.normalized_step_budget(fields),
+        timeout_seconds: policy.normalized_timeout_seconds(fields),
+        libraries: libraries[0..fields.libraries.len], host_grant_sets: assigned.rows[0..sets.items.len],
+        tests: checked.rows[0..rows.items.len] };
+}
+
+fn read_manifest(path: [byte; up_to 1024]) -> (result: Review)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+{
+    // {"manifest.tests":{"inspect":"rows"},"manifest.tests.items.*.value.id":{"inspect":"value"},"manifest.tests.items.*.value.entry":{"inspect":"value"},"manifest.tests.items.*.value.kind":{"inspect":"value","scalar_text":true},"manifest.tests.items.*.value.arguments":{"inspect":"value"},"manifest.tests.items.*.value.tags":{"inspect":"values"},"manifest.tests.items.*.value.step_budget":{"inspect":"value"},"manifest.tests.items.*.value.timeout_seconds":{"inspect":"value"},"manifest.tests.items.*.value.seed":{"inspect":"value"},"manifest.tests.items.*.value.case_index":{"inspect":"value"},"manifest.tests.items.*.value.expected_status":{"inspect":"value","scalar_text":true},"manifest.tests.items.*.value.diagnostic_codes":{"inspect":"values","limit":1024,"text_limit":512},"manifest.name":{"inspect":"value"},"manifest.source":{"inspect":"value"},"manifest.schema_version":{"inspect":"value"},"manifest.module":{"inspect":"value"},"manifest.suite":{"inspect":"value"},"manifest.profile":{"inspect":"value"},"manifest.step_budget":{"inspect":"value"},"manifest.timeout_seconds":{"inspect":"value"},"manifest.module_name":"module","manifest.libraries":{"inspect":"values"},"manifest.host_grant_sets":{"inspect":"rows"},"manifest.host_grant_sets.items.*.value.test_case_identity":{"inspect":"value"},"manifest.host_grant_sets.items.*.value.grants":{"inspect":"rows"},"manifest.host_grant_sets.items.*.value.grants.items.*.value.capability":{"inspect":"value"},"manifest.host_grant_sets.items.*.value.grants.items.*.value.capability_name":"capability","manifest.host_grant_sets.items.*.value.grants.items.*.value.locator":{"inspect":"value"},"manifest.host_grant_sets.items.*.value.grants.items.*.value.bytes":{"inspect":"values","limit":4096}}
+    let input: Input = structured_project(path, [109,110,99,115,46,116,101,115,116,46,109,97,110,105,102,101,115,116,45,114,101,118,105,101,119,47,49], [123,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,114,111,119,115,34,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,105,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,101,110,116,114,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,107,105,110,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,115,99,97,108,97,114,95,116,101,120,116,34,58,116,114,117,101,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,97,114,103,117,109,101,110,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,116,97,103,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,115,116,101,112,95,98,117,100,103,101,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,116,105,109,101,111,117,116,95,115,101,99,111,110,100,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,115,101,101,100,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,99,97,115,101,95,105,110,100,101,120,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,101,120,112,101,99,116,101,100,95,115,116,97,116,117,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,44,34,115,99,97,108,97,114,95,116,101,120,116,34,58,116,114,117,101,125,44,34,109,97,110,105,102,101,115,116,46,116,101,115,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,100,105,97,103,110,111,115,116,105,99,95,99,111,100,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,44,34,108,105,109,105,116,34,58,49,48,50,52,44,34,116,101,120,116,95,108,105,109,105,116,34,58,53,49,50,125,44,34,109,97,110,105,102,101,115,116,46,110,97,109,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,115,111,117,114,99,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,115,99,104,101,109,97,95,118,101,114,115,105,111,110,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,109,111,100,117,108,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,115,117,105,116,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,112,114,111,102,105,108,101,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,115,116,101,112,95,98,117,100,103,101,116,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,116,105,109,101,111,117,116,95,115,101,99,111,110,100,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,109,111,100,117,108,101,95,110,97,109,101,34,58,34,109,111,100,117,108,101,34,44,34,109,97,110,105,102,101,115,116,46,108,105,98,114,97,114,105,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,125,44,34,109,97,110,105,102,101,115,116,46,104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,114,111,119,115,34,125,44,34,109,97,110,105,102,101,115,116,46,104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,116,101,115,116,95,99,97,115,101,95,105,100,101,110,116,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,114,111,119,115,34,125,44,34,109,97,110,105,102,101,115,116,46,104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,99,97,112,97,98,105,108,105,116,121,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,99,97,112,97,98,105,108,105,116,121,95,110,97,109,101,34,58,34,99,97,112,97,98,105,108,105,116,121,34,44,34,109,97,110,105,102,101,115,116,46,104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,108,111,99,97,116,111,114,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,34,125,44,34,109,97,110,105,102,101,115,116,46,104,111,115,116,95,103,114,97,110,116,95,115,101,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,103,114,97,110,116,115,46,105,116,101,109,115,46,42,46,118,97,108,117,101,46,98,121,116,101,115,34,58,123,34,105,110,115,112,101,99,116,34,58,34,118,97,108,117,101,115,34,44,34,108,105,109,105,116,34,58,52,48,57,54,125,125]);
+    return review(input.manifest);
+}
+
+fn run(context: ApplicationContext) -> (result: ApplicationExit)
+    capability test_artifact
+    effect structured_read authorized_by test_artifact
+    effect structured_write authorized_by test_artifact
+{
+    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    let result: Review = read_manifest(context.argv[0]);
+    let published: u64 = structured_write(context.argv[1], schema(), result);
+    if published == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,109,97,110,105,102,101,115,116,32,114,101,118,105,101,119], 3); }
+    return app.success([]);
+}

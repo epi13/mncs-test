@@ -86,13 +86,13 @@ not silently included in the root module's inventory. A package tool can
 enumerate its explicit module targets without asking Python to recursively
 scan source text.
 
-The manifest adapter decodes TOML, resolves filesystem paths and passes
-unclassified JSON to two MNCS commands. The header command checks the
-schema, required strings, library paths, budgets and host grant sets.
-The declarations command checks test IDs, kinds, entries, tags, arguments,
-numeric constraints, expected statuses and diagnostic prefixes. Both
-commands preserve the first error's field and row positions. The adapter
-uses the returned defaults and preserves opaque argument trees.
+The manifest adapter decodes TOML and passes a single unclassified document
+to `mncs.test.manifest_review`. MNCS checks the header, grant sets and test
+declarations in that order. It checks each row against the preceding
+identities, including identities before the old 16-row boundary. The first
+error returns a diagnostic with the original indices and no partial results.
+The adapter resolves filesystem paths and combines the normalized fields
+with the original opaque arguments and extension fields.
 
 Gen 10 structured inspection preserves the distinction between missing,
 null, Boolean, integer and floating-point fields. It retains the original
@@ -100,13 +100,19 @@ keys of each grant and the position of malformed rows. MNCS validates
 the numeric range of each byte. Arrays exceeding 4,096 values report
 their original count and no partial byte sequence.
 
-The native commands accept 16 tests, 32 tags per test, 256 diagnostic
-codes per test, 16 libraries, 16 grant sets, 32 grants per set and 16 keys
-per grant or set. Projected text fields are bounded to 512 UTF-8 bytes.
-The compiler's structured artifact limits also apply. Values beyond the
-typed bounds and TOML values without a JSON representation still use the
-compatibility validator. The older packed request descriptors remain
-available for direct callers.
+Review accepts up to 1,024 tests, 32 tags per test, 1,024 diagnostic
+prefixes per test, 16 libraries, 1,024 grant sets, 32 grants per set and
+16 keys per grant or set. The compiler's structured artifact limits apply
+to the complete input and output. Projected text fields are bounded to
+512 UTF-8 bytes. Requests beyond the typed bounds and TOML values without
+a JSON representation fail explicitly. Manifest validation requires a
+Gen 10 compiler. The separate header and declaration commands keep their
+original schemas and 16-row limits.
+
+The native review suite checks exact diagnostic text and a canonical digest
+of each successful projection. A separate MNCS command test invokes the
+compatibility runner with an invalid declaration and checks its exit status,
+classification, diagnostic and zero executed tests.
 
 ## Execution sequence
 
