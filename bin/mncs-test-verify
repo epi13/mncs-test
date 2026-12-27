@@ -6,12 +6,28 @@
   "inspect_arguments": 0,
   "routes": {
     "transport": {
-      "program": "python3",
+      "program": "@self",
+      "program_env": "MNCS",
       "prefix": [
-        {
-          "relative": "../tools/mncs_test_verify.py"
-        }
-      ]
+        "test"
+      ],
+      "default_argument": {
+        "relative": "../tests/self_suite.mncs",
+        "override_env": "MNCS_TEST_SOURCE"
+      },
+      "prepend_paths": {
+        "MNCS_LIBRARY_PATH": [
+          {
+            "relative": "../../mncs-stdlib",
+            "root_env": "MNCS_STDLIB_ROOT",
+            "suffix": "library"
+          },
+          {
+            "relative": "../native"
+          }
+        ]
+      },
+      "unavailable": "native mncs compiler/runtime not found; set MNCS to the trusted bootstrap executable"
     }
   }
 }

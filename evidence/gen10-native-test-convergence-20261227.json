@@ -1,0 +1,106 @@
+{
+  "schema_version": "mncs.test.convergence-evidence/1",
+  "campaign": "gen10-native-test-20261227",
+  "repository": "epi13/mncs-test",
+  "base_commit": "3fa0a10",
+  "host_language_retirement": {
+    "retired_files": 13,
+    "retired_python_files": 12,
+    "converted_python_launchers": 1,
+    "retired_lines": 15364,
+    "remaining_host_files": 0,
+    "remaining_python_launchers": 0
+  },
+  "native_mncs_inventory": {
+    "mncs_files": 189,
+    "new_mncs_files": [
+      "native/mncs/test/ecosystem_orchestrator.mncs",
+      "tests/ecosystem_orchestrator_tests.mncs"
+    ],
+    "native_application_descriptors": 161,
+    "native_launchers": 47
+  },
+  "verification": {
+    "standalone_suites_via_mncs_gen10": {
+      "passed": 21,
+      "total": 21,
+      "commons_dependent_skipped_without_commons_lib": 3
+    },
+    "ecosystem_orchestrator_suite_via_gen10": {
+      "suite": "tests/ecosystem_orchestrator_tests.mncs",
+      "passed": 2,
+      "total": 2,
+      "tests": [
+        {
+          "name": "cli_and_strict_adjudication_honesty",
+          "verdict": "PASS",
+          "steps": 817
+        },
+        {
+          "name": "end_to_end_native_test_cycle_and_constrained_worker",
+          "verdict": "PASS",
+          "steps": 832506
+        }
+      ]
+    }
+  },
+  "standalone_elf": {
+    "entry": "mncs:0.2:function:mncs.test.ecosystem_orchestrator.v1::run_native_test_cycle",
+    "vm_artifact_id": "sha256:eca35de21e68a06505231ac1c0e8353dcbd779eb86ae8c33f344f650043f690f",
+    "vm_build_seconds": 12.835,
+    "c11_gcc_seconds": 51.014,
+    "elf_bytes": 713288,
+    "peak_rss_kib": 4776,
+    "python_bare_import_peak_rss_kib": 12196,
+    "zero_toolchain_avg_ms": 1.67,
+    "zero_toolchain_calls_per_sec": 600.3,
+    "debug_transition_digest": 2526640510994631183
+  },
+  "live_worker_qualification": [
+    {
+      "target": "alpine-musl-x86_64",
+      "worker_id": "collamore02-alpine",
+      "outcome": "PASS",
+      "exit_code": 0,
+      "receipt_identity": "70194adae82615f2d6e66385fa19bb3f4410f7e06cb0f74d78860aab84533c54",
+      "work_id": "sha256:3455151e0d71e54b2c6827f9b1cea8d775cb7ba2fd23b6c94cb906d77bea6f83",
+      "retained_stdout_bytes": 136,
+      "retained_stderr_bytes": 0,
+      "execution_phase_env": "PATH=/nonexistent"
+    },
+    {
+      "target": "freebsd-amd64",
+      "worker_id": "worker-04",
+      "outcome": "PASS",
+      "exit_code": 0,
+      "receipt_identity": "a2bc6a597ac74ef9fc8192eef79f9cf4369861e3fdf30d067a487f4cdd68bf9a",
+      "work_id": "sha256:daa77919c255f394407735d4c8ed773c130ab019124f85acefe007d71d00f2bd",
+      "retained_stdout_bytes": 134,
+      "retained_stderr_bytes": 0,
+      "execution_phase_env": "PATH=/nonexistent"
+    },
+    {
+      "target": "raspberry-pi-zero-2w-arm64",
+      "worker_id": "raspberry-pi",
+      "artifact": "compact-adjudicate-execution",
+      "vm_artifact_id": "sha256:86212087bf1cb7e39269710ad47afc2cc5079825ba7e4b108f801ab3e98c2b19",
+      "c11_source_bytes": 28487,
+      "outcome": "PASS",
+      "exit_code": 0,
+      "receipt_identity": "0584820106ffd2ed9409c5eade9d283353ce0556b37aef5019abf194cab83c7a",
+      "end_to_end_ms": 10523.7,
+      "retained_stdout_bytes": 113,
+      "execution_phase_env": "PATH=/nonexistent"
+    }
+  ],
+  "external_blockers": [
+    {
+      "surface": ["mncs-language", "mncs-compiler", "mncs-platform"],
+      "summary": "Live Fabric controller transport remains on the Python daemon (0.2.0a31) pending native TCP/TLS/Unix-socket and durable file I/O capability bindings."
+    },
+    {
+      "surface": ["mncs-compiler"],
+      "summary": "Standalone ELF construction remains transitional via C11 emission + GCC/Clang pending direct native machine-code emission."
+    }
+  ]
+}

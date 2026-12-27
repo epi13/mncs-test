@@ -1,0 +1,157 @@
+mncs 0.19;
+
+module mncs.test.tests.ecosystem_orchestrator;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.vm.dag.v1 as dag;
+use mncs.vm.session.v1 as vm_sess;
+use mncs.test.ecosystem_orchestrator.v1 as orch;
+
+fn put_u16(buf: [byte; 160], off: u64, v: u64) -> (result: [byte; 160]) {
+    let b0: [byte; 160] = replace(buf, off, (v & 255) as byte);
+    return replace(b0, off +% 1, ((v >> 8) & 255) as byte);
+}
+
+fn put_u64(buf: [byte; 160], off: u64, v: u64) -> (result: [byte; 160]) {
+    let b0: [byte; 160] = replace(buf, off, (v & 255) as byte);
+    let b1: [byte; 160] = replace(b0, off +% 1, ((v >> 8) & 255) as byte);
+    let b2: [byte; 160] = replace(b1, off +% 2, ((v >> 16) & 255) as byte);
+    let b3: [byte; 160] = replace(b2, off +% 3, ((v >> 24) & 255) as byte);
+    let b4: [byte; 160] = replace(b3, off +% 4, ((v >> 32) & 255) as byte);
+    let b5: [byte; 160] = replace(b4, off +% 5, ((v >> 40) & 255) as byte);
+    let b6: [byte; 160] = replace(b5, off +% 6, ((v >> 48) & 255) as byte);
+    return replace(b6, off +% 7, ((v >> 56) & 255) as byte);
+}
+
+fn build_valid_mncsvm01_test_image() -> (result: [byte; 160]) {
+    let z0: [byte; 160] = [0; 160];
+    let m0: [byte; 160] = replace(z0, 0, 77);
+    let m1: [byte; 160] = replace(m0, 1, 78);
+    let m2: [byte; 160] = replace(m1, 2, 67);
+    let m3: [byte; 160] = replace(m2, 3, 83);
+    let m4: [byte; 160] = replace(m3, 4, 86);
+    let m5: [byte; 160] = replace(m4, 5, 77);
+    let m6: [byte; 160] = replace(m5, 6, 48);
+    let m7: [byte; 160] = replace(m6, 7, 49);
+
+    let c0: [byte; 160] = put_u16(m7, 40, 1);
+    let c1: [byte; 160] = put_u16(c0, 42, 1);
+    let c2: [byte; 160] = put_u16(c1, 44, 1);
+    let c3: [byte; 160] = put_u16(c2, 46, 0);
+    let c4: [byte; 160] = put_u16(c3, 48, 1);
+    let c5: [byte; 160] = put_u16(c4, 50, 0);
+
+    let f0: [byte; 160] = put_u16(c5, 52, 0);
+    let f1: [byte; 160] = put_u16(f0, 54, 2);
+    let f2: [byte; 160] = put_u16(f1, 56, 3);
+    let f3: [byte; 160] = put_u16(f2, 58, 0);
+    let f4: [byte; 160] = put_u16(f3, 60, 1);
+    let f5: [byte; 160] = put_u16(f4, 62, 0);
+    let f6: [byte; 160] = put_u16(f5, 64, 0);
+
+    let b0: [byte; 160] = put_u16(f6, 66, 0);
+    let b1: [byte; 160] = put_u16(b0, 68, 2);
+    let b2: [byte; 160] = put_u16(b1, 70, 0);
+    let b3: [byte; 160] = put_u16(b2, 72, 1);
+    let b4: [byte; 160] = put_u16(b3, 74, 0);
+    let b5: [byte; 160] = put_u16(b4, 76, 258);
+
+    let i0: [byte; 160] = put_u16(b5, 90, 4);
+    let i1: [byte; 160] = put_u16(i0, 92, 2);
+    let i2: [byte; 160] = put_u16(i1, 94, 0);
+    let i3: [byte; 160] = put_u16(i2, 96, 1);
+    let i4: [byte; 160] = put_u16(i3, 100, 4);
+    let i5: [byte; 160] = put_u16(i4, 112, 1);
+
+    let fits_h: u64 = vm_sess.fnv1a_bytes([102, 105, 116, 115]);
+    let k0: [byte; 160] = put_u64(i5, 122, fits_h);
+    let k1: [byte; 160] = put_u64(k0, 130, 1001);
+    let k2: [byte; 160] = put_u16(k1, 138, 0);
+
+    let payload: [byte; up_to 4096] = k2[40..160];
+    let dig: [byte; 32] = dag.compute_artifact_digest(payload);
+    iterate j up_to 32 carrying sealed: [byte; 160] = k2 {
+        next sealed = replace(sealed, 8 +% j, dig[j]);
+    }
+    return sealed;
+}
+
+test cli_and_strict_adjudication_honesty() -> (result: TestResult) {
+    let c_test: orch.TestCommand = orch.parse_test_command([116, 101, 115, 116]);
+    let c_ver: orch.TestCommand = orch.parse_test_command([118, 101, 114, 105, 102, 121]);
+    let c_fam: orch.TestCommand = orch.parse_test_command([102, 97, 109, 105, 108, 121, 45, 99, 104, 101, 99, 107]);
+    let c_bad: orch.TestCommand = orch.parse_test_command([120, 121, 122]);
+
+    // Strict PASS / FAIL / UNKNOWN honesty checks:
+    let a_pass: orch.ExecutionAdjudication = orch.adjudicate_execution(true, false, false, true, 0, 4, 4);
+    let a_absent: orch.ExecutionAdjudication = orch.adjudicate_execution(true, false, false, false, 0, 0, 0);
+    let a_zero_assert: orch.ExecutionAdjudication = orch.adjudicate_execution(true, false, false, true, 0, 0, 0);
+    let a_unavail: orch.ExecutionAdjudication = orch.adjudicate_execution(false, false, false, false, 0, 0, 0);
+    let a_timeout: orch.ExecutionAdjudication = orch.adjudicate_execution(true, false, true, true, 0, 4, 4);
+    let a_compile: orch.ExecutionAdjudication = orch.adjudicate_execution(true, true, false, false, 1, 0, 0);
+    let a_fail: orch.ExecutionAdjudication = orch.adjudicate_execution(true, false, false, true, 0, 4, 3);
+
+    let f_hit: orch.EvidenceFreshness = orch.check_evidence_freshness(false, 1, 777, 777, 10, 10, 1, 1);
+    let f_art: orch.EvidenceFreshness = orch.check_evidence_freshness(false, 1, 777, 888, 10, 10, 1, 1);
+    let f_gen: orch.EvidenceFreshness = orch.check_evidence_freshness(false, 1, 777, 777, 9, 10, 1, 1);
+    let f_forced: orch.EvidenceFreshness = orch.check_evidence_freshness(true, 1, 777, 777, 10, 10, 1, 1);
+
+    let ok_cli: bool = c_test.valid && c_test.code == 0
+        && c_ver.valid && c_ver.code == 1
+        && c_fam.valid && c_fam.code == 6
+        && !c_bad.valid;
+    let ok_adj1: bool = a_pass.verdict == 1 && a_pass.reason_code == 0
+        && a_absent.verdict == 3 && a_absent.reason_code == 2
+        && a_zero_assert.verdict == 3 && a_zero_assert.reason_code == 6;
+    let ok_adj2: bool = a_unavail.verdict == 3 && a_unavail.reason_code == 3 && a_unavail.silent_fallback_blocked
+        && a_timeout.verdict == 3 && a_timeout.reason_code == 4
+        && a_compile.verdict == 2 && a_compile.reason_code == 5
+        && a_fail.verdict == 2 && a_fail.reason_code == 1;
+    let ok_fresh: bool = f_hit.reusable && !f_art.reusable && !f_gen.reusable && !f_forced.reusable;
+    let ok: bool = ok_cli && ok_adj1 && ok_adj2 && ok_fresh;
+
+    return from_assertion(equals_bool(true, ok, 98101));
+}
+
+test end_to_end_native_test_cycle_and_constrained_worker() -> (result: TestResult) {
+    let img_fixed: [byte; 160] = build_valid_mncsvm01_test_image();
+    let img: [byte; up_to 4096] = img_fixed[0..160];
+    let fits_h: u64 = vm_sess.fnv1a_bytes([102, 105, 116, 115]);
+
+    // 1. Live execution-only constrained worker (Pi Zero 2 W profile: 512 MiB, presence=0 ACTIVE,
+    //    caps=4369 = os.linux | arch.arm64 | runtime.mncs_vm | constrained.memory, zero C/Python).
+    let out_live: orch.NativeTestCycleOutcome = orch.run_native_test_cycle(
+        img, fits_h, 4096, 4096, 3, 0, 4369, 512, 0, 0, 10, 10, false
+    );
+
+    // 2. Incremental cache hit with matching artifact prefix & compiler gen.
+    let out_cached: orch.NativeTestCycleOutcome = orch.run_native_test_cycle(
+        img, fits_h, 4096, 4096, 3, 0, 4369, 512, 1, out_live.artifact_digest_prefix, 10, 10, false
+    );
+
+    // 3. Unavailable worker (presence=2 ABSENT) -> UNKNOWN, silent_fallback_blocked=true (NO silent local fallback).
+    let out_offline: orch.NativeTestCycleOutcome = orch.run_native_test_cycle(
+        img, fits_h, 4096, 4096, 3, 2, 4369, 512, 0, 0, 10, 10, true
+    );
+
+    let ok_live: bool = out_live.verdict == 1
+        && !out_live.fresh_cache_hit
+        && out_live.worker_admitted
+        && !out_live.silent_fallback_blocked
+        && out_live.assertions_evaluated == 3
+        && out_live.assertions_passed == 3
+        && out_live.debug_transition_digest != 0
+        && out_live.doctor_healthy_after
+        && out_live.check_result_valid;
+    let ok_cached: bool = out_cached.verdict == 1
+        && out_cached.fresh_cache_hit
+        && out_cached.reason_code == 8;
+    let ok_offline: bool = out_offline.verdict == 3
+        && !out_offline.worker_admitted
+        && out_offline.silent_fallback_blocked
+        && out_offline.reason_code == 3;
+    let ok: bool = ok_live && ok_cached && ok_offline;
+
+    return from_assertion(equals_bool(true, ok, 98101));
+}

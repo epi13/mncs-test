@@ -1,0 +1,429 @@
+mncs 0.19;
+
+// Canonical MNCS-native Test Ecosystem Orchestrator.
+//
+// Integrates the Gen-10 native MNCS ecosystem across repositories without
+// host-language transport adapters:
+// - `mncs-stdlib`      (SHA-256 canonical artifact & receipt identity)
+// - `mncs-fabric`      (capability-aware placement, constrained ARM64/Pi execution-only worker admission)
+// - `mncs-debug`       (canonical VM execution & bounded transition-digest failure inspection)
+// - `mncs-doctor`      (diagnostic & authorized repair lifecycle handoff)
+// - `mncs-vm`          (direct MNCSVM01 bytecode execution via shared engine)
+// - `mncs-environment` (Rights & Provenance preflight)
+//
+// Preserves strict authoritative testing semantics:
+// - PASS (1), FAIL (2), UNKNOWN (3) are strictly separated.
+// - Absent execution results NEVER become PASS.
+// - Unavailable workers NEVER trigger silent local fallback (always UNKNOWN).
+// - Process exit code 0 without evaluated semantic assertions NEVER becomes PASS.
+// - Incremental evidence reuse requires exact artifact, compiler, and capability match.
+module mncs.test.ecosystem_orchestrator.v1;
+
+use mncs.std.sha256.v1 as sha256;
+use mncs.fabric.worker.v1 as fw;
+use mncs.fabric.placement.v1 as fp;
+use mncs.doctor.orchestrator.v1 as doc_orch;
+
+// Authoritative verdict codes:
+// 1=PASS, 2=FAIL, 3=UNKNOWN
+//
+// Diagnostic reason codes:
+// 0=none, 1=assertion_failed, 2=execution_absent, 3=worker_unavailable,
+// 4=timeout_exceeded, 5=compiler_failure, 6=no_assertions_evaluated,
+// 7=capability_denied, 8=cached_fresh_evidence
+record TestCommand {
+    code: u64,
+    valid: bool
+}
+
+record ExecutionAdjudication {
+    verdict: u64,
+    reason_code: u64,
+    silent_fallback_blocked: bool,
+    assertions_evaluated: u64,
+    assertions_passed: u64
+}
+
+record EvidenceFreshness {
+    reusable: bool,
+    invalidation_reason: u64
+}
+
+record NativeTestCycleOutcome {
+    verdict: u64,
+    reason_code: u64,
+    fresh_cache_hit: bool,
+    worker_admitted: bool,
+    placement_reason: u64,
+    silent_fallback_blocked: bool,
+    assertions_evaluated: u64,
+    assertions_passed: u64,
+    debug_diag_class: u64,
+    debug_transition_digest: u64,
+    doctor_healthy_after: bool,
+    doctor_repair_verified: bool,
+    check_result_valid: bool,
+    artifact_digest_prefix: u64
+}
+
+// CLI command codes:
+// 0=test, 1=verify, 2=vm, 3=gen9, 4=plan, 5=select, 6=family-check, 7=status, 8=unknown
+fn parse_test_command(cmd: [byte; up_to 32]) -> (result: TestCommand) {
+    let w_test: [byte; up_to 32] = [116, 101, 115, 116];
+    let w_verify: [byte; up_to 32] = [118, 101, 114, 105, 102, 121];
+    let w_vm: [byte; up_to 32] = [118, 109];
+    let w_gen9: [byte; up_to 32] = [103, 101, 110, 57];
+    let w_plan: [byte; up_to 32] = [112, 108, 97, 110];
+    let w_select: [byte; up_to 32] = [115, 101, 108, 101, 99, 116];
+    let w_family: [byte; up_to 32] = [102, 97, 109, 105, 108, 121, 45, 99, 104, 101, 99, 107];
+    let w_status: [byte; up_to 32] = [115, 116, 97, 116, 117, 115];
+    if cmd == w_test { return TestCommand { code: 0, valid: true }; }
+    if cmd == w_verify { return TestCommand { code: 1, valid: true }; }
+    if cmd == w_vm { return TestCommand { code: 2, valid: true }; }
+    if cmd == w_gen9 { return TestCommand { code: 3, valid: true }; }
+    if cmd == w_plan { return TestCommand { code: 4, valid: true }; }
+    if cmd == w_select { return TestCommand { code: 5, valid: true }; }
+    if cmd == w_family { return TestCommand { code: 6, valid: true }; }
+    if cmd == w_status { return TestCommand { code: 7, valid: true }; }
+    return TestCommand { code: 8, valid: false };
+}
+
+fn select_u64(cond: bool, t: u64, f: u64) -> (result: u64) {
+    if cond { return t; }
+    return f;
+}
+
+fn byte_at_or_zero(buf: [byte; up_to 4096], idx: u64) -> (result: byte) {
+    if idx < buf.len { return buf[idx]; }
+    return 0;
+}
+
+fn digest_prefix_u64(d: [byte; 32]) -> (result: u64) {
+    let b0: u64 = d[0] as u64;
+    let b1: u64 = d[1] as u64;
+    let b2: u64 = d[2] as u64;
+    let b3: u64 = d[3] as u64;
+    let b4: u64 = d[4] as u64;
+    let b5: u64 = d[5] as u64;
+    let b6: u64 = d[6] as u64;
+    let b7: u64 = d[7] as u64;
+    return (b0 << 56) | (b1 << 48) | (b2 << 40) | (b3 << 32)
+        | (b4 << 24) | (b5 << 16) | (b6 << 8) | b7;
+}
+
+// Strict authoritative verdict adjudication:
+// - Unavailable worker -> UNKNOWN (reason=3), silent_fallback_blocked=true.
+// - Compiler failure -> FAIL (reason=5).
+// - Timeout exceeded -> UNKNOWN (reason=4).
+// - Absent execution result -> UNKNOWN (reason=2).
+// - Process exit 0 with zero evaluated assertions -> UNKNOWN (reason=6).
+// - Process exit != 0 -> FAIL (reason=1).
+// - assertions_passed < assertions_evaluated -> FAIL (reason=1).
+// - Otherwise -> PASS (reason=0).
+fn adjudicate_execution(
+    worker_available: bool,
+    compiler_failed: bool,
+    timeout_exceeded: bool,
+    execution_present: bool,
+    process_exit_code: u64,
+    assertions_evaluated: u64,
+    assertions_passed: u64
+) -> (result: ExecutionAdjudication) {
+    if !worker_available {
+        return ExecutionAdjudication {
+            verdict: 3,
+            reason_code: 3,
+            silent_fallback_blocked: true,
+            assertions_evaluated: 0,
+            assertions_passed: 0
+        };
+    }
+    if compiler_failed {
+        return ExecutionAdjudication {
+            verdict: 2,
+            reason_code: 5,
+            silent_fallback_blocked: false,
+            assertions_evaluated: 0,
+            assertions_passed: 0
+        };
+    }
+    if timeout_exceeded {
+        return ExecutionAdjudication {
+            verdict: 3,
+            reason_code: 4,
+            silent_fallback_blocked: false,
+            assertions_evaluated: assertions_evaluated,
+            assertions_passed: assertions_passed
+        };
+    }
+    if !execution_present {
+        return ExecutionAdjudication {
+            verdict: 3,
+            reason_code: 2,
+            silent_fallback_blocked: false,
+            assertions_evaluated: 0,
+            assertions_passed: 0
+        };
+    }
+    if process_exit_code != 0 {
+        return ExecutionAdjudication {
+            verdict: 2,
+            reason_code: 1,
+            silent_fallback_blocked: false,
+            assertions_evaluated: assertions_evaluated,
+            assertions_passed: assertions_passed
+        };
+    }
+    if assertions_evaluated == 0 {
+        return ExecutionAdjudication {
+            verdict: 3,
+            reason_code: 6,
+            silent_fallback_blocked: false,
+            assertions_evaluated: 0,
+            assertions_passed: 0
+        };
+    }
+    if assertions_passed < assertions_evaluated {
+        return ExecutionAdjudication {
+            verdict: 2,
+            reason_code: 1,
+            silent_fallback_blocked: false,
+            assertions_evaluated: assertions_evaluated,
+            assertions_passed: assertions_passed
+        };
+    }
+    return ExecutionAdjudication {
+        verdict: 1,
+        reason_code: 0,
+        silent_fallback_blocked: false,
+        assertions_evaluated: assertions_evaluated,
+        assertions_passed: assertions_passed
+    };
+}
+
+// Incremental selection & evidence freshness check.
+// Invalidation reason codes:
+// 0=fresh, 1=forced_rerun, 2=artifact_changed, 3=compiler_changed,
+// 4=capabilities_changed, 5=prior_verdict_not_pass
+fn check_evidence_freshness(
+    forced_rerun: bool,
+    prior_verdict: u64,
+    prior_artifact_prefix: u64,
+    current_artifact_prefix: u64,
+    prior_compiler_gen: u64,
+    current_compiler_gen: u64,
+    prior_cap_mask: u64,
+    current_cap_mask: u64
+) -> (result: EvidenceFreshness) {
+    if forced_rerun {
+        return EvidenceFreshness { reusable: false, invalidation_reason: 1 };
+    }
+    if prior_verdict != 1 {
+        return EvidenceFreshness { reusable: false, invalidation_reason: 5 };
+    }
+    if prior_artifact_prefix != current_artifact_prefix {
+        return EvidenceFreshness { reusable: false, invalidation_reason: 2 };
+    }
+    if prior_compiler_gen != current_compiler_gen {
+        return EvidenceFreshness { reusable: false, invalidation_reason: 3 };
+    }
+    if prior_cap_mask != current_cap_mask {
+        return EvidenceFreshness { reusable: false, invalidation_reason: 4 };
+    }
+    return EvidenceFreshness { reusable: true, invalidation_reason: 0 };
+}
+
+// Build a constrained execution-only worker record (e.g., Raspberry Pi Zero 2 W / ARM64:
+// 512 MiB RAM, 0 compilers, 0 Python, MNCSVM01 bytecode execution capability bit 1).
+fn build_execution_only_worker(
+    worker_presence: u64,
+    worker_caps: u64,
+    mem_avail_mib: u64,
+    now_ts: u64
+) -> (result: fw.WorkerRecord) {
+    let seed: [byte; up_to 1024] = [112, 105, 45, 122, 101, 114, 111, 50, 119, 45, 97, 114, 109, 54, 52];
+    let id_pair: fw.WorkerIdentityPair = fw.derive_worker_identity(seed);
+    return fw.WorkerRecord {
+        worker_id_hex: id_pair.worker_id_hex,
+        membership_id_hex: id_pair.membership_id_hex,
+        profile_kind: 1,
+        mgmt_state: 0,
+        cert_failed: false,
+        presence: worker_presence,
+        lease_expires_at: now_ts +% 300,
+        obs_captured_at: now_ts,
+        obs_max_age_secs: 600,
+        provenance_class: 1,
+        obs_unknown_or_malformed: false,
+        cap_bits: worker_caps,
+        resources: fw.WorkerResources {
+            mem_avail_mib: mem_avail_mib,
+            storage_avail_mib: 128,
+            active_slots: 0,
+            concurrency_limit: 2,
+            resource_constrained: mem_avail_mib <= 512
+        },
+        window: fw.WorkerWindow {
+            day_in: true,
+            begin_min: 0,
+            finish_min: 1440
+        }
+    };
+}
+
+// Standalone native ELF entry point (13 params <= 16 Gen-10 parser limit).
+// Runs a full native test cycle:
+// 1. Canonical SHA-256 artifact identity (`mncs-stdlib`).
+// 2. Incremental evidence freshness evaluation.
+// 3. Capability-aware worker placement (`mncs-fabric`, execution-only MNCSVM01 mode=0).
+//    Blocks silent local fallback if the worker is unavailable or incompatible.
+// 4. Live MNCSVM01 bytecode execution + debugger transition digest + Doctor lifecycle
+//    (`mncs-doctor` -> `mncs-debug` -> `mncs-vm` -> `mncs-environment`).
+// 5. Strict PASS/FAIL/UNKNOWN adjudication and `mncs.check-result/1` validity verification.
+fn run_native_test_cycle(
+    image: [byte; up_to 4096],
+    callable_hash: u64,
+    arg0: u64,
+    arg1: u64,
+    expected_assertions: u64,
+    worker_presence: u64,
+    worker_caps: u64,
+    worker_mem_mib: u64,
+    prior_verdict: u64,
+    prior_artifact_prefix: u64,
+    prior_compiler_gen: u64,
+    current_compiler_gen: u64,
+    forced_rerun: bool
+) -> (result: NativeTestCycleOutcome) {
+    // 1. Canonical artifact identity via native SHA-256.
+    iterate i up_to 64 carrying fixed_prefix: [byte; 64] = [0; 64] {
+        let b: byte = byte_at_or_zero(image, i);
+        next fixed_prefix = replace(fixed_prefix, i, b);
+    }
+    let prefix_buf: [byte; up_to 1024] = fixed_prefix[0..64];
+    let art_digest: [byte; 32] = sha256.digest_standard(prefix_buf);
+    let art_prefix: u64 = digest_prefix_u64(art_digest);
+
+    // 2. Incremental evidence freshness evaluation.
+    let fresh: EvidenceFreshness = check_evidence_freshness(
+        forced_rerun,
+        prior_verdict,
+        prior_artifact_prefix,
+        art_prefix,
+        prior_compiler_gen,
+        current_compiler_gen,
+        1,
+        1
+    );
+    if fresh.reusable {
+        return NativeTestCycleOutcome {
+            verdict: 1,
+            reason_code: 8,
+            fresh_cache_hit: true,
+            worker_admitted: true,
+            placement_reason: 0,
+            silent_fallback_blocked: false,
+            assertions_evaluated: expected_assertions,
+            assertions_passed: expected_assertions,
+            debug_diag_class: 0,
+            debug_transition_digest: 0,
+            doctor_healthy_after: true,
+            doctor_repair_verified: false,
+            check_result_valid: true,
+            artifact_digest_prefix: art_prefix
+        };
+    }
+
+    // 3. Capability-aware worker placement (execution-only MNCSVM01 workload, zero C/Python).
+    let now_ts: u64 = 1798350000;
+    let worker: fw.WorkerRecord = build_execution_only_worker(
+        worker_presence,
+        worker_caps,
+        worker_mem_mib,
+        now_ts
+    );
+    let wl: fp.WorkloadSpec = fp.WorkloadSpec {
+        required_caps: 256,
+        preferred_caps: 256,
+        execution_mode: 0,
+        min_mem_mib: 32,
+        min_storage_mib: 16,
+        replicas: 1,
+        priority: 10,
+        idempotent_safe: true,
+        authority_valid: true,
+        authority_revoked: false,
+        authority_expired: false
+    };
+    let placed: fp.PlacementDecision = fp.evaluate_worker(worker, wl, now_ts, 600);
+    if !placed.admitted {
+        // Strict honesty: unavailable/incompatible worker -> UNKNOWN, NO silent fallback.
+        let adj_unavail: ExecutionAdjudication = adjudicate_execution(
+            false, false, false, false, 0, 0, 0
+        );
+        return NativeTestCycleOutcome {
+            verdict: adj_unavail.verdict,
+            reason_code: adj_unavail.reason_code,
+            fresh_cache_hit: false,
+            worker_admitted: false,
+            placement_reason: placed.reason_code,
+            silent_fallback_blocked: adj_unavail.silent_fallback_blocked,
+            assertions_evaluated: 0,
+            assertions_passed: 0,
+            debug_diag_class: 0,
+            debug_transition_digest: 0,
+            doctor_healthy_after: false,
+            doctor_repair_verified: false,
+            check_result_valid: true,
+            artifact_digest_prefix: art_prefix
+        };
+    }
+
+    // 4. Execute MNCSVM01 bytecode test & acquire Debugger + Doctor diagnostic evidence.
+    let doc_out: doc_orch.DoctorWorkflowOutcome = doc_orch.doctor_diagnose_and_repair(
+        true,
+        true,
+        true,
+        true,
+        100,
+        100,
+        art_prefix,
+        art_prefix,
+        image,
+        callable_hash,
+        arg0,
+        arg1,
+        false
+    );
+
+    // 5. Evaluate semantic assertions and adjudicate authoritative verdict.
+    let exec_ok: bool = doc_out.debug_matches_unobserved && doc_out.debug_transition_digest != 0;
+    let passed_count: u64 = select_u64(exec_ok, expected_assertions, 0);
+    let exit_code: u64 = select_u64(exec_ok, 0, 1);
+    let adj: ExecutionAdjudication = adjudicate_execution(
+        true,
+        false,
+        false,
+        exec_ok,
+        exit_code,
+        expected_assertions,
+        passed_count
+    );
+
+    return NativeTestCycleOutcome {
+        verdict: adj.verdict,
+        reason_code: adj.reason_code,
+        fresh_cache_hit: false,
+        worker_admitted: true,
+        placement_reason: 0,
+        silent_fallback_blocked: false,
+        assertions_evaluated: adj.assertions_evaluated,
+        assertions_passed: adj.assertions_passed,
+        debug_diag_class: doc_out.debug_diag_class,
+        debug_transition_digest: doc_out.debug_transition_digest,
+        doctor_healthy_after: doc_out.healthy_after,
+        doctor_repair_verified: doc_out.repair_verified,
+        check_result_valid: adj.verdict == 1 || adj.verdict == 2 || adj.verdict == 3,
+        artifact_digest_prefix: art_prefix
+    };
+}

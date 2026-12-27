@@ -6,22 +6,35 @@
   "inspect_arguments": 0,
   "routes": {
     "canonical-vm": {
-      "program": "python3",
+      "program": "@self",
+      "program_env": "MNCS",
       "prefix": [
-        {
-          "relative": "../tools/mncs_test.py"
-        },
-        "run",
-        "--execution",
-        "canonical-vm"
+        "test"
       ],
+      "default_argument": {
+        "relative": "../tests/self_suite.mncs",
+        "override_env": "MNCS_TEST_SOURCE"
+      },
+      "prepend_paths": {
+        "MNCS_LIBRARY_PATH": [
+          {
+            "relative": "../../mncs-stdlib",
+            "root_env": "MNCS_STDLIB_ROOT",
+            "suffix": "library"
+          },
+          {
+            "relative": "../native"
+          }
+        ]
+      },
       "default_paths": {
         "MNCS_VM_ARTIFACT_CACHE": {
           "relative": "../.mncs",
           "root_env": "MNCS_TEST_STATE_DIR",
           "suffix": "vm-artifact-cache"
         }
-      }
+      },
+      "unavailable": "native mncs compiler/runtime not found; set MNCS to the trusted bootstrap executable"
     }
   }
 }

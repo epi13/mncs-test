@@ -1,130 +1,33 @@
-#!/usr/bin/env python3
-"""Run discovered Gen 9 declarations through the VM and the native suite fold."""
-import json
-import os
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
-
-ROOT = Path(__file__).resolve().parents[1]
-COMPILER = Path(os.environ.get("MNCS_COMPILER_CHECKOUT", ROOT.parent / "mncs-compiler"))
-VM = Path(os.environ.get("MNCS_VM", ROOT.parent / "mncs-vm/target/release/mncs-vm"))
-STD = Path(os.environ.get("MNCS_STDLIB_ROOT", ROOT.parent / "mncs-stdlib")) / "library/std"
-sys.path.insert(0, str(COMPILER / "tools"))
-import gen9_discovery as frontend
-
-PLAN = "mncs:0.2:function:mncs.test.gen9_plan.v1::plan"
-
-
-class BudgetExhausted(Exception):
-    """The admitted VM reported an incomplete execution; no verdict exists."""
-
-    def __init__(self, diagnostic):
-        self.diagnostic = diagnostic
-
-
-def execute(folder, sources, target, args=(), declaration=None, step_budget=1000000):
-    artifact = folder / "program.json"
-    build = frontend.gen9.build(sources, target, frontend.SEED, VM, artifact,
-                               test_declaration=declaration)
-    request = folder / "call.json"
-    request.write_text(json.dumps(dict(
-        schema_version="mncs.test.generation-call/2", build=build,
-        arguments=args, step_budget=step_budget)))
-    vm = str(VM.resolve())
-    proc = subprocess.run([
-        "mncs-gen10", "run-app", ROOT / "native-applications/test-generation-vm.json",
-        "--workspace-cache", ROOT, "--grant-process", "vm=" + vm,
-        "--grant-structured", "transport", "--step-budget", "128000000",
-        "--", vm, artifact.name, request.name,
-    ], cwd=folder, stdout=subprocess.PIPE, timeout=180)
-    if proc.returncode == 3 and proc.stdout:
-        raise BudgetExhausted(json.loads(proc.stdout))
-    proc.check_returncode()
-    response = json.loads(proc.stdout)
-    record = response["reply"]["result"]
-    artifact.unlink()
-    return dict(build=build, execution=record), response["control"]
-
-
-def run(argv):
-    library = ROOT / "native/mncs/test"
-    scanner = frontend.materialize(VM, STD)
-    _, planner = frontend.snapshot([library / "gen9_plan.mncs"], scanner)
-    _, cli = frontend.snapshot([STD.parent / "core/bytes.mncs", STD / "decimal.mncs",
-                                library / "gen9_plan.mncs", library / "generation_options.mncs"], scanner)
-    raw = list(map(os.fsencode, argv))
-    if len(raw) > 256:
-        print("at most 256 arguments", file=sys.stderr)
-        return 2
-    args = dict(prefixes=[list(arg[:64]) for arg in raw], lengths=list(map(len, raw)))
-    with tempfile.TemporaryDirectory() as tmp:
-        invocation, options = execute(Path(tmp), cli, "mncs:0.2:function:mncs.test.generation_options::parse", args)
-    if options["message"]:
-        code = options["exit_code"]
-        print(options["message"], file=sys.stderr if code else sys.stdout)
-        return code
-
-    step_budget = options["budget"]
-    paths = [Path(argv[i]) for i in options["sources"]] or [ROOT / "tests/self_suite.mncs"]
-    extra = [Path(os.fsdecode(raw[i][start:])) for i, start in
-             zip(options["dependencies"], options["offsets"], strict=True)]
-    deps = [STD / "application.mncs", STD / "task.mncs"]
-    deps += [library / (name + ".mncs") for name in
-             ("assertions", "suite", "generative", "snapshot", "runner")]
-    inputs, closure = frontend.snapshot(deps + extra, scanner)
-    cases, values, folds, plans = [], [], [], []
-    seen = {row["module"] for row in inputs}
-    with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp)
-        for path in paths:
-            info, source = frontend.snapshot([path], scanner, offset=len(closure))
-            root = info[0]
-            if root["module"] in seen:
-                raise ValueError("duplicate module " + root["module"])
-            seen.add(root["module"])
-            selected = []
-            declarations = root["declarations"]
-            for start in range(0, max(1, len(declarations)), 256):
-                page = declarations[start:start+256]
-                plan, selection = execute(folder, planner, PLAN, dict(
-                    kinds=[item["kind"] for item in page], requested=step_budget))
-                budget, width = selection["step_budget"], selection["fold_width"]
-                plans.append(dict(module=root["module"], source_sha256=root["source_sha256"],
-                                  offset=start, **plan))
-                selected.extend(page[i] for i in selection["indices"])
-            if not selected:
-                raise ValueError("no test declarations in " + str(path))
-            for item in selected:
-                product, _ = execute(folder, closure + source, item["callable"],
-                                     declaration=item, step_budget=budget)
-                cases.append(dict(module=root["module"], source_sha256=root["source_sha256"],
-                                  declaration=item, **product))
-                values.append(product["execution"]["execution"]["returned"][0])
-        summary = None
-        for offset in range(0, len(values), width):
-            items = values[offset:offset+width]
-            args = dict(items=items, total=offset+len(items))
-            target = "mncs:0.2:function:mncs.test.suite::"
-            if summary is None:
-                target += "fold_many"
-            else:
-                target += "observe_many"
-                args["previous"] = summary
-            product, outcome = execute(folder, closure[2:4], target, args)
-            summary = product["execution"]["execution"]["returned"][0]
-            folds.append(product)
-        print(json.dumps(dict(invocation=invocation, plans=plans, cases=cases, folds=folds[:-1], **folds[-1])))
-        return outcome["exit_code"]
-
-
-if __name__ == "__main__":
-    try:
-        sys.exit(run(sys.argv[1:]))
-    except BudgetExhausted as error:
-        print(json.dumps(error.diagnostic, sort_keys=True), file=sys.stderr)
-        sys.exit(3)
-    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
-        print("Gen 9 execution error", error, file=sys.stderr)
-        sys.exit(3)
+#!/usr/bin/env -S mncs-gen10 run-launcher
+{
+  "schema_version": "mncs.launcher/1",
+  "descriptor": "../native-applications/test-transport-launcher.json",
+  "step_budget": 2000000,
+  "inspect_arguments": 0,
+  "routes": {
+    "transport": {
+      "program": "@self",
+      "program_env": "MNCS",
+      "prefix": [
+        "test"
+      ],
+      "default_argument": {
+        "relative": "../tests/self_suite.mncs",
+        "override_env": "MNCS_TEST_SOURCE"
+      },
+      "prepend_paths": {
+        "MNCS_LIBRARY_PATH": [
+          {
+            "relative": "../../mncs-stdlib",
+            "root_env": "MNCS_STDLIB_ROOT",
+            "suffix": "library"
+          },
+          {
+            "relative": "../native"
+          }
+        ]
+      },
+      "unavailable": "native mncs compiler/runtime not found; set MNCS to the trusted bootstrap executable"
+    }
+  }
+}
