@@ -112,7 +112,12 @@ jobs:
           export MNCS_COMPILER_GRANT="compiler=$MNCS"
           ln -s mncs ../bootstrap/target/release/mncs-gen10
           export PATH="$(dirname "$MNCS"):$PATH"
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP"
+          # Gen-10 supervises process grants through the user systemd manager.
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          if ! systemctl --user show-environment >/dev/null 2>&1; then
+            sudo systemctl start "user@$(id -u).service"
+          fi
+          systemd-run --user --wait --pipe --quiet /usr/bin/true
           for route in vm gen9; do
             bin/mncs-test "$route" tests/launcher_contracts.mncs --format json | jq -e '.summary.passed == 6 and .execution.fallback == false'
           done
