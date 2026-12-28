@@ -28,7 +28,7 @@
       "executor": {
         "provider": "mncs-test",
         "kind": "native_first_class_test",
-        "entrypoint": "mncs-test run",
+        "entrypoint": "bin/mncs-test",
         "source_paths": [
           "tests/self_suite.mncs"
         ],
@@ -73,7 +73,7 @@
       "executor": {
         "provider": "mncs-test",
         "kind": "native_first_class_test",
-        "entrypoint": "mncs-test run",
+        "entrypoint": "bin/mncs-test",
         "source_paths": [
           "tests/closure_suite.mncs"
         ],
@@ -123,7 +123,7 @@
       "executor": {
         "provider": "mncs-test",
         "kind": "native_first_class_test",
-        "entrypoint": "mncs-test run",
+        "entrypoint": "bin/mncs-test",
         "source_paths": [
           "tests/provider_receipts.mncs"
         ],
@@ -164,18 +164,18 @@
       "invalidation_dependencies": [
         "native/mncs/test/obligation_selection.mncs",
         "native-applications/obligation-selection.json",
-        "tools/mncs_test.py",
+        "native/mncs/test/launcher.mncs",
         "native/mncs/test/verification_plan.mncs",
         "native/mncs/test/obligation_plan.mncs",
         "native/mncs/test/obligation_executor.mncs",
         "native/mncs/test/obligation_inventory.mncs",
-        "tools/mncs_test_native.py",
+        "native/mncs/test/transport_launcher.mncs",
         "tests/selection_contracts.mncs"
       ],
       "executor": {
         "provider": "mncs-test",
         "kind": "native_first_class_test",
-        "entrypoint": "mncs-test run",
+        "entrypoint": "bin/mncs-test",
         "source_paths": [
           "tests/selection_contracts.mncs"
         ],
@@ -225,9 +225,9 @@
       "executor": {
         "provider": "mncs-test",
         "kind": "external_integration",
-        "entrypoint": "../mncs-language/target/release/mncs run-app native-applications/test-application-build-vm.json --grant-process compiler=../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe --grant-process vm=../mncs-vm/target/release/mncs-vm --grant-fs libraries=native/mncs/test --grant-read-page application=tests/native_application_build_readiness.mncs --grant-structured artifacts --step-budget 8000000",
+        "entrypoint": "mncs-gen10 run-app native-applications/test-application-build-vm.json --grant-process compiler=../mncs-compiler/.bootstrap/target/release/mncs-compiler-stage0-probe --grant-process vm=../mncs-vm/target/release/mncs-vm --grant-fs libraries=native/mncs/test --grant-read-page application=tests/native_application_build_readiness.mncs --grant-structured artifacts --step-budget 8000000",
         "argv": [
-          "../mncs-language/target/release/mncs",
+          "mncs-gen10",
           "run-app",
           "native-applications/test-application-build-vm.json",
           "--grant-process",

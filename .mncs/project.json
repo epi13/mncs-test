@@ -1,10 +1,10 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-test",
-  "revision": 22,
+  "revision": 23,
   "manifest_location": "in-repository",
   "authority": {
-    "note": "mncs-test owns testing semantics and native provider results; Python and shell remain narrow transport and differential adapters."
+    "note": "Native MNCS modules own testing semantics and provider results. Gen-10 executes the launcher and structured entry descriptors."
   },
   "organization": {
     "layout": "mncs.repository-layout/1",
@@ -24,7 +24,7 @@
         "path": "native/mncs/test/obligation_selection.mncs",
         "class": "canonical",
         "authority": "mncs-test",
-        "note": "Native lifecycle/status-to-test selection kernel; Python remains transport and explicit oracle only.",
+        "note": "Native lifecycle and status selection kernel.",
         "classification": {
           "authority": "canonical",
           "lifecycle": "active",
@@ -69,14 +69,14 @@
         }
       },
       {
-        "path": "tools/",
-        "class": "host-boundary",
-        "note": "Manifest/file discovery and compiler/process/JSON transport adapters; obligation selection is delegated to the native kernel.",
+        "path": "bin/",
+        "class": "canonical",
+        "authority": "mncs-test",
         "classification": {
-          "authority": "none",
+          "authority": "canonical",
           "lifecycle": "active",
-          "boundary_kind": "compiler-bootstrap",
-          "semantic_role": "platform-adapter"
+          "boundary_kind": "none",
+          "semantic_role": "canonical-semantic"
         }
       },
       {
@@ -114,10 +114,6 @@
         "invocation": {
           "kind": "executable",
           "path": "bin/mncs-test-provider",
-          "toolchain": {
-            "repository": "mncs-language",
-            "path": "target/release/mncs"
-          },
           "toolchain_env": "MNCS"
         }
       },
@@ -133,55 +129,17 @@
           "bin/mncs-test",
           "bin/mncs-test-vm",
           "tests/native_application_build_readiness.mncs",
-          "tools/mncs_test.py",
           "tests/application_build_vm.mncs",
           "native-applications/test-application-build-vm.json",
-          "tools/vm_transport.py"
+          "native/mncs/test/launcher.mncs",
+          "native-applications/test-vm-launcher.json"
         ],
         "invocation": {
           "kind": "executable",
           "path": "bin/mncs-test",
           "fixed_argv": [
             "vm"
-          ],
-          "toolchains": {
-            "MNCS_COMPILER_CHECKOUT": {
-              "repository": "mncs-compiler",
-              "path": "."
-            },
-            "MNCS_COMPILER_PROBE": {
-              "repository": "mncs-compiler",
-              "path": ".bootstrap/target/release/mncs-compiler-stage0-probe"
-            },
-            "MNCS_VM_CHECKOUT": {
-              "repository": "mncs-vm",
-              "path": "."
-            },
-            "MNCS_VM_BIN": {
-              "repository": "mncs-vm",
-              "path": "target/debug/mncs-vm"
-            },
-            "MNCS_REFERENCE_BIN": {
-              "repository": "mncs-language",
-              "path": "target/release/mncs"
-            },
-            "MNCS_LIBRARY_PATH": {
-              "repository": "mncs-language",
-              "path": "library"
-            },
-            "MNCS_TEST_STATE_DIR": {
-              "repository": "mncs-test",
-              "path": ".mncs"
-            },
-            "MNCS": {
-              "repository": "mncs-language",
-              "path": "target/release/mncs"
-            },
-            "MNCS_STDLIB_ROOT": {
-              "repository": "mncs-stdlib",
-              "path": "."
-            }
-          }
+          ]
         }
       }
     ],
@@ -245,233 +203,19 @@
     ],
     "tests": [
       {
-        "test": "native-self-suite",
+        "test": "native-batch-contracts",
         "covers": [
           "test-provider"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/self_suite.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/self_suite.json",
+            "bin/mncs-test",
+            "tests/batch_contracts.mncs",
             "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-provider-cross-module",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/provider_cross_module.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/provider_cross_module.json",
-            "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-runner-policy",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/runner_policy.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/runner_policy.json",
-            "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-gen9-contracts",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/gen9_contracts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/gen9_contracts.json",
-            "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-provider-receipts",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/provider_receipts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/provider_receipts.json",
-            "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-selection-contracts",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/selection_contracts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--library",
-            "../MNCS-Commons/src/mncs_commons/mesh/mncs",
-            "--result",
-            ".mncs/selection_contracts.json",
-            "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-execution-contracts",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/execution_contracts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/execution_contracts.json",
-            "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-process-contracts",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/process_contracts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/process_contracts.json",
-            "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-summary-contracts",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/summary_contracts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/summary_contracts.json",
-            "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-compile-contracts",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/compile_contracts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/compile_contracts.json",
-            "--format",
-            "json"
+            "json",
+            "--step-budget",
+            "20000000"
           ],
           "timeout_seconds": 600
         }
@@ -484,63 +228,30 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
+            "bin/mncs-test",
             "tests/capture_contracts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/capture_contracts.json",
             "--format",
-            "json"
+            "json",
+            "--step-budget",
+            "20000000"
           ],
           "timeout_seconds": 600
         }
       },
       {
-        "test": "native-batch-contracts",
+        "test": "native-closure-suite",
         "covers": [
           "test-provider"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/batch_contracts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/batch_contracts.json",
+            "bin/mncs-test",
+            "tests/closure_suite.mncs",
             "--format",
-            "json"
-          ],
-          "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-digest-contracts",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/digest_contracts.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/digest_contracts.json",
-            "--format",
-            "json"
+            "json",
+            "--step-budget",
+            "20000000"
           ],
           "timeout_seconds": 600
         }
@@ -553,65 +264,330 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
+            "bin/mncs-test",
             "tests/coherence_contracts.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000",
             "--library",
             "native",
             "--library",
             "../mncs-stdlib/library",
             "--library",
-            "../MNCS-Commons/src/mncs_commons/mesh/mncs",
-            "--result",
-            ".mncs/coherence_contracts.json",
-            "--format",
-            "json"
+            "../MNCS-Commons/src/mncs_commons/mesh/mncs"
           ],
           "timeout_seconds": 600
         }
       },
       {
-        "test": "native-selection-pages",
+        "test": "native-compile-contracts",
         "covers": [
           "test-provider"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/selection_pages.mncs",
-            "--library",
-            "native",
-            "--library",
-            "../mncs-stdlib/library",
-            "--result",
-            ".mncs/selection_pages.json",
+            "bin/mncs-test",
+            "tests/compile_contracts.mncs",
             "--format",
-            "json"
+            "json",
+            "--step-budget",
+            "20000000"
           ],
           "timeout_seconds": 600
         }
       },
       {
-        "test": "native-selection-work",
+        "test": "native-digest-contracts",
         "covers": [
           "test-provider"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
-            "tests/selection_work.mncs",
+            "bin/mncs-test",
+            "tests/digest_contracts.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-ecosystem-orchestrator-tests",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/ecosystem_orchestrator_tests.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000",
+            "--library",
+            "../mncs-vm/src",
+            "--library",
+            "../mncs-platform/src",
+            "--library",
+            "../mncs-fabric/src",
+            "--library",
+            "../mncs-doctor/src",
+            "--library",
+            "../mncs-debug/src",
+            "--library",
+            "../mncs-environment/src",
             "--library",
             "native",
             "--library",
             "../mncs-stdlib/library",
-            "--result",
-            ".mncs/selection_work.json",
+            "--library",
+            "../MNCS-Commons/src/mncs_commons/mesh/mncs"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-execution-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/execution_contracts.mncs",
             "--format",
-            "json"
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-gen9-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/gen9_contracts.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-generation-options",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/generation_options.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-identity-windows",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/identity_windows.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-inventory-filter",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/inventory_filter.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-inventory-search",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/inventory_search.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-launcher-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/launcher_contracts.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-manifest-paths",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/manifest_paths.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-process-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/process_contracts.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-provider-cross-module",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/provider_cross_module.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-provider-receipts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/provider_receipts.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-recall-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/recall_contracts.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000",
+            "--library",
+            "native",
+            "--library",
+            "../mncs-stdlib/library",
+            "--library",
+            "../MNCS-Commons/src/mncs_commons/mesh/mncs"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-runner-policy",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/runner_policy.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
           ],
           "timeout_seconds": 600
         }
@@ -624,17 +600,108 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "test",
+            "bin/mncs-test",
             "tests/selection_admission.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-selection-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/selection_contracts.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000",
             "--library",
             "native",
             "--library",
             "../mncs-stdlib/library",
-            "--result",
-            ".mncs/selection_admission.json",
+            "--library",
+            "../MNCS-Commons/src/mncs_commons/mesh/mncs"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-selection-pages",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/selection_pages.mncs",
             "--format",
-            "json"
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-selection-work",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/selection_work.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-self-suite",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/self_suite.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
+          ],
+          "timeout_seconds": 600
+        }
+      },
+      {
+        "test": "native-summary-contracts",
+        "covers": [
+          "test-provider"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-test",
+            "tests/summary_contracts.mncs",
+            "--format",
+            "json",
+            "--step-budget",
+            "20000000"
           ],
           "timeout_seconds": 600
         }
@@ -647,13 +714,8 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "run-app",
-            "native-applications/test-entrypoint-status.json",
-            "--step-budget",
-            "8000000",
-            "--grant-read-page",
-            "status_file=native-userland-status.json"
+            "bin/mncs-test-integration",
+            "entrypoint-status"
           ],
           "timeout_seconds": 180
         }
@@ -666,15 +728,8 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "run-app",
-            "native-applications/test-entrypoint-launcher.json",
-            "--step-budget",
-            "8000000",
-            "--grant-read-page",
-            "launcher_source=bin/mncs-test",
-            "--grant-process",
-            "launcher_process=bin/mncs-test"
+            "bin/mncs-test-integration",
+            "entrypoint-launcher"
           ],
           "timeout_seconds": 180
         }
@@ -687,13 +742,8 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "run-app",
-            "native-applications/test-entrypoint-compat.json",
-            "--step-budget",
-            "8000000",
-            "--grant-read-page",
-            "compat_source=bin/mncs-test-compat"
+            "bin/mncs-test-integration",
+            "entrypoint-compat"
           ],
           "timeout_seconds": 180
         }
@@ -706,59 +756,42 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "run-app",
-            "native-applications/test-structured-entries.json",
-            "--grant-process",
-            "compiler=../mncs-language/target/release/mncs",
-            "--grant-structured",
-            "results",
-            "--step-budget",
-            "1048576",
-            "--",
-            "../mncs-language/target/release/mncs"
+            "bin/mncs-test-integration",
+            "structured-entries"
           ],
           "timeout_seconds": 600
         }
       },
       {
-        "test": "native-generation-runner",
+        "test": "native-generation-runner-forwarding",
         "covers": [
           "test-provider"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "run-app",
-            "native-applications/test-generation-runner.json",
-            "--grant-process",
-            "runner=bin/mncs-test",
-            "--grant-structured",
-            "receipts",
-            "--step-budget",
-            "8000000"
+            "bin/mncs-test",
+            "gen9",
+            "tests/generation_options.mncs",
+            "--format",
+            "json"
           ],
           "timeout_seconds": 600
         }
       },
       {
-        "test": "native-generation-batch",
+        "test": "native-generation-batch-forwarding",
         "covers": [
           "test-provider"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "run-app",
-            "native-applications/test-generation-batch.json",
-            "--grant-process",
-            "runner=bin/mncs-test",
-            "--grant-structured",
-            "receipts",
-            "--step-budget",
-            "8000000"
+            "bin/mncs-test",
+            "gen9",
+            "tests/batch_contracts.mncs",
+            "--format",
+            "json"
           ],
           "timeout_seconds": 600
         }
@@ -771,22 +804,8 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "run-app",
-            "native-applications/test-family-generation.json",
-            "--grant-process",
-            "compiler=../mncs-language/target/release/mncs",
-            "--grant-read-page",
-            "manifest=mncs-test.toml",
-            "--grant-structured",
-            "artifacts",
-            "--step-budget",
-            "8000000",
-            "--",
-            "../mncs-language/target/release/mncs",
-            "native:../mncs-stdlib/library",
-            "family-verification-checks-v1.json",
-            "--check"
+            "bin/mncs-test-integration",
+            "family-generation"
           ],
           "timeout_seconds": 600
         }
@@ -799,19 +818,8 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "run-app",
-            "native-applications/test-family-generation-check.json",
-            "--grant-process",
-            "compiler=../mncs-language/target/release/mncs",
-            "--grant-read-page",
-            "manifest=tests/fixtures/family-generation/sample.toml",
-            "--grant-structured",
-            "artifacts",
-            "--step-budget",
-            "8000000",
-            "--",
-            "../mncs-language/target/release/mncs"
+            "bin/mncs-test-integration",
+            "family-generation-check"
           ],
           "timeout_seconds": 600
         }
@@ -824,78 +832,10 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "../mncs-language/target/release/mncs",
-            "run-app",
-            "native-applications/test-digest-integration.json",
-            "--grant-process",
-            "compiler=../mncs-language/target/release/mncs",
-            "--grant-structured",
-            "results",
-            "--step-budget",
-            "8000000",
-            "--",
-            "../mncs-language/target/release/mncs"
+            "bin/mncs-test-integration",
+            "digest-integration"
           ],
           "timeout_seconds": 600
-        }
-      },
-      {
-        "test": "native-test-provider",
-        "covers": [
-          "test-provider"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "python3",
-            "-m",
-            "pytest",
-            "tests",
-            "-q"
-          ],
-          "timeout_seconds": 1800,
-          "toolchains": {
-            "MNCS_LANGUAGE_REPO": {
-              "repository": "mncs-language",
-              "path": "."
-            },
-            "MNCS_BINARY": {
-              "repository": "mncs-language",
-              "path": "target/release/mncs"
-            },
-            "MNCS_STDLIB_ROOT": {
-              "repository": "mncs-stdlib",
-              "path": "."
-            },
-            "MNCS_COMMONS_ROOT": {
-              "repository": "mncs-commons",
-              "path": "."
-            },
-            "MNCS_COMMONS_REPO": {
-              "repository": "mncs-commons",
-              "path": "."
-            },
-            "MNCS": {
-              "repository": "mncs-language",
-              "path": "target/release/mncs"
-            },
-            "MNCS_COMPILER_CHECKOUT": {
-              "repository": "mncs-compiler",
-              "path": "."
-            },
-            "MNCS_COMPILER_PROBE": {
-              "repository": "mncs-compiler",
-              "path": ".bootstrap/target/release/mncs-compiler-stage0-probe"
-            },
-            "MNCS_VM_CHECKOUT": {
-              "repository": "mncs-vm",
-              "path": "."
-            },
-            "MNCS_VM_BIN": {
-              "repository": "mncs-vm",
-              "path": "target/debug/mncs-vm"
-            }
-          }
         }
       }
     ]

@@ -21,3 +21,6 @@ native-applications/.mncs/
 # Provider-projection test scratch (removed on clean exit; kill residue only).
 .provider-projection-*/
 native-applications/.phase6-provider-descriptor-*.json
+
+/.worktrees/
+/target/

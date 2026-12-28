@@ -1,0 +1,131 @@
+name: Native Test
+on:
+  push:
+    branches: [main, 'native/phase1-test-*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      MNCS_NATIVE_APPLICATION_CACHE_DIR: ${{ github.workspace }}/compiler-cache
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: mncs-test
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-language
+          ref: f06513c35583ab74258b360ca4a903d9b487f14f
+          path: bootstrap
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-stdlib
+          ref: f04c01fb8b7729b1fd00b4419b462c411f2c4413
+          path: mncs-stdlib
+          sparse-checkout: library
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/MNCS-Commons
+          ref: a496d1dbc21a94220ac920c96a4a30824d19bea4
+          path: MNCS-Commons
+          sparse-checkout: src/mncs_commons/mesh/mncs
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-vm
+          ref: 3b54504212cc68374bd0948fdc5faad4ce299732
+          path: mncs-vm
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-platform
+          ref: 13425a6dbfd361b92ba5eeb639122d753870c476
+          path: mncs-platform
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-fabric
+          ref: ff5e94964b31578e60d83c4c7a9cc29536c8483d
+          path: mncs-fabric
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-doctor
+          ref: f681d0c04e74e973ff0517d56ac545ee9f43d876
+          path: mncs-doctor
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-debug
+          ref: 2a12110e4b676b65911bde4a6250f643e9c63780
+          path: mncs-debug
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-environment
+          ref: 81223dd669e43dac3b72999fb7cf3a7fa608df8d
+          path: mncs-environment
+          sparse-checkout: src
+          persist-credentials: false
+      - name: Build Gen-10
+        working-directory: bootstrap
+        run: cargo build --release --locked -p mncs-cli
+      - name: Run every first-class suite through the native launcher
+        shell: bash
+        working-directory: mncs-test
+        run: |
+          mkdir -p target
+          cli=../bootstrap/target/release/mncs
+          diff -u <(grep -l '^test ' tests/*.mncs | sort) <(jq -r '.contracts.tests[].command.argv | select(.[1] | startswith("tests/")) | .[1]' .mncs/project.json | tr -d "\r" | sort)
+          for suite in $(grep -l '^test ' tests/*.mncs); do
+            mapfile -t args < <(jq -r --arg suite "$suite" '.contracts.tests[].command.argv | select(.[1] == $suite) | .[1:][]' .mncs/project.json | tr -d "\r")
+            "$cli" run-launcher "${args[@]}" > "target/${suite##*/}.json"
+          done
+          jq -se 'length >= 26 and (map(.summary.passed) | add) >= 171 and (map(.summary.skipped) | add) == 1 and all(.[];
+            .verdict == "PASS" and .summary.passed > 0 and .summary.failed == 0
+            and .summary.unsupported == 0
+            and .summary.passed + .summary.skipped == .selection.available_test_count
+            and .execution.fallback == false and .execution.host_subprocesses == 0)' target/*.json
+      - name: Check executable launchers and structured integrations
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: mncs-test
+        run: |
+          export MNCS="$(realpath ../bootstrap/target/release/mncs)"
+          export MNCS_COMPILER_GRANT="compiler=$MNCS"
+          ln -s mncs ../bootstrap/target/release/mncs-gen10
+          export PATH="$(dirname "$MNCS"):$PATH"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP"
+          for route in vm gen9; do
+            bin/mncs-test "$route" tests/launcher_contracts.mncs --format json | jq -e '.summary.passed == 6 and .execution.fallback == false'
+          done
+          for entry in bin/mncs-test-compat bin/mncs-test-verify; do
+            "$entry" tests/self_suite.mncs --format json | jq -e '.summary.passed == 6 and .summary.skipped == 1'
+          done
+          for check in $(tail -n +2 bin/mncs-test-integration | jq -r '.routes | keys[]'); do
+            echo "Running $check"
+            bin/mncs-test-integration "$check"
+          done
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: test-${{ matrix.os }}
+          path: mncs-test/target/*.json
+          if-no-files-found: error

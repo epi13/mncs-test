@@ -282,7 +282,7 @@
       "continuation": true
     },
     {
-      "path": "tests/fixtures/inventory/nul.json",
+      "path": "tests/fixtures/inventory/nul-byte.json",
       "hits": [
         0,
         3

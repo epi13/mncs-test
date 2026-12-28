@@ -1,0 +1,142 @@
+#!/usr/bin/env -S mncs-gen10 run-launcher
+{
+  "schema_version": "mncs.launcher/1",
+  "descriptor": "../native-applications/test-transport-launcher.json",
+  "step_budget": 2000000,
+  "inspect_arguments": 1,
+  "routes": {
+    "entrypoint-status": {
+      "program": "@self",
+      "skip": 1,
+      "prefix": [
+        "run-app",
+        "native-applications/test-entrypoint-status.json",
+        "--step-budget",
+        "8000000",
+        "--grant-read-page",
+        "status_file=native-userland-status.json"
+      ]
+    },
+    "entrypoint-launcher": {
+      "program": "@self",
+      "skip": 1,
+      "prefix": [
+        "run-app",
+        "native-applications/test-entrypoint-launcher.json",
+        "--step-budget",
+        "8000000",
+        "--grant-read-page",
+        "launcher_source=bin/mncs-test",
+        "--grant-process",
+        "launcher_process=bin/mncs-test"
+      ]
+    },
+    "entrypoint-compat": {
+      "program": "@self",
+      "skip": 1,
+      "prefix": [
+        "run-app",
+        "native-applications/test-entrypoint-compat.json",
+        "--step-budget",
+        "8000000",
+        "--grant-read-page",
+        "compat_source=bin/mncs-test-compat"
+      ]
+    },
+    "structured-entries": {
+      "program": "@self",
+      "skip": 1,
+      "prefix": [
+        "run-app",
+        "native-applications/test-structured-entries.json",
+        "--grant-process",
+        {
+          "relative": "unset",
+          "override_env": "MNCS_COMPILER_GRANT"
+        },
+        "--grant-structured",
+        "results",
+        "--step-budget",
+        "1048576",
+        "--",
+        {
+          "relative": "unset",
+          "override_env": "MNCS"
+        }
+      ]
+    },
+    "family-generation": {
+      "program": "@self",
+      "skip": 1,
+      "prefix": [
+        "run-app",
+        "native-applications/test-family-generation.json",
+        "--grant-process",
+        {
+          "relative": "unset",
+          "override_env": "MNCS_COMPILER_GRANT"
+        },
+        "--grant-read-page",
+        "manifest=mncs-test.toml",
+        "--grant-structured",
+        "artifacts",
+        "--step-budget",
+        "8000000",
+        "--",
+        {
+          "relative": "unset",
+          "override_env": "MNCS"
+        },
+        "native:../mncs-stdlib/library",
+        "family-verification-checks-v1.json",
+        "--check"
+      ]
+    },
+    "family-generation-check": {
+      "program": "@self",
+      "skip": 1,
+      "prefix": [
+        "run-app",
+        "native-applications/test-family-generation-check.json",
+        "--grant-process",
+        {
+          "relative": "unset",
+          "override_env": "MNCS_COMPILER_GRANT"
+        },
+        "--grant-read-page",
+        "manifest=tests/fixtures/family-generation/sample.toml",
+        "--grant-structured",
+        "artifacts",
+        "--step-budget",
+        "8000000",
+        "--",
+        {
+          "relative": "unset",
+          "override_env": "MNCS"
+        }
+      ]
+    },
+    "digest-integration": {
+      "program": "@self",
+      "skip": 1,
+      "prefix": [
+        "run-app",
+        "native-applications/test-digest-integration.json",
+        "--grant-process",
+        {
+          "relative": "unset",
+          "override_env": "MNCS_COMPILER_GRANT"
+        },
+        "--grant-structured",
+        "results",
+        "--step-budget",
+        "8000000",
+        "--",
+        {
+          "relative": "unset",
+          "override_env": "MNCS"
+        }
+      ]
+    }
+  }
+}
