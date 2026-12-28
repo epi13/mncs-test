@@ -9,23 +9,21 @@
       "program": "@self",
       "program_env": "MNCS",
       "prefix": [
-        "test"
+        "test",
+        "--library",
+        {
+          "relative": "../../mncs-stdlib",
+          "root_env": "MNCS_STDLIB_ROOT",
+          "suffix": "library"
+        },
+        "--library",
+        {
+          "relative": "../native"
+        }
       ],
       "default_argument": {
         "relative": "../tests/self_suite.mncs",
         "override_env": "MNCS_TEST_SOURCE"
-      },
-      "prepend_paths": {
-        "MNCS_LIBRARY_PATH": [
-          {
-            "relative": "../../mncs-stdlib",
-            "root_env": "MNCS_STDLIB_ROOT",
-            "suffix": "library"
-          },
-          {
-            "relative": "../native"
-          }
-        ]
       },
       "default_paths": {
         "MNCS_VM_ARTIFACT_CACHE": {

@@ -11,6 +11,8 @@ bin/mncs-test tests/self_suite.mncs --format text
 bin/mncs-test-integration structured-entries
 ```
 
+The suite launchers supply Test and Stdlib explicitly so Windows drive letters remain intact. Use a separate `--library ROOT` for each additional import root.
+
 The self-suite has six passes and one deliberate skip. The 26 suites in [.mncs/project.json](.mncs/project.json) cover 172 declarations. Linux also runs seven native integration applications, including invalid compiler rejection and structured output checks. Integration routes use fixed capabilities. Run them from the repository root.
 
 The `gen9` and `vm` selectors and the compatibility and verification launchers forward one suite to Gen-10. They do not implement the old multi-file runner, independent VM transport or repository discovery. The [historical checks](docs/historical-launchers.md) for generation receipts require the retired runner. The forwarding checks exercise the current interface only.
