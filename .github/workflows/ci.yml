@@ -95,7 +95,7 @@ jobs:
           cli=../bootstrap/target/release/mncs
           diff -u <(grep -l '^test ' tests/*.mncs | sort) <(jq -r '.contracts.tests[].command.argv | select(.[1] | startswith("tests/")) | .[1]' .mncs/project.json | tr -d "\r" | sort)
           for suite in $(grep -l '^test ' tests/*.mncs); do
-            mapfile -t args < <(jq -r --arg suite "$suite" '.contracts.tests[].command.argv | select(.[1] == $suite) | .[1:][]' .mncs/project.json | tr -d "\r")
+            mapfile -t args < <(jq -r --arg suite "$suite" '.contracts.tests[].command.argv | select(.[1] == $suite) | .[]' .mncs/project.json | tr -d "\r")
             "$cli" run-launcher "${args[@]}" > "target/${suite##*/}.json"
           done
           jq -se 'length >= 26 and (map(.summary.passed) | add) >= 171 and (map(.summary.skipped) | add) == 1 and all(.[];
