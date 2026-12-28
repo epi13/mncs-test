@@ -5,7 +5,7 @@
   "module": "mncs.test.measured_coherence",
   "entry_function": "run",
   "profile": "0.19",
-  "interface_identity": "117a67b5c1a70f9e2b12f2b347e1e3ec1fb92f8a24c3af8883f6a5afb7c1de0a",
+  "interface_identity": "1ed42faa2d73cd1b5226b7050b9f87c8465c7b15b86c213ce37c1ccd66b0e48d",
   "libraries": [
     "../../mncs-stdlib/library",
     "../native",

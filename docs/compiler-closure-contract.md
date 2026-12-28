@@ -1,5 +1,11 @@
 # Compiler-resolved test closure: contract request (MNCS-TEST-P-014)
 
+> Current status. The compiler provider and standalone Gen-10 command
+> now emit the block. The [native measured consumer](compiler-closure-consumer.md)
+> supports verified pairs. The original request below describes the
+> historical host verifier and its migration criteria.
+
+
 `mncs-test-verify` reuses evidence across repository revisions today using a
 host-measured source closure: every `.mncs` file under the obligation's
 library roots plus the repo manifests, the verifier, and the ambient

@@ -33,6 +33,34 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
         return app.failure([97,98,115,101,110,116,32,101,118,105,100,101,110,99,101,32,111,114,32,119,105,108,100,99,97,114,100], 1);
     }
     let base: measured.Measurement = input.obligations[0];
+    // Start with the same legacy receipt. A configuration change must
+    // invalidate it even when all revision and fingerprint fields match.
+    let compiler: measured.CompilerClosure = measured.CompilerClosure {
+        schema_version: [109, 110, 99, 115, 46, 99, 111, 109, 112, 105, 108, 101, 114, 46, 114, 101, 115, 111, 108, 117, 116, 105, 111, 110, 45, 99, 108, 111, 115, 117, 114, 101, 47, 49], complete: true, closure_digest: [115, 104, 97, 50, 53, 54, 58, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97], compile_configuration: [115, 104, 97, 50, 53, 54, 58, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98, 98]
+    };
+    let pair: measured.CompilerPair = measured.CompilerPair {
+        verified: true, non_source_inputs_bound: true, evidence_id: trusted.evidence.evidence_id,
+        current: compiler, prior: compiler
+    };
+    let fresh: policy.CoherenceObligationV2 = measured.row(measured.Measurement {
+        ..base, compiler_pair: [pair]
+    });
+    let prior: measured.Presented = base.receipts[0];
+    let different: measured.CompilerClosure = measured.CompilerClosure {
+        ..compiler, compile_configuration: compiler.closure_digest
+    };
+    let stale: policy.CoherenceObligationV2 = measured.row(measured.Measurement {
+        ..base, receipts: [measured.Presented { ..prior, bound: base.current }],
+        compiler_pair: [measured.CompilerPair { ..pair, prior: different }]
+    });
+    let fallback: policy.CoherenceObligationV2 = measured.row(measured.Measurement {
+        ..base, compiler_pair: [measured.CompilerPair { ..pair, verified: false }]
+    });
+    if fresh.current.closure_identity.len != 128
+        || !policy.closure_admits(fresh.evidence, fresh.current)
+        || stale.evidence_present || fallback.current.closure_identity != base.current.closure_identity {
+        return app.failure([99,108,111,115,117,114,101], 1);
+    }
     let many: policy.CoherenceObligationV2 = measured.row(measured.Measurement { ..base, source_count: 2 });
     if many.runnable_native || !measured.valid(base)
         || measured.valid(measured.Measurement { ..base, inventory: [[]] })
