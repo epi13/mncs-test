@@ -29,16 +29,16 @@ fn valid(field: Field) -> (result: bool) {
     return !field.overflow && seq.equals_byte_view(field.kind, [115,116,114,105,110,103]);
 }
 
+fn explicitly_trusted(flags: [[byte; up_to 4096]; up_to 1024]) -> (result: bool) {
+    if flags.len != 1 { return false; }
+    let yes: [byte; up_to 4096] = [116,114,117,101];
+    return flags[0] == yes;
+}
+
 fn normalize(b: Bound) -> (result: recall.RecallBoundV1) {
     // Only the JSON boolean true and well-typed bounded identities may
     // supply trusted evidence. Invalid fields cannot match by empty text.
-    let yes: [byte; up_to 4096] = [116,114,117,101];
-    let flags: [[byte; up_to 4096]; up_to 1024] = b.closure_trusted;
-    let explicit_true: bool = match select(flags.len == 1, 1, 0) {
-        1 => flags[0] == yes,
-        _ => false
-    };
-    let trusted: bool = explicit_true
+    let trusted: bool = explicitly_trusted(b.closure_trusted)
         && !b.subject_identity.overflow && seq.equals_byte_view(b.subject_identity.kind, [115,116,114,105,110,103])
         && valid(b.definition_identity)
         && valid(b.subject_fingerprint)

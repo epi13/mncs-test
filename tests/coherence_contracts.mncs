@@ -251,12 +251,13 @@ test exact_patterns_resolve_with_dedup() -> (result: TestResult) {
     let q: [[byte; up_to 1024]; up_to 32] = report.run_queue;
     if v.len != 1 { return from_assertion(equals_bool(true, false, 9809)); }
     if q.len != 1 { return from_assertion(equals_bool(true, false, 9809)); }
-    if v[0].resolved_test_identities.len != 2 { return from_assertion(equals_bool(true, false, 9809)); }
-    let ok: bool = decision(v[0], contracts.ObligationStatus.new_execution_required, CoherenceReason.no_evidence)
-        && v[0].unresolved_count == 0
-        && v[0].resolved_test_identities.len == 2
-        && policy.bytes1024_equal(v[0].resolved_test_identities[0], first)
-        && policy.bytes1024_equal(v[0].resolved_test_identities[1], second)
+    let chosen: ObligationCoherence = v[0];
+    let ids: [[byte; up_to 1024]; up_to 64] = chosen.resolved_test_identities;
+    if ids.len != 2 { return from_assertion(equals_bool(true, false, 9809)); }
+    let ok: bool = decision(chosen, contracts.ObligationStatus.new_execution_required, CoherenceReason.no_evidence)
+        && chosen.unresolved_count == 0
+        && policy.bytes1024_equal(ids[0], first)
+        && policy.bytes1024_equal(ids[1], second)
         && policy.bytes1024_equal(q[0], [1]);
     return from_assertion(equals_bool(true, ok, 9809));
 }
