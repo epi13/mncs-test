@@ -1043,7 +1043,9 @@ fn empty_frame(kind: byte) -> (result: FrameV1) {
 }
 
 fn is_raw_document_tape(tape: TokenTapeV1) -> (result: bool) {
-    return tape.tokens.len > 0 && tape.tokens[0].kind == 254;
+    let tokens: [TokenMetaV1; up_to 512] = tape.tokens;
+    if tokens.len == 0 { return false; }
+    return tokens[0].kind == 254;
 }
 
 fn raw_value_expected(state: ParseStateV1) -> (result: bool) {

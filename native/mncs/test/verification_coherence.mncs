@@ -223,7 +223,8 @@ fn external_admits(obligation: CoherenceObligation) -> (result: bool) {
 }
 
 fn is_wildcard(pattern: [byte; up_to 1024]) -> (result: bool) {
-    return pattern.len == 1 && pattern[0] == 42;
+    if pattern.len != 1 { return false; }
+    return pattern[0] == 42;
 }
 
 fn builder64_empty() -> (result: IdentityBuilder64) {
