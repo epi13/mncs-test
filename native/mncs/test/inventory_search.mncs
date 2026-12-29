@@ -118,7 +118,7 @@ fn evaluate(context: ApplicationContext, ordered: bool) -> (result: ApplicationE
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
     // {"rows.*.text":{"text_pages":true},"choices.*.text":{"text_pages":true}}
     let request: Request = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,105,110,118,101,110,116,111,114,121,45,115,101,97,114,99,104,47,49], [123,34,114,111,119,115,46,42,46,116,101,120,116,34,58,123,34,116,101,120,116,95,112,97,103,101,115,34,58,116,114,117,101,125,44,34,99,104,111,105,99,101,115,46,42,46,116,101,120,116,34,58,123,34,116,101,120,116,95,112,97,103,101,115,34,58,116,114,117,101,125,125]);
     if (request.base == 0 && request.previous.len != 0)

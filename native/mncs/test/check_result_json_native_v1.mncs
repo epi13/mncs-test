@@ -2349,7 +2349,7 @@ fn publish_public_check_result_document(
     capability test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if !eligible || context.argv_count < 3 { return 0; }
+    if !eligible || context.argv_count < 3 || context.argv.len < 3 { return 0; }
     return structured_write(context.argv[2], document.schema_version, document);
 }
 

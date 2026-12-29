@@ -111,7 +111,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,118,101,110,116,111,114,121,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,118,101,110,116,111,114,121,32,97,110,100,32,111,117,116,112,117,116], 2); }
     let r: Request = read(context.argv[0]);
     let inv: Inventory = r.inventory;
     if inv.schema_version != [109,110,99,115,46,116,101,115,116,45,105,110,118,101,110,116,111,114,121,47,49] { return app.failure([117,110,115,117,112,112,111,114,116,101,100,32,99,111,109,112,105,108,101,114,32,105,110,118,101,110,116,111,114,121], 2); }

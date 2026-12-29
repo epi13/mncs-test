@@ -17,7 +17,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,109,97,110,105,102,101,115,116,32,114,101,113,117,101,115,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,109,97,110,105,102,101,115,116,32,114,101,113,117,101,115,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
     // {"document":{"text_chunks":1024}}
     let input: Input = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,102,97,109,105,108,121,45,109,97,110,105,102,101,115,116,45,105,110,112,117,116,47,49], [123,34,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,125]);
     let shape: tokens.DocumentShapeV1 = tokens.document_shape(input.document);

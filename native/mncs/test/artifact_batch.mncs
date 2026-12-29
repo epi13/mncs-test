@@ -84,7 +84,7 @@ fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
     effect structured_read authorized_by results
     effect structured_write authorized_by results
 {
-    if context.argv_count != 3 {
+    if context.argv_count != 3 || context.argv.len < 3 {
         return PagedApplicationExit { exit_code: 2, stderr: [101,120,112,101,99,116,101,100,32,99,111,109,112,105,108,101,114,44,32,100,105,103,101,115,116,32,100,101,115,99,114,105,112,116,111,114,32,97,110,100,32,102,105,108,101,32,108,105,115,116], stdout: [] };
     }
     let files: Files = structured_read(context.argv[2], [109,110,99,115,46,116,101,115,116,46,97,114,116,105,102,97,99,116,45,102,105,108,101,115,47,49]);

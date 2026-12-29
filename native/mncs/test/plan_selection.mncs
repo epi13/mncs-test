@@ -184,7 +184,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
     let report: Result = read_plan(context.argv[0]);
     if report.overflow { return app.failure([109,111,114,101,32,116,104,97,110,32,49,48,50,52,32,109,105,115,115,105,110,103,32,116,101,115,116,32,105,100,101,110,116,105,116,105,101,115], 2); }
     let size: u64 = structured_write(context.argv[1], schema(), report);
@@ -239,7 +239,7 @@ fn check(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,112,97,116,104,115], 2); }
     let request: Verification = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,46,118,101,114,105,102,121,45,105,110,118,101,110,116,111,114,121,47,49]);
     let size: u64 = structured_write(context.argv[1], review_schema(), verify(request));
     if size == 0 { return app.failure([99,97,110,110,111,116,32,119,114,105,116,101,32,105,110,118,101,110,116,111,114,121,32,114,101,118,105,101,119], 3); }

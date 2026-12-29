@@ -57,7 +57,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
     let r: Request = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,46,115,117,105,116,101,45,114,101,113,117,101,115,116,115,47,49]);
     if r.values.len == 0 { return app.failure([101,109,112,116,121,32,115,117,105,116,101,32,98,97,116,99,104], 2); }
     iterate i over r.values carrying count: u64 = r.summary.pages.len {

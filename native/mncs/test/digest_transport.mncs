@@ -23,7 +23,7 @@ fn project(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,100,105,103,101,115,116], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,100,105,103,101,115,116], 2); }
     let request: DigestRequest = structured_project(context.argv[0], digest.request_schema(), request_policy());
     if !digest.digest_input_is_valid(request) { return app.failure([105,110,118,97,108,105,100,32,114,101,115,117,108,116], 4); }
     let document: DigestResult = digest.build_digest(request);
@@ -150,9 +150,9 @@ fn run(context: ApplicationContext) -> (result: PagedApplicationExit)
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if context.argv_count < 1 { return error([101,120,112,101,99,116,101,100,32,114,101,115,117,108,116,32,112,97,116,104]); }
+    if context.argv_count != context.argv.len || context.argv.len < 1 { return error([101,120,112,101,99,116,101,100,32,114,101,115,117,108,116,32,112,97,116,104]); }
     let initial: Options = Options { pending: 0, limit: 8, json: false, output: [], ok: true };
-    let rest: [[byte; up_to 1024]; up_to 256] = context.argv[1..context.argv_count];
+    let rest: [[byte; up_to 1024]; up_to 256] = context.argv[1..context.argv.len];
     iterate i over rest carrying opts: Options = initial {
         next opts = option(opts, rest[i]);
     }

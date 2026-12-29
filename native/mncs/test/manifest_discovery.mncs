@@ -28,7 +28,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_read authorized_by test_artifact
     effect structured_write authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,114,101,113,117,105,114,101,100], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([114,101,113,117,101,115,116,32,97,110,100,32,114,101,115,117,108,116,32,114,101,113,117,105,114,101,100], 2); }
     let request: Request = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,45,109,97,110,105,102,101,115,116,45,100,105,115,99,111,118,101,114,121,45,114,101,113,117,101,115,116,47,49]);
     let suffix: [byte; up_to 64] = [46,116,111,109,108];
     let files: [[byte; up_to 4096]; up_to 4096] = fs_list_files(depth(request.recursive), suffix);

@@ -192,7 +192,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_write authorized_by test_artifact
     effect sha256_digest authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,114,101,113,117,101,115,116,32,97,110,100,32,111,117,116,112,117,116], 2); }
     // {"document":{"text_chunks":1024},"input_sha256":{"scalar":true}}
     let input: Request = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,106,115,111,110,47,49], [123,34,100,111,99,117,109,101,110,116,34,58,123,34,116,101,120,116,95,99,104,117,110,107,115,34,58,49,48,50,52,125,44,34,105,110,112,117,116,95,115,104,97,50,53,54,34,58,123,34,115,99,97,108,97,114,34,58,116,114,117,101,125,125]);
     let output: Output = evaluate(input);

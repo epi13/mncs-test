@@ -85,7 +85,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_write authorized_by test_artifact
     effect sha256_digest authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
     let input: Run = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,114,117,110,45,105,110,112,117,116,47,49], run_policy());
     let stream: Stream = material(input);
     if !stream.complete { return app.failure([114,117,110,32,109,97,116,101,114,105,97,108,32,101,120,99,101,101,100,115,32,112,97,103,101,32,99,97,112,97,99,105,116,121], 4); }
@@ -129,7 +129,7 @@ fn lineage(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_write authorized_by test_artifact
     effect sha256_digest authorized_by test_artifact
 {
-    if context.argv_count != 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
+    if context.argv_count != 2 || context.argv.len < 2 { return app.failure([101,120,112,101,99,116,101,100,32,105,110,112,117,116,32,97,110,100,32,111,117,116,112,117,116,32,112,97,116,104,115], 2); }
     let input: Rows = structured_project(context.argv[0], [109,110,99,115,46,116,101,115,116,46,108,105,110,101,97,103,101,45,105,110,112,117,116,47,49], row_policy());
     let zero: Digest = Digest { digest: [0; 32] };
     let blank: Pair = Pair { execution: zero, observation: zero };

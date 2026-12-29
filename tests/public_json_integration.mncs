@@ -30,7 +30,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     effect structured_read authorized_by test_artifact
     effect sha256_digest authorized_by test_artifact
 {
-    if context.argv_count != 1 { return app.failure([101,120,112,101,99,116,101,100,32,102,105,120,116,117,114,101,32,105,110,100,101,120], 2); }
+    if context.argv_count != 1 || context.argv.len < 1 { return app.failure([101,120,112,101,99,116,101,100,32,102,105,120,116,117,114,101,32,105,110,100,101,120], 2); }
     let index: Index = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,46,112,117,98,108,105,99,45,106,115,111,110,45,99,97,115,101,115,47,49]);
     if index.cases.len == 0 { return app.failure([101,109,112,116,121,32,105,110,100,101,120], 1); }
     iterate i over index.cases carrying passed: u64 = 0 {

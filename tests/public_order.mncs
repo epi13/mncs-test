@@ -73,7 +73,7 @@ fn run(context: ApplicationContext) -> (result: ApplicationExit)
     capability results
     effect structured_read authorized_by results
 {
-    if context.argv_count != 1 { return failure([109,105,115,115,105,110,103,32,109,97,116,114,105,120], 2); }
+    if context.argv_count != 1 || context.argv.len < 1 { return failure([109,105,115,115,105,110,103,32,109,97,116,114,105,120], 2); }
     let examples: Examples = structured_read(context.argv[0], [109,110,99,115,46,116,101,115,116,46,111,114,100,101,114,45,101,120,97,109,112,108,101,115,47,49]);
     iterate i over examples.cases carrying valid: bool = examples.cases.len > 0 {
         next valid = valid && check(examples.cases[i]);
